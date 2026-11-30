@@ -1,8 +1,10 @@
-import { useState } from 'react';
-import { cl, dflt, normalize, EVENT_TYPES, presence } from './engine.js';
+import { useEffect, useState } from 'react';
+import { cl, dflt, isVisibleAt, normalize, EVENT_TYPES, presence } from './engine.js';
 import { listFixtures, listRecent, loadMatch } from './importer.js';
 import { setEvents } from './events.js';
 import { FORMATIONS, setTeamFormation, mirrorPitch, movementStats, ensureMovementMeta, benchFor, subField } from './simulation.js';
+import { parseNarration, validateNarration } from './narration.js';
+import { PRESET_LIST, PRESETS, presetPromptSchema } from './presets.js';
 // Resize an uploaded photo to max 256px and return a small data URL.
 const readPhoto = (file, png) => new Promise((res) => {
   const im = new Image(), u = URL.createObjectURL(file);
@@ -35,8 +37,17 @@ function SubTabs({ items, value, onChange }) {
   return <div className="subtabs">{items.map(([key,label]) => <button key={key} className={value===key?'on':''} onClick={()=>onChange(key)}>{label}</button>)}</div>;
 }
 
-export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onImport, onSelectKeyframe, onJoin, onLeave }) {
+export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onImport, onNarration, onMergeNarration, onResimulate, onInsertPreset, onRegeneratePreset, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
   const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('active'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
+  const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
+  const [presetInputError, setPresetInputError] = useState('');
+  const [groupInputError, setGroupInputError] = useState('');
+  const [presetObjectText, setPresetObjectText] = useState('{}');
+  const [groupObjectText, setGroupObjectText] = useState('{}');
+  const [presetParams, setPresetParams] = useState(() => Object.fromEntries(
+    Object.entries(PRESETS.counter.params).map(([key, spec]) => [key, structuredClone(spec.default)])
+  ));
+  const [groupParams, setGroupParams] = useState(kf.preset?.params || {});
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10)), [useDate, setUseDate] = useState(false), [days, setDays] = useState(30), [q, setQ] = useState(''), [rows, setRows] = useState([]), [fid, setFid] = useState(''), [ist, setIst] = useState('');
   // A manual substitution must take one player currently on the pitch and
   // one player currently off it. Resolve safe defaults if the selected team
@@ -50,6 +61,22 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
   );
   const subOutIndex = subOutgoing.some(x => x.i === subOut) ? subOut : (subOutgoing[0]?.i ?? -1);
   const subInIndex = subIncoming.some(x => x.i === subIn) ? subIn : (subIncoming[0]?.i ?? -1);
+  useEffect(() => {
+    setPresetParams(Object.fromEntries(
+      Object.entries(PRESETS[presetId].params).map(([key, spec]) => [key, structuredClone(spec.default)])
+    ));
+    setPresetObjectText(JSON.stringify(PRESETS[presetId].params.lanes?.default || {}));
+    setPresetInputError('');
+    onPresetPickMode?.(null);
+  }, [presetId]);
+  useEffect(() => {
+    if (presetPicked) setPresetParams((params) => ({ ...params, [presetPicked.slot]: presetPicked.id }));
+  }, [presetPicked]);
+  useEffect(() => {
+    setGroupParams(structuredClone(kf.preset?.params || {}));
+    setGroupObjectText(JSON.stringify(kf.preset?.params?.lanes || {}));
+    setGroupInputError('');
+  }, [kf.preset?.group]);
 
   const find = async () => {
     setIst('Searching…');
@@ -58,22 +85,57 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
       else { const r = await listRecent(days, (n, tot) => setIst(`Scanning… ${n}/${tot} days`)); setRows(r.rows); setIst(`${r.rows.length} matches in the last ${days} days${r.failed ? ` (${r.failed} days could not be loaded, press Find again)` : ''}. Type a team name in the filter to see only its matches.`); }
     } catch (e) { setIst(e.message); }
   };
-  const load = async (id) => { if (!id) return; setIst('Loading match…'); try { const r = await loadMatch(id); setIst(r.D.match.statsSrc === 'api' ? 'Loaded. First-half and second-half stats came from the API.' : 'Loaded. No half-by-half stats were found, so the halves are estimated from the full-match totals.'); onImport(r.D); } catch (e) { setIst(e.message); } };
+  const load = async (id) => { if (!id) return; setIst('Loading match…'); try { const r = await loadMatch(id, { initialSequenceSeconds: D.meta?.initialSequenceSeconds ?? 3 }); setIst(r.D.match.statsSrc === 'api' ? 'Loaded. First-half and second-half stats came from the API.' : 'Loaded. No half-by-half stats were found, so the halves are estimated from the full-match totals.'); onImport(r.D); } catch (e) { setIst(e.message); } };
   const setN = (k, n) => upd((d) => {
-    const P = d.teams[k].players; n = cl(n, 1, 26);
+    const P = d.teams[k].players; n = cl(n, 0, 26);
     while (P.length < n) { P.push({ n: Math.max(0, ...P.map((p) => +p.n || 0)) + 1, name: '', role: 'MID' }); d.kfs.forEach((f) => f[k].push(dflt(k, P.length - 1))); }
     while (P.length > n) { P.pop(); d.kfs.forEach((f) => { f[k].pop(); if (f.hold && f.hold[0] === k && +f.hold.slice(1) >= P.length) f.hold = null; if (f.actor && f.actor[0] === k && +f.actor.slice(1) >= P.length) f.actor = null; }); }
   });
   const player = (k, i, patch) => upd((d) => Object.assign(d.teams[k].players[i], patch));
-  const K = (fn) => upd((d) => fn(d.kfs[sel]));
+  const K = (fn) => upd((d) => {
+    const frame = d.kfs[sel];
+    fn(frame);
+    frame.manual = { ...(frame.manual || {}), modified: true, source: 'manual' };
+  });
   const noPhotos = (d) => JSON.stringify(d, (key, v) => (key === 'photo' || key === 'badge' ? undefined : v));
+  const pendingCheck = D.pendingNarration
+    ? validateNarration(D, D.pendingNarration)
+    : null;
   const copy = (txt, m) => navigator.clipboard.writeText(txt).then(() => setMsg(m));
   const apply = () => { try {
-    const n = JSON.parse(json); if (!n.kfs?.length) throw 0;
+    const parsed = parseNarration(json);
+    if (parsed.error) throw new Error(parsed.error);
+    const n = parsed.data;
+    if (Array.isArray(n.narration)) {
+      if (D.match && window.confirm(`Narration found (${n.narration.length} events). Apply it to the currently imported match?`)) {
+        onMergeNarration?.(n);
+        setTab('im');
+        setJson(null);
+        setMsg('Narration merged with the imported match. Review the Narration check in Import.');
+        return;
+      }
+      onNarration?.(n);
+      setJson(null);
+      const searchNow = window.confirm(`Narration found (${n.narration.length} events). Search and import match data now?`);
+      if (searchNow) setTab('im');
+      setMsg(searchNow ? 'Narration saved. Search for the match in Import, then merge it.' : 'Narration saved as pending. Import the match when ready.');
+      return;
+    }
+    if (!n.kfs?.length) throw 0;
     n.teams = n.teams || {}; ['A', 'B'].forEach((k) => { if (!n.teams[k]?.players?.length) n.teams[k] = { ...(n.teams[k] || {}), players: D.teams[k].players, name: n.teams[k]?.name || D.teams[k].name, color: n.teams[k]?.color || D.teams[k].color }; });
     normalize(n); ['A', 'B'].forEach((k) => { if (!n.teams[k].badge) n.teams[k].badge = D.teams[k].badge; });
     ['A', 'B'].forEach((k) => n.teams[k].players.forEach((p, i) => { const o = D.teams[k].players[i]; if (o && !p.photo) { p.photo = o.photo; p.size = o.size; p.zoom = o.zoom; p.x = o.x; p.y = o.y; } })); // keep faces
-    upd((d) => { Object.keys(d).forEach((x) => delete d[x]); Object.assign(d, n); }); setJson(null); setMsg('JSON applied. Press Play to watch it.'); } catch { alert('That JSON is not valid.'); } };
+    upd((d) => {
+      d.meta = { ...(d.meta || {}), ...(n.meta || {}) };
+      d.teams = n.teams;
+      d.kfs = n.kfs;
+      d.events = n.events || d.events;
+      d.match = n.match || d.match;
+      d.schemaVersion = 2;
+      d.narration = n.narration || d.narration || [];
+    });
+    setJson(null); setMsg('JSON merged into the current project. Press Play to watch it.');
+  } catch (e) { alert(`Could not apply JSON: ${e?.message || 'invalid JSON'}`); } };
   const prompt = () => `You are building a football match replay for PeakKick Replay Studio. I will describe a match. Return ONLY valid JSON in the format below.
 
 PITCH: world coordinates in metres, x 0-68 (left to right), y 0-105. The HOME team (key A) defends the goal at y=0 and attacks toward y=105. The AWAY team (key B) defends y=105 and attacks toward y=0. Players are numbered by their position in each list: A0 = first home player, B3 = fourth away player.
@@ -103,12 +165,152 @@ MY MATCH DESCRIPTION: [WRITE WHAT HAPPENED HERE: teams, lineups, then moment by 
 
 CURRENT JSON:
 ${noPhotos(D)}`;
-  const tabs = [['kf', 'Keyframe'], ['fo', 'Formation'], ['pl', 'Players'], ['ev', 'Events'], ['im', 'Import'], ['ma', 'Match'], ['js', 'AI / JSON']];
+  const narrationPrompt = () => {
+    const lineup = ['A', 'B'].map((team) =>
+      `${team} (${team === 'A' ? 'home' : 'away'}): ${D.teams[team].players.map((p, i) =>
+        `${team}${i} ${p.name || 'Unnamed'} (#${p.n || '?'})${p.role ? ` ${p.role}` : ''}${p.bench || p.join === 'never' ? ' [bench]' : ''}`
+      ).join('; ')}`
+    ).join('\n');
+    const matchEvents = (D.events || []).filter((event) => ['goal', 'sub', 'card'].includes(event.kind))
+      .map((event) => `${event.m}' ${event.team || event.k || ''} ${event.kind}: ${event.text || event.scorer || ''}`)
+      .join('\n') || 'No API goal, substitution, or card events are available.';
+    return `You convert a user's account of a real football match into narration JSON for PeakKick Replay Studio. Return ONLY JSON, with no markdown.
+
+Use API-imported data as truth for team names, shirt numbers, lineups, score, goal scorers/minutes, substitutions, and cards. Narration describes HOW the action happened. Do not invent player references.
+
+SCREEN COORDINATES: x=0 is the left edge as seen on screen; x=68 is right. Presets place players automatically. Side is "home" or "away". Player ids are exact list ids such as A0 or B7; names, surnames, shirt numbers, and ids are accepted.
+
+AVAILABLE PRESETS AND THEIR PARAMETER SCHEMAS:
+${JSON.stringify(presetPromptSchema(), null, 2)}
+
+IMPORTED LINEUP:
+${lineup}
+
+REAL API EVENTS:
+${matchEvents}
+
+Include only described key moments; it is fine to omit quiet periods. Use version 2. A narrated goal should use outcome "goal"; the API still controls the official scorer and score. Unknown details should be omitted rather than guessed. Use an actual player id/name or omit a player field; never use placeholders such as "null" or "FILL_ME_*". For a disallowed chance, use outcome "offside", countsAsGoal:false, and a concise disallowReason. Examples:
+${JSON.stringify({
+  version: 2,
+  narration: [
+    { minute: 56, side: 'home', preset: 'counter', text: 'Fast break finished by the striker', params: { attackers: 3, defenders: 3, sequence: ['A7', 'A8', 'A9'], lanes: { 'A7': 'left', 'A8': 'center', 'A9': 'right' }, finisher: 'A9', shotTarget: 'right-low', outcome: 'goal' } },
+    { minute: 72, side: 'away', preset: 'corner', text: 'Inswinging corner headed wide', params: { side: 'right', taker: 'B2', target: 'B9', attackersInBox: 5, defendersInBox: 6, outcome: 'cleared' } },
+    { minute: 84, side: 'home', preset: 'penalty', text: 'Penalty saved to the left', params: { taker: 'A9', keeper: 'B0', side: 'left', outcome: 'saved' } }
+  ]
+}, null, 2)}
+
+Return this shape (add your described narration events):
+{"version":2,"match":{"home":"${D.teams.A.name}","away":"${D.teams.B.name}"},"narration":[{"minute":56,"side":"home","preset":"counter","text":"Describe the action","params":{}}],"kfs":[]}`;
+  };
+  const tabs = [['kf', 'Keyframe'], ['fo', 'Formation'], ['pl', 'Players'], ['ev', 'Events'], ['im', 'Import'], ['pr', 'Presets'], ['ma', 'Match']];
+  const updatePresetParam = (key, value) => setPresetParams((params) => ({ ...params, [key]: value }));
+  const presetPlayerOptions = D.teams[presetSide].players.map((player, index) => ({ player, index, id: `${presetSide}${index}` }))
+    .filter(({ id }) => isVisibleAt(D, id, kf.t, kf));
+  const renderPresetParam = ([key, spec]) => {
+    if (spec.ui === false) return null;
+    if (spec.type === 'player') return <label key={key}>{key}
+      <select value={presetParams[key] || ''} onChange={(e) => updatePresetParam(key, e.target.value)}>
+        <option value="">Auto-select</option>
+        {presetPlayerOptions.map(({ player, id, index }) => <option key={id} value={id}>{id} · #{player.n || index + 1} {player.name || 'Unnamed'}</option>)}
+      </select>
+      <button type="button" onClick={() => onPresetPickMode?.(presetPickMode?.slot === key ? null : { slot: key, team: presetSide })}>
+        {presetPickMode?.slot === key ? 'Click a player on pitch…' : 'Pick on pitch'}
+      </button>
+    </label>;
+    if (spec.type === 'enum') return <label key={key}>{key}
+      <select value={presetParams[key]} onChange={(e) => updatePresetParam(key, e.target.value)}>
+        {spec.enum.map((value) => <option key={value} value={value}>{value}</option>)}
+      </select>
+    </label>;
+    if (spec.type === 'number') return <label key={key}>{key}
+      <input type="number" min={spec.min} max={spec.max} step="1" value={presetParams[key]} onChange={(e) => updatePresetParam(key, +e.target.value)} />
+    </label>;
+    if (spec.type === 'boolean') return <label className="toggle-row" key={key}>
+      <input type="checkbox" checked={!!presetParams[key]} onChange={(e) => updatePresetParam(key, e.target.checked)} />{key}
+    </label>;
+    if (spec.type === 'text') return <label key={key}>{key}
+      <input value={presetParams[key] || ''} onChange={(e) => updatePresetParam(key, e.target.value)} />
+    </label>;
+    if (spec.type === 'array') return <label key={key}>{key} (comma-separated player names/ids)
+      <input value={(presetParams[key] || []).join(', ')} onChange={(e) => updatePresetParam(key, e.target.value.split(',').map((item) => item.trim()).filter(Boolean))} />
+    </label>;
+    if (spec.type === 'object') return <label key={key}>{key} (JSON object)
+      <textarea className="cm" value={presetObjectText} onChange={(e) => {
+        setPresetObjectText(e.target.value);
+        try { updatePresetParam(key, JSON.parse(e.target.value)); setPresetInputError(''); }
+        catch (error) { setPresetInputError(`Invalid ${key} JSON: ${error.message}`); }
+      }} />
+    </label>;
+    return null;
+  };
+  const groupSide = kf.actor?.[0] || kf.hold?.[0] || 'A';
+  const groupPlayers = D.teams[groupSide].players.map((player, index) => ({ player, index, id: `${groupSide}${index}` }))
+    .filter(({ id }) => isVisibleAt(D, id, kf.t, kf));
+  const renderGroupParam = ([key, spec]) => {
+    if (spec.ui === false) return null;
+    if (spec.type === 'player') return <label key={key}>{key}
+      <select value={groupParams[key] || ''} onChange={(e) => setGroupParams((value) => ({ ...value, [key]: e.target.value }))}>
+        <option value="">Auto-select</option>
+        {groupPlayers.map(({ player, index, id }) => <option key={id} value={id}>{id} · #{player.n || index + 1} {player.name || 'Unnamed'}</option>)}
+      </select>
+    </label>;
+    if (spec.type === 'enum') return <label key={key}>{key}
+      <select value={groupParams[key] ?? spec.default} onChange={(e) => setGroupParams((value) => ({ ...value, [key]: e.target.value }))}>
+        {spec.enum.map((value) => <option key={value} value={value}>{value}</option>)}
+      </select>
+    </label>;
+    if (spec.type === 'number') return <label key={key}>{key}
+      <input type="number" min={spec.min} max={spec.max} step="1" value={groupParams[key] ?? spec.default} onChange={(e) => setGroupParams((value) => ({ ...value, [key]: +e.target.value }))} />
+    </label>;
+    if (spec.type === 'boolean') return <label className="toggle-row" key={key}>
+      <input type="checkbox" checked={!!groupParams[key]} onChange={(e) => setGroupParams((value) => ({ ...value, [key]: e.target.checked }))} />{key}
+    </label>;
+    if (spec.type === 'text') return <label key={key}>{key}
+      <input value={groupParams[key] || ''} onChange={(e) => setGroupParams((value) => ({ ...value, [key]: e.target.value }))} />
+    </label>;
+    if (spec.type === 'array') return <label key={key}>{key} (comma-separated)
+      <input value={(groupParams[key] || []).join(', ')} onChange={(e) => setGroupParams((value) => ({ ...value, [key]: e.target.value.split(',').map((item) => item.trim()).filter(Boolean) }))} />
+    </label>;
+    if (spec.type === 'object') return <label key={key}>{key} (JSON object)
+      <textarea className="cm" value={groupObjectText} onChange={(e) => {
+        setGroupObjectText(e.target.value);
+        try { setGroupParams((value) => ({ ...value, [key]: JSON.parse(e.target.value) })); setGroupInputError(''); }
+        catch (error) { setGroupInputError(`Invalid ${key} JSON: ${error.message}`); }
+      }} />
+    </label>;
+    return null;
+  };
   return (
     <aside className="side">
       <nav>{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</nav>
       {tab === 'im' && <>
         <p className="hint">Needs a free PitchAPI key in the .env file (see README). No request limit. Importing replaces the current project.</p>
+        {D.pendingNarration && <Section title={`Pending narration · ${D.pendingNarration.narration?.length || 0} event(s)`}>
+          <p className="hint">Narration is saved locally. Import a match to merge it, or use the current match.</p>
+          {D.match && <button className="pri" onClick={() => onMergeNarration?.(D.pendingNarration)}>Merge narration into this match</button>}
+        </Section>}
+        {pendingCheck && <Section title="Narration check">
+          {pendingCheck.events.map((event) => <div className="mrow" key={event.index}>
+            <b>{event.minute}' · {event.side || 'unknown side'} · {event.preset || 'unknown preset'} · {event.status}</b>
+            <small>{event.text || 'No description'}{event.players.map((player) => ` · ${player.field}: ${player.ref} ${player.status}`).join('')}</small>
+            {event.warnings.map((warning) => <small className="narration-warning" key={warning}>{warning}</small>)}
+          </div>)}
+          {pendingCheck.warnings.filter((warning) => !/^Event \d+:/.test(warning)).map((warning) => <small className="narration-warning" key={warning}>{warning}</small>)}
+        </Section>}
+        {(D.narrationCheck?.length > 0 || D.narrationWarnings?.length > 0) && <Section title="Applied narration / simulation check">
+          {D.narrationCheck.map((event) => <div className="mrow" key={event.index}>
+            <b>{event.minute}' · {event.side || 'unknown side'} · {event.preset} · {event.status}</b>
+            <small>{event.text || 'No description'}{event.players.map((player) => ` · ${player.field}: ${player.ref} ${player.status}`).join('')}</small>
+            {event.warnings.map((warning) => <small className="narration-warning" key={warning}>{warning}</small>)}
+          </div>)}
+          {(D.narrationWarnings || []).filter((warning) => !/^Event \d+:/.test(warning)).map((warning, index) => <small className="narration-warning" key={index}>{warning}</small>)}
+        </Section>}
+        <Section title="Simulation">
+          <div className="r">
+            <button className="pri" onClick={onResimulate} disabled={!D.source}>Re-simulate</button>
+            {!D.source && <small className="hint">Re-simulation is available after importing a match with saved API source data.</small>}
+          </div>
+        </Section>
         <div className="f">
           <label className="toggle-row"><input type="checkbox" checked={useDate} onChange={(e) => setUseDate(e.target.checked)} />Only one date</label>
           {useDate
@@ -126,9 +328,74 @@ ${noPhotos(D)}`;
         })()}
         <div className="r"><input placeholder="or match ID" value={fid} onChange={(e) => setFid(e.target.value)} style={{ width: 130 }} /><button onClick={() => load(fid)}>Load</button></div>
         <p className="hint">{ist}</p>
+        <Section title="JSON">
+          <textarea value={json ?? noPhotos(D)} onChange={(e) => setJson(e.target.value)} />
+          <div className="r">
+            <button className="pri" onClick={apply} disabled={json === null}>Apply JSON</button>
+            <button onClick={() => copy(noPhotos(D), 'JSON copied.')}>Copy JSON</button>
+            <button onClick={() => copy(narrationPrompt(), 'Narration prompt copied.')}>Copy narration prompt</button>
+            <button onClick={() => copy(prompt(), 'Full-keyframe prompt copied.')}>Copy full-keyframe prompt</button>
+          </div>
+          <p className="hint">Pasting narration JSON uses the import-match merge flow. Plain keyframe JSON uses merge-aware apply. Photos stay in the app.</p>
+        </Section>
+      </>}
+      {tab === 'pr' && <>
+        <Section title="Insert a preset">
+          <label>Preset
+            <select value={presetId} onChange={(e) => setPresetId(e.target.value)}>
+              {PRESET_LIST.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
+            </select>
+          </label>
+          <label>Attacking team
+            <select value={presetSide} onChange={(e) => setPresetSide(e.target.value)}>
+              <option value="A">Home · {D.teams.A.name}</option>
+              <option value="B">Away · {D.teams.B.name}</option>
+            </select>
+          </label>
+          <div className="f">{Object.entries(PRESETS[presetId].params).map(renderPresetParam)}</div>
+          {presetInputError && <small className="narration-warning">{presetInputError}</small>}
+          <div className="r">
+            <button className="pri" disabled={!!presetInputError} onClick={() => onInsertPreset?.(presetId, presetSide, presetParams)}>Insert after selected keyframe</button>
+          </div>
+          <p className="hint">Player dropdowns show players on the pitch at the selected keyframe. Presets start from the current positions and keep their group metadata.</p>
+        </Section>
+        {kf.preset && <Section title={`Selected group · ${PRESETS[kf.preset.id]?.label || kf.preset.id}`}>
+          <p className="hint">{kf.preset.group} · {kf.preset.role}{kf.manual?.modified ? ' · contains a manual edit' : ''}</p>
+          <Section title="Players in this keyframe">
+            {['A', 'B'].map((team) => <div key={team}>
+              <small className="hint">{D.teams[team].name}</small>
+              {D.teams[team].players.map((player, index) => {
+                const id = `${team}${index}`, shown = isVisibleAt(D, id, kf.t, kf);
+                return <div className="prow row" key={id}>
+                  <i style={{ background: D.teams[team].color, opacity: shown ? 1 : 0.3 }} />
+                  <b>#{player.n || index + 1}</b>
+                  <span className="nm">{player.name || `Player ${index + 1}`}</span>
+                  <button className={shown ? 'dng' : 'pri'} onClick={() => onKeyframePlayerVisibility?.(id, !shown)}>
+                    {shown ? 'Remove' : 'Add'}
+                  </button>
+                </div>;
+              })}
+            </div>)}
+            <p className="hint">Changes apply only to this keyframe, not the rest of the preset group.</p>
+          </Section>
+          <div className="f">{Object.entries(PRESETS[kf.preset.id]?.params || {}).map(renderGroupParam)}</div>
+          {groupInputError && <small className="narration-warning">{groupInputError}</small>}
+          <div className="r">
+            <button className="pri" disabled={!!groupInputError} onClick={() => onRegeneratePreset?.(kf.preset.group, groupParams)}>Regenerate group</button>
+            <button onClick={() => onDetachPreset?.(kf.preset.group)}>Detach preset</button>
+          </div>
+        </Section>}
       </>}
       {tab === 'kf' && <>
         <div className="panel-heading"><div><small>Selected keyframe</small><b>{sel + 1} · {kf.t.toFixed(1)} s</b></div><span className="source-badge">{kf.manual?.modified?'Modified':'Generated'}</span></div>
+        <div className="r">
+          <span className="hint">Ball: {kf.hold ? `with ${kf.hold}` : 'free'}</span>
+          {kf.hold
+            ? <button onClick={() => onAttach?.(null)}>Detach ball</button>
+            : se && se !== 'ball' && isVisibleAt(D, se, kf.t, kf)
+              ? <button onClick={() => onAttach?.(se)}>Attach ball to selected player</button>
+              : null}
+        </div>
         <SubTabs items={[['moment','Moment'],['movements','Movements'],['players','Players'],['stats','Stats']]} value={kfSub} onChange={setKfSub}/>
         {kfSub==='moment'&&<><Section title="Timing & view"><div className="f"><label>Match minute<input type="number" step="0.1" value={kf.minute??0} onChange={(e)=>K(f=>{f.minute=+e.target.value;f.manual.modified=true})}/></label><label>View<select value={kf.field} onChange={(e)=>onField(e.target.value)}><option value="full">Full pitch</option><option value="away">Away half</option><option value="home">Home half</option></select></label></div></Section>
         <Section title="Event"><label className="hint">Type<select value={kf.comment?.type||'info'} onChange={(e)=>K(f=>{f.comment={...f.comment,type:e.target.value};f.manual.modified=true})}>{EVENT_TYPES.map(t=> <option key={t}>{t}</option>)}</select></label><label className="hint">Description<textarea className="cm" value={kf.comment?.text||''} onChange={(e)=>K(f=>{f.comment={...f.comment,text:e.target.value};f.manual.modified=true})}/></label><label className="hint">Player involved<select value={kf.actor||''} onChange={(e)=>K(f=>{f.actor=e.target.value||null;f.manual.modified=true})}><option value="">None</option>{['A','B'].flatMap(k=>D.teams[k].players.map((p,i)=> <option key={k+i} value={k+i}>{D.teams[k].name} #{p.n} {p.name}</option>))}</select></label></Section></>}
@@ -257,8 +524,7 @@ ${noPhotos(D)}`;
 
         {D.teams[team].players.map((p, i) => {
           const id = team + i;
-          const on = presence(D, p, kf.t, true) > 0 &&
-            !kf.hidden?.includes(id);
+          const on = isVisibleAt(D, id, kf.t, kf);
 
           return (
             <div className={'prow row' + (se === id ? ' on' : '')} key={id}>
@@ -275,11 +541,15 @@ ${noPhotos(D)}`;
               </button>
 
               {on ? (
-                <button className="dng" onClick={() => onLeave(id)}>
+                <button className="dng" onClick={() => kf.preset
+                  ? onKeyframePlayerVisibility?.(id, false)
+                  : onLeave(id)}>
                   Remove
                 </button>
               ) : (
-                <button className="pri" onClick={() => onJoin(team, i)}>
+                <button className="pri" onClick={() => kf.preset
+                  ? onKeyframePlayerVisibility?.(id, true)
+                  : onJoin(team, i)}>
                   Add
                 </button>
               )}
@@ -290,9 +560,9 @@ ${noPhotos(D)}`;
     ))}
 
     <p className="hint">
-      Add = the player appears from this keyframe on, near the ball.
-      Remove = he leaves the pitch from this keyframe.
-      Earlier keyframes are not changed.
+      {kf.preset
+        ? 'Preset group changes affect only this keyframe.'
+        : "Add or remove changes the player's match presence from this keyframe onward. Earlier keyframes are not changed."}
     </p>
   </Section>
 
@@ -355,7 +625,19 @@ ${noPhotos(D)}`;
                 <div className="row" onClick={(e) => (!on ? setSe(id) : e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON' && setSe(null))}><i style={{ background: T.color }} />
                   <input className="n" type="number" min="0" max="99" value={p.n} title="Shirt number" onChange={(e) => player(k, i, { n: e.target.value })} />
                   <input className="nm" placeholder="Name (optional)" value={p.name || ''} onChange={(e) => player(k, i, { name: e.target.value })} /></div>
-                {on && <div className="photo"><div className="r" style={{ justifyContent: 'flex-start' }}><button className="dng" onClick={() => delPlayer(id)}>Delete player (Del)</button>{p.join != null && <span className="hint">joins at keyframe {D.kfs.findIndex((x) => x.id === p.join) + 1}</span>}</div></div>}
+                {on && <div className="photo">
+                  <label className="hint">Lineup role
+                    <select value={p.roleLocked ? p.role : 'auto'} onChange={(e) => onRoleChange(k, i, e.target.value)}>
+                      <option value="auto">Auto ({p.autoRole || p.role || 'MID'})</option>
+                      <option value="GK">Goalkeeper</option>
+                      <option value="DEF">Defender</option>
+                      <option value="MID">Midfielder</option>
+                      <option value="FWD">Forward</option>
+                    </select>
+                  </label>
+                  <small className="hint">Auto uses the API labels and lineup grid. Lock a role to keep your correction when re-simulating.{p.apiPositionId != null ? ` PitchAPI position ID: ${p.apiPositionId}.` : ''}</small>
+                  <div className="r" style={{ justifyContent: 'flex-start' }}><button className="dng" onClick={() => delPlayer(id)}>Delete player (Del)</button>{p.join != null && <span className="hint">joins at keyframe {D.kfs.findIndex((x) => x.id === p.join) + 1}</span>}</div>
+                </div>}
                 {on && <PhotoControls obj={p.photo ? { src: p.photo, size: p.size, zoom: p.zoom, x: p.x, y: p.y } : null} onChange={(o) => player(k, i, o ? { photo: o.src, size: o.size, zoom: o.zoom, x: o.x, y: o.y } : { photo: null, size: 1, zoom: 1, x: 0, y: 0 })} />}
               </div>); })}
           </div>); })}
@@ -367,36 +649,39 @@ ${noPhotos(D)}`;
         <div className="r"><button className="pri" disabled={!bulk.length} onClick={()=>bulk.forEach(id=>onJoin(id[0],+id.slice(1)))}>Add selected to this keyframe</button><button className="dng" disabled={!bulk.length} onClick={()=>upd(d=>bulk.forEach(id=>{d.teams[id[0]].players[+id.slice(1)].join='never'}))}>Move selected to bench</button></div>
         </>}
       </>}
-      {tab === 'mo' && <>
-        <b className="hint">Keyframe {sel + 1} at {kf.t}s: what the screen shows from here on</b>
-        <div className="f">
-          <label>Match minute<input type="number" step="0.1" value={kf.minute} onChange={(e) => K((f) => { f.minute = +e.target.value; })} /></label>
-          <label>Field shown<select value={kf.field} onChange={(e) => onField(e.target.value)}><option value="away">Away field (the Away team's half)</option><option value="home">Home field (the Home team's half)</option><option value="full">Full pitch</option></select></label>
-          <label>{D.teams.A.name} goals<input type="number" min="0" value={kf.score[0]} onChange={(e) => K((f) => { f.score[0] = +e.target.value; })} /></label>
-          <label>{D.teams.B.name} goals<input type="number" min="0" value={kf.score[1]} onChange={(e) => K((f) => { f.score[1] = +e.target.value; })} /></label>
-        </div>
-        <label className="hint">Player this moment is about (the scorer on goals)<select value={kf.actor || ''} onChange={(e) => K((f) => { f.actor = e.target.value || null; })}>
-          <option value="">None</option>{['A', 'B'].flatMap((k) => D.teams[k].players.map((p, i) => <option key={k + i} value={k + i}>{D.teams[k].name} #{p.n} {p.name}</option>))}</select></label>
-        <div className="f"><label>Stats shown<select value={kf.sl || ''} onChange={(e) => K((f) => { f.sl = e.target.value; })}><option value="">none</option><option value="1H">1st half</option><option value="2H">2nd half</option><option value="FT">Full time</option></select></label>
-          <label className="hint"><input type="checkbox" checked={!!kf.sw} onChange={(e) => upd((d) => { for (let j = sel; j < d.kfs.length; j++) d.kfs[j].sw = e.target.checked; })} /> Teams swapped ends (2nd half), from here on</label></div>
-        <div className="f"><label>Commentary type<select value={kf.comment.type} onChange={(e) => K((f) => { f.comment.type = e.target.value; })}>{EVENT_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label></div>
-        <label className="hint">Commentary text<textarea className="cm" value={kf.comment.text} onChange={(e) => K((f) => { f.comment.text = e.target.value; })} /></label>
-        <div className="g4"><span /><span>{D.teams.A.name}</span><span>{D.teams.B.name}</span>
-          {STATS.map(([key, label]) => [<span key={key}>{key === 'big' ? (D.meta.bigLabel || label) : label}</span>, <input key={key + 0} type="number" min="0" value={kf.stats[key][0]} onChange={(e) => K((f) => { f.stats[key][0] = +e.target.value; })} />, <input key={key + 1} type="number" min="0" value={kf.stats[key][1]} onChange={(e) => K((f) => { f.stats[key][1] = +e.target.value; })} />])}</div>
-        <p className="hint">Each keyframe keeps its own score, stats and comment. The clock runs smoothly between keyframe minutes.</p>
-      </>}
       {tab === 'ev' && <>
         <SubTabs items={[['types','Event types'],['inventory','Event list']]} value={eventSub} onChange={setEventSub}/>
         {eventSub==='types'?['sub','yellow','red'].map(kind=>{const list=(D.events||[]).filter(e=>kind==='sub'?e.kind==='sub':e.kind==='card'&&(kind==='red'?e.red:!e.red));const on=D.evOn?.[kind]!==false&&!(kind==='yellow'||kind==='red'&&D.evOn?.card===false);const key=kind==='sub'?'sub':'card';return <Section key={kind} title={kind==='sub'?'Substitutions':kind==='yellow'?'Yellow cards':'Red cards'}><label className="hint toggle-row"><input type="checkbox" checked={on} onChange={(e)=>{const m=setEvents(structuredClone(D),key,e.target.checked);upd(d=>setEvents(d,key,e.target.checked));setMsg(m)}}/>Enabled</label><small className="hint">{list.length} event(s) · {D.kfs.filter(f=>kind==='sub'?f.ev==='sub':kind==='yellow'?f.comment?.type==='yellow':f.comment?.type==='red').length} generated keyframes</small></Section>}):<Section title="Match events"><div className="mlist">{(D.events||[]).map((e,i)=>{const names=(e.swaps||[]).map(s=>{const p=D.teams[s.k]?.players[s.i];const o=D.teams[s.k]?.players[s.o];return `${p?.name||'#'+p?.n||'IN'} ↔ ${o?.name||'#'+o?.n||'OUT'}${s.m!=null?` (${s.m}')`:''}`}).join(', ')||e.text||'Card event';return <button className="mrow" key={e.id||i} onClick={()=>{const i=D.kfs.findIndex(k=>k.evId===e.id||(e.kind==='goal'&&k.comment?.type==='goal'&&k.minute===e.m));if(i>=0&&onSelectKeyframe)onSelectKeyframe(i);else setMsg(`Event at ${e.m}' has no matching keyframe`)}}><b>{e.m}'</b><small>{names}</small></button>})}</div></Section>}
       </>}
       {tab === 'ma' && <>
         <SubTabs items={[['teams','Teams'],['display','Display']]} value={matchSub} onChange={setMatchSub}/>
-        {matchSub==='teams'?<><Section title="Team names"><div className="f"><label>Home team name<input value={D.teams.A.name} onChange={(e)=>upd(d=>{d.teams.A.name=e.target.value})}/></label><label>Away team name<input value={D.teams.B.name} onChange={(e)=>upd(d=>{d.teams.B.name=e.target.value})}/></label></div></Section>{['A','B'].map(k=><Section key={k} title={`${k==='A'?'Home':'Away'} badge`}><div className="th">{D.teams[k].badge&&<img src={D.teams[k].badge} alt="" style={{height:34}}/>}<label className="up">Upload<input type="file" accept="image/*" hidden onChange={async(e)=>{const f=e.target.files[0];if(f){const src=await readPhoto(f,true);upd(d=>{d.teams[k].badge=src})}e.target.value=''}}/></label>{D.teams[k].badge&&<button onClick={()=>upd(d=>{d.teams[k].badge=null})}>Remove</button>}</div></Section>)}</>:<><Section title="Pitch display"><label className="hint">Pitch fit<select value={D.meta.fit||'stretch'} onChange={(e)=>upd(d=>{d.meta.fit=e.target.value})}><option value="stretch">Stretch to fill the board</option><option value="crop">Keep proportions</option></select></label><label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showNames} onChange={(e)=>upd(d=>{d.meta.showNames=e.target.checked})}/>Show player names</label></Section></>}
-      </>}
-      {tab === 'js' && <>
-        <textarea value={json ?? noPhotos(D)} onChange={(e) => setJson(e.target.value)} />
-        <div className="r"><button className="pri" onClick={apply} disabled={json === null}>Apply JSON</button><button onClick={() => copy(noPhotos(D), 'JSON copied.')}>Copy JSON</button><button onClick={() => copy(prompt(), 'AI prompt copied. Paste it into Claude, fill in your match description, then paste the JSON it returns here.')}>Copy AI prompt</button></div>
-        <p className="hint">Photos are not included in the JSON, they stay in the app.</p>
+        {matchSub==='teams'
+          ? <>
+              <Section title="Team names">
+                <div className="f">
+                  <label>Home team name<input value={D.teams.A.name} onChange={(e)=>upd(d=>{d.teams.A.name=e.target.value})}/></label>
+                  <label>Away team name<input value={D.teams.B.name} onChange={(e)=>upd(d=>{d.teams.B.name=e.target.value})}/></label>
+                </div>
+              </Section>
+              {['A','B'].map(k=><Section key={k} title={`${k==='A'?'Home':'Away'} badge`}><div className="th">{D.teams[k].badge&&<img src={D.teams[k].badge} alt="" style={{height:34}}/>}<label className="up">Upload<input type="file" accept="image/*" hidden onChange={async(e)=>{const f=e.target.files[0];if(f){const src=await readPhoto(f,true);upd(d=>{d.teams[k].badge=src})}e.target.value=''}}/></label>{D.teams[k].badge&&<button onClick={()=>upd(d=>{d.teams[k].badge=null})}>Remove</button>}</div></Section>)}
+            </>
+          : <>
+              <Section title="Pitch display">
+                <label className="hint">Pitch fit<select value={D.meta.fit||'stretch'} onChange={(e)=>upd(d=>{d.meta.fit=e.target.value})}><option value="stretch">Stretch to fill the board</option><option value="crop">Keep proportions</option></select></label>
+                <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showNames} onChange={(e)=>upd(d=>{d.meta.showNames=e.target.checked})}/>Show player names</label>
+              </Section>
+              <Section title="Opening sequences">
+                <label>Kick-off sequence duration (seconds)
+                  <input type="number" min="1" max="15" step="0.5" value={D.meta.initialSequenceSeconds ?? 3}
+                    onChange={(e)=>upd(d=>{d.meta.initialSequenceSeconds=cl(+e.target.value,1,15)})}/>
+                </label>
+              </Section>
+              <Section title="Replay fitting">
+                <label className="hint toggle-row"><input type="checkbox" checked={D.meta.autoFitOnSimulate!==false} onChange={(e)=>upd(d=>{d.meta.autoFitOnSimulate=e.target.checked})}/>Auto-fit after match simulation</label>
+                <label className="hint toggle-row"><input type="checkbox" checked={D.meta.autoFitPresetInsert!==false} onChange={(e)=>upd(d=>{d.meta.autoFitPresetInsert=e.target.checked})}/>Auto-fit after inserting a preset</label>
+                <p className="hint">The Fit to 60 s button in the Timeline always applies fitting manually.</p>
+              </Section>
+            </>}
       </>}
     </aside>
   );

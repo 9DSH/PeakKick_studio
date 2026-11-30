@@ -1,11 +1,14 @@
 // Real match import (PitchAPI). Calls go through the Vite dev-server proxy (see vite.config.js).
 import { cl } from './engine.js';
 import { benchFor, subField } from './simulation.js';
+import { GOALKEEPER_DEPTH_M } from './presetUtils.js';
+import { buildPreset } from './presets.js';
 
 // Passing simulation tuning
 export const MAX_SECONDS = 60;
 export const MAX_PLAYER_SPEED = 8;
 export const PRESS_DISTANCE = 0.65;
+export const DEFAULT_INITIAL_SEQUENCE_SECONDS = 3;
 const REPLAY_LIMIT = MAX_SECONDS - 1.2;
 const PASS_DEFAULTS = { goalPasses: 5, idlePasses: 4, idleGap: 3, dt: 0.9 };
 
@@ -160,10 +163,15 @@ export async function listRecent(days, onProgress) {
 const num = (s) =>
   parseFloat(String(s ?? '').replace(',', '.')) || 0;
 
-function toLineup(team, ln) {
-  const st = [...(ln.starters || [])].sort(
-    (a, b) => (a.pitch_y ?? 0) - (b.pitch_y ?? 0)
-  );
+export function toLineup(team, ln) {
+  // PitchAPI lineup contract:
+  // - starters: position_id is 1-based formation slot. Slot 1 is GK. Remaining
+  //   slots are assigned by formation rows (e.g. 4-3-3: 2-5 DEF, 6-8 MID, 9-11 ATT).
+  // - substitutes: position_id is category 0=GK, 1=DEF, 2=MID, 3=ATT, -1=unknown.
+  // pitch_x/pitch_y are normalized 0-1 starter coordinates and preserve exact placement.
+  // Preserve API roster order. pitch_x/pitch_y and formation grid determine
+  // visual slots; app indices must never be remapped or confused with position_id.
+  const st = [...(ln.starters || [])];
 
   const counts = (ln.formation || '')
     .split('-')
@@ -176,8 +184,64 @@ function toLineup(team, ln) {
       : null;
 
   const rowOf = [];
+  let keeperIndex = st.findIndex((player) =>
+    Number(player.position_id) === 1 ||
+    /goalkeeper|goalie|keeper|^(gk|g)$/i.test(String(player.position || '').trim())
+  );
+  const hasCoordinates = st.every((player) =>
+    player.pitch_x != null && player.pitch_y != null &&
+    Number.isFinite(Number(player.pitch_x)) && Number.isFinite(Number(player.pitch_y))
+  );
 
-  if (sizes) {
+  if (hasCoordinates) {
+    const rowCenters = [];
+    const coordinateScale = Math.max(...st.map((player) => Math.abs(Number(player.pitch_y)))) > 1.5 ? 100 : 1;
+    const rowTolerance = 0.07 * coordinateScale;
+    st.forEach((player, index) => {
+      const y = Number(player.pitch_y);
+      let row = rowCenters.find((candidate) => Math.abs(candidate.center - y) <= rowTolerance);
+      if (!row) {
+        row = { center: y, indexes: [] };
+        rowCenters.push(row);
+      }
+      row.indexes.push(index);
+      row.center = row.indexes.reduce((sum, playerIndex) => sum + Number(st[playerIndex].pitch_y), 0) / row.indexes.length;
+    });
+    if (keeperIndex < 0) {
+      const endRows = [rowCenters[0], rowCenters.at(-1)].filter((row) => row?.indexes.length === 1);
+      if (endRows.length === 1) keeperIndex = endRows[0].indexes[0];
+    }
+    if (keeperIndex >= 0) {
+      const keeperRow = rowCenters.findIndex((row) => row.indexes.includes(keeperIndex));
+      const orderedRows = rowCenters
+        .map((row, index) => ({ row, index }))
+        .sort((a, b) => Math.abs(a.index - keeperRow) - Math.abs(b.index - keeperRow) || a.index - b.index);
+      orderedRows.forEach(({ row }, index) => row.indexes.forEach((playerIndex) => {
+        rowOf[playerIndex] = index + 1;
+      }));
+    } else if (sizes) {
+      let i = 0;
+      sizes.forEach((n, row) => {
+        for (let j = 0; j < n; j++) rowOf[i++] = row + 1;
+      });
+    } else {
+      rowCenters.forEach((row, index) => row.indexes.forEach((playerIndex) => {
+        rowOf[playerIndex] = index + 1;
+      }));
+    }
+  } else if (keeperIndex >= 0) {
+    st.forEach((player, index) => {
+      if (index === keeperIndex) {
+        rowOf[index] = 1;
+        return;
+      }
+      const position = String(player.position || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+      const code = position.replace(/\s+/g, '');
+      rowOf[index] = /midfield/.test(position) || /^(m|mf|mid|cm|dm|am|lm|rm)$/.test(code) ? 3 :
+        /defen|back/.test(position) || /^(d|df|def|cb|lb|rb|lwb|rwb)$/.test(code) ? 2 :
+          /forward|strik|winger?|attacker/.test(position) || /^(f|fw|fwd|att|st|cf|ss)$/.test(code) ? 4 : 3;
+    });
+  } else if (sizes) {
     let i = 0;
 
     sizes.forEach((n, r) => {
@@ -220,6 +284,9 @@ function toLineup(team, ln) {
       number: p.shirt_number,
       name: p.name,
       position: p.position,
+      positionId: p.position_id,
+      pitchX: p.pitch_x,
+      pitchY: p.pitch_y,
       grid: g
     }
   });
@@ -230,6 +297,85 @@ function toLineup(team, ln) {
     startXI: st.map((p, i) => mkP(p, grid[i])),
     substitutes: (ln.subs || []).map((p) => mkP(p))
   };
+}
+
+export function validateLineup(ln) {
+  const repaired = structuredClone(ln);
+  const warnings = [];
+  const starters = repaired.startXI || [];
+  const counts = String(repaired.formation || '').split('-').map(Number).filter(Boolean);
+  const roleFor = (player, starter = false) => {
+    if (starter) {
+      const slotRole = starterRoleFromSlot(repaired, player.positionId);
+      if (slotRole) return slotRole;
+    }
+    const positionId = Number(player?.positionId);
+    if (!starter) {
+      if (positionId === 0) return 'GK';
+      if (positionId === 1) return 'DEF';
+      if (positionId === 2) return 'MID';
+      if (positionId === 3) return 'FWD';
+    }
+    const position = String(player?.position || '').toLowerCase();
+    if (/goalkeeper|goalie|keeper|^gk$/.test(position)) return 'GK';
+    if (/defen|back/.test(position)) return 'DEF';
+    if (/midfield/.test(position)) return 'MID';
+    if (/forward|strik|wing|attacker/.test(position)) return 'FWD';
+    return 'MID';
+  };
+
+  let keepers = starters.map(({ player }, index) => roleFor(player, true) === 'GK' ? index : -1).filter((index) => index >= 0);
+  if (keepers.length !== 1) {
+    const gridKeepers = starters.map(({ player }, index) => ({
+      index,
+      row: Number(String(player.grid || '').split(':')[0])
+    })).filter((entry) => Number.isFinite(entry.row));
+    const lowestRow = gridKeepers.length ? Math.min(...gridKeepers.map((entry) => entry.row)) : 1;
+    const candidates = gridKeepers.filter((entry) => entry.row === lowestRow);
+    const candidate = candidates.length === 1 ? candidates[0].index :
+      keepers.length > 1 ? keepers[0] :
+      starters.map(({ player }, index) => ({ index, y: Number(player.pitchY ?? player.pitch_y ?? 999) }))
+        .sort((a, b) => a.y - b.y)[0]?.index;
+    if (Number.isInteger(candidate)) {
+      starters.forEach(({ player }, index) => {
+        if (index === candidate) player.positionId = 1;
+        else if (Number(player.positionId) === 1) player.positionId = null;
+      });
+      keepers = [candidate];
+      warnings.push(`Repaired goalkeeper slot; selected starter ${candidate} from position_id/grid/depth.`);
+    } else {
+      warnings.push('Could not identify a goalkeeper; an explicit role is required.');
+    }
+  }
+
+  const keeperIndex = keepers[0];
+  if (Number.isInteger(keeperIndex)) {
+    const keeper = starters[keeperIndex]?.player;
+    if (keeper) keeper.positionId = 1;
+  }
+
+  if (counts.length && counts.reduce((sum, count) => sum + count, 0) + 1 !== starters.length) {
+    warnings.push(`Formation ${repaired.formation || 'unknown'} row counts do not match ${starters.length - 1} outfield starters.`);
+  }
+
+  const spots = new Map();
+  starters.forEach(({ player }, index) => {
+    const spot = String(player.grid || '');
+    if (spot && spots.has(spot) && spot !== ':') {
+      warnings.push(`Duplicate formation slot ${spot}; repaired by row/column fallback.`);
+      player.grid = '';
+    }
+    if (spot) spots.set(spot, index);
+  });
+
+  (repaired.substitutes || []).forEach(({ player }) => {
+    const role = roleFor(player);
+    if (Number(player.positionId) === -1) {
+      player.positionId = role === 'GK' ? 0 : role === 'DEF' ? 1 : role === 'MID' ? 2 : 3;
+    }
+  });
+
+  return { ok: warnings.length === 0, warnings, repaired };
 }
 
 function toStats(statsData, home, away) {
@@ -323,13 +469,21 @@ function toEvents(evData, lineups, home, away, live) {
     };
 
     if (t === 'goal') {
+      const liveGoal = live?.events?.find((x) =>
+        String(x.type).toLowerCase() === 'goal' &&
+        x.minute === e.minute &&
+        x.player?.player_id === e.player?.id
+      );
+      const missed = /missed|saved|out/i.test(`${e.detail || ''} ${liveGoal?.detail || ''} ${liveGoal?.outcome || ''}`);
       out.push({
         ...base,
         type: 'Goal',
         detail: e.is_own_goal
           ? 'Own Goal'
           : e.is_penalty
-            ? 'Penalty'
+            ? (missed ? 'Missed Penalty' : 'Penalty')
+            : missed
+              ? 'Missed Penalty'
             : 'Normal Goal',
         assist: { id: assistOf(e) }
       });
@@ -357,7 +511,7 @@ function toEvents(evData, lineups, home, away, live) {
   return out;
 }
 
-export async function loadMatch(id) {
+export async function loadMatch(id, options = {}) {
   const [m, ln, ev, st, live] = await Promise.all([
     api(`/matches/${id}`),
     api(`/matches/${id}/lineups`),
@@ -422,20 +576,10 @@ export async function loadMatch(id) {
     ? toStats(st, fx.teams.home, fx.teams.away)
     : [];
 
-  return {
-    D: buildMatch(
-      fx,
-      lineups,
-      toEvents(
-        ev,
-        lineups,
-        fx.teams.home,
-        fx.teams.away,
-        live
-      ),
-      stats
-    )
-  };
+  const matchEvents = toEvents(ev, lineups, fx.teams.home, fx.teams.away, live);
+  const D = buildMatch(fx, lineups, matchEvents, stats, {}, options);
+  D.source = { fx, lineups, events: matchEvents, stats };
+  return { D };
 }
 // ---------- conversion: API data -> app project ----------
 
@@ -460,52 +604,179 @@ const surname = (s) => {
 
 const flip = (q) => [68 - q[0], 105 - q[1]];
 
-function formation(ln) {
-  // Starting XI -> positions in world metres.
-  // First-half orientation: own goal at y=0 for Home.
-  const rows = {};
+const lineupGrid = (player) => {
+  const [row, column] = String(player.grid || '').split(':').map(Number);
+  return Number.isInteger(row) && row > 0 && Number.isInteger(column) && column > 0
+    ? { row, column }
+    : null;
+};
 
-  ln.startXI.forEach(({ player }, i) => {
-    const [r, c] = (player.grid || '1:1').split(':').map(Number);
-    (rows[r] = rows[r] || []).push({ i, c });
+const isLineupGoalkeeper = (player) =>
+  /goalkeeper|goalie|keeper|^(gk|g)$/i.test(String(player.position || '').trim());
+
+// PitchAPI starters use 1-based formation slots. Slot 1 is the keeper; slots
+// 2..N are assigned by the formation row counts in the API lineup.
+function starterRoleFromSlot(ln, slot) {
+  const id = Number(slot);
+  if (id === 1) return 'GK';
+  const rows = String(ln?.formation || '')
+    .split('-')
+    .map(Number)
+    .filter(Boolean);
+  if (!rows.length) return null;
+  let start = 2;
+  const defenders = rows[0] || 0;
+  if (id >= start && id < start + defenders) return 'DEF';
+  start += defenders;
+  const midfielders = rows.slice(1, -1).reduce((sum, count) => sum + count, 0);
+  if (id >= start && id < start + midfielders) return 'MID';
+  start += midfielders;
+  const attackers = rows.at(-1) || 0;
+  if (id >= start && id < start + attackers) return 'FWD';
+  return null;
+}
+
+function goalkeeperIndex(ln, roleOverrides = {}) {
+  const manual = ln.startXI.findIndex((_, index) => roleOverrides[index] === 'GK');
+  if (manual >= 0) return manual;
+  const slotOne = ln.startXI.findIndex(({ player }) => Number(player.positionId) === 1);
+  if (slotOne >= 0) return slotOne;
+
+  const explicit = ln.startXI.findIndex(({ player }, index) =>
+    isLineupGoalkeeper(player) && !roleOverrides[index]
+  );
+  if (explicit >= 0) return explicit;
+  if (ln.startXI.some(({ player }, index) =>
+    isLineupGoalkeeper(player) && roleOverrides[index] && roleOverrides[index] !== 'GK'
+  )) return -1;
+
+  const gridPlayers = ln.startXI
+    .map(({ player }, index) => ({ index, grid: lineupGrid(player) }))
+    .filter((entry) => entry.grid && (!roleOverrides[entry.index] || roleOverrides[entry.index] === 'GK'));
+  const firstRow = Math.min(...gridPlayers.map((entry) => entry.grid.row));
+  const firstRowPlayers = gridPlayers.filter((entry) => entry.grid.row === firstRow);
+  if (firstRowPlayers.length === 1) return firstRowPlayers[0].index;
+
+  const hasPositionMetadata = ln.startXI.some(({ player }, index) =>
+    String(player.position || '').trim() && !roleOverrides[index]
+  );
+  return gridPlayers.length || hasPositionMetadata ? -1 : 0;
+}
+
+const roleFromLineup = (player, ln, index, keeperIndex, roleOverrides = {}, hasManualKeeper = false) => {
+  const override = roleOverrides[index];
+  if (['GK', 'DEF', 'MID', 'FWD'].includes(override)) return override;
+  if (index < ln.startXI.length) {
+    const slotRole = starterRoleFromSlot(ln, player.positionId);
+    if (slotRole) return slotRole;
+  }
+  if (index >= ln.startXI.length) {
+    const positionId = Number(player.positionId);
+    if (positionId === 0) return 'GK';
+    if (positionId === 1) return 'DEF';
+    if (positionId === 2) return 'MID';
+    if (positionId === 3) return 'FWD';
+  }
+
+  const position = String(player.position || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  const code = position.replace(/\s+/g, '');
+  const isGoalkeeper = /goalkeeper|goalie|keeper/.test(position) || /^(gk|g)$/.test(code);
+  if (isGoalkeeper && (!hasManualKeeper || index === keeperIndex)) return 'GK';
+  if (/midfield/.test(position) || /^(m|mf|mid|cm|dm|am|lm|rm)$/.test(code)) return 'MID';
+  if (/defen|back/.test(position) || /^(d|df|def|cb|lb|rb|lwb|rwb)$/.test(code)) return 'DEF';
+  if (/forward|strik|winger?|attacker/.test(position) || /^(f|fw|fwd|att|st|cf|ss)$/.test(code)) return 'FWD';
+  if (index === keeperIndex) return 'GK';
+
+  const grid = lineupGrid(player);
+  const outfieldRows = [...new Set(ln.startXI
+    .filter((_, playerIndex) => playerIndex !== keeperIndex)
+    .map(({ player: item }) => lineupGrid(item)?.row)
+    .filter(Number.isFinite))].sort((a, b) => a - b);
+  if (grid && outfieldRows.length > 1) {
+    const rowIndex = outfieldRows.indexOf(grid.row);
+    if (rowIndex === 0) return 'DEF';
+    if (rowIndex === outfieldRows.length - 1) return 'FWD';
+    return 'MID';
+  }
+
+  const fieldPlayerIndex = ln.startXI
+    .map((_, playerIndex) => playerIndex)
+    .filter((playerIndex) => playerIndex !== keeperIndex)
+    .indexOf(index);
+  if (fieldPlayerIndex < 0) return 'MID';
+  const counts = (ln.formation || '').split('-').map(Number).filter(Boolean);
+  const defenders = counts[0] || 4;
+  const midfielders = counts.slice(1, -1).reduce((sum, count) => sum + count, 0) || 3;
+  if (fieldPlayerIndex < defenders) return 'DEF';
+  if (fieldPlayerIndex < defenders + midfielders) return 'MID';
+  return 'FWD';
+};
+
+function formation(ln, keeperIndex, roleOverrides = {}, hasManualKeeper = false) {
+  const coordinate = (value, size) => {
+    if (value == null || value === '') return null;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+    return cl((n <= 1 ? n : n / 100) * size, 0, size);
+  };
+  const bands = {
+    DEF: [23, 40],
+    MID: [42, 63],
+    FWD: [65, 87],
+    OTHER: [42, 63]
+  };
+  const positions = Array(ln.startXI.length);
+  const groups = new Map();
+
+  ln.startXI.forEach(({ player }, index) => {
+    if (index === keeperIndex) {
+      positions[index] = [34, GOALKEEPER_DEPTH_M];
+      return;
+    }
+    const role = roleFromLineup(player, ln, index, keeperIndex, roleOverrides, hasManualKeeper);
+    const x = coordinate(player.pitchX, 68);
+    const y = coordinate(player.pitchY, 105);
+    if (x != null && y != null) {
+      positions[index] = [cl(x, 3, 65), cl(y, 3, 102)];
+      return;
+    }
+    const grid = lineupGrid(player);
+    const key = `${role}:${grid?.row ?? 'default'}`;
+    const group = groups.get(key) || { role, row: grid?.row ?? null, players: [] };
+    group.players.push({ index, column: grid?.column ?? index, x, y });
+    groups.set(key, group);
   });
 
-  const R = Math.max(...Object.keys(rows).map(Number));
-  const pos = [];
+  const roleRows = new Map();
+  groups.forEach((group) => {
+    if (group.row == null) return;
+    const rows = roleRows.get(group.role) || [];
+    rows.push(group.row);
+    roleRows.set(group.role, rows);
+  });
+  roleRows.forEach((rows, role) => roleRows.set(role, [...new Set(rows)].sort((a, b) => a - b)));
 
-  Object.entries(rows).forEach(([r, list]) => {
-    list.sort((a, b) => a.c - b.c);
-
-    list.forEach((o, k) => {
-      pos[o.i] = [
-        (68 * (k + 1)) / (list.length + 1),
-        5 + ((r - 1) * 44) / Math.max(1, R - 1)
+  groups.forEach((group) => {
+    group.players.sort((a, b) => a.column - b.column);
+    const [minDepth, maxDepth] = bands[group.role] || bands.OTHER;
+    const rows = roleRows.get(group.role) || [];
+    const rowIndex = group.row == null ? 0 : rows.indexOf(group.row);
+    const depth = rows.length > 1
+      ? minDepth + (maxDepth - minDepth) * rowIndex / (rows.length - 1)
+      : (minDepth + maxDepth) / 2;
+    group.players.forEach(({ index, x, y }, slot) => {
+      positions[index] = [
+        cl(x ?? 68 * (slot + 1) / (group.players.length + 1), 3, 65),
+        cl(y ?? depth, 3, 102)
       ];
     });
   });
 
-  return pos;
+  return positions;
 }
 
-const roleFromLineup = (player, ln, index) => {
-  const position = String(player.position || '').toLowerCase();
-  if (/goal|keeper|^gk$/.test(position)) return 'GK';
-  if (/defen|back|^cb$|^fb$/.test(position)) return 'DEF';
-  if (/forward|strik|wing|^att/.test(position)) return 'FWD';
-  if (/mid/.test(position)) return 'MID';
-
-  const row = +(player.grid || '').split(':')[0];
-  if (row === 1 || index === 0) return 'GK';
-  const lastRow = Math.max(1, ...ln.startXI.map(({ player: p }) => +((p.grid || '').split(':')[0]) || 1));
-  if (row > 1) return row === 2 ? 'DEF' : row === lastRow ? 'FWD' : 'MID';
-
-  const counts = (ln.formation || '').split('-').map(Number).filter(Boolean);
-  if (index <= (counts[0] || 4)) return 'DEF';
-  if (index <= (counts[0] || 4) + (counts[1] || 3)) return 'MID';
-  return index < ln.startXI.length ? 'FWD' : 'MID';
-};
-
-export function buildMatch(fx, lineups, events, stats) {
+export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, options = {}) {
+  const initialSequenceSeconds = cl(Number(options.initialSequenceSeconds ?? DEFAULT_INITIAL_SEQUENCE_SECONDS), 1, 15);
   const hid = fx.teams.home.id;
 
   const L = {
@@ -521,6 +792,15 @@ export function buildMatch(fx, lineups, events, stats) {
   const idx = { A: {}, B: {} };
   const teams = {};
   const base = {}; // Formation spots in FIRST-half orientation.
+  const autoKeeperIndexes = { A: goalkeeperIndex(L.A), B: goalkeeperIndex(L.B) };
+  const manualKeepers = {
+    A: L.A.startXI.some((_, index) => roleOverrides.A?.[index] === 'GK'),
+    B: L.B.startXI.some((_, index) => roleOverrides.B?.[index] === 'GK')
+  };
+  const keeperIndexes = {
+    A: goalkeeperIndex(L.A, roleOverrides.A || {}),
+    B: goalkeeperIndex(L.B, roleOverrides.B || {})
+  };
 
   ['A', 'B'].forEach((k) => {
     const ln = L[k];
@@ -536,11 +816,17 @@ export function buildMatch(fx, lineups, events, stats) {
 
       players: all.map(({ player }, i) => {
         idx[k][player.id] = i;
+        const role = roleFromLineup(player, ln, i, keeperIndexes[k], roleOverrides[k] || {}, manualKeepers[k]);
+        const autoRole = roleFromLineup(player, ln, i, autoKeeperIndexes[k]);
 
         return {
           n: player.number ?? '',
           name: surname(player.name),
-          role: roleFromLineup(player, ln, i),
+          role,
+          autoRole,
+          roleLocked: ['GK', 'DEF', 'MID', 'FWD'].includes(roleOverrides[k]?.[i]),
+          ...(player.positionId != null ? { apiPositionId: player.positionId } : {}),
+          ...(player.grid ? { grid: player.grid } : {}),
           ...(i >= ln.startXI.length
             ? { bench: true, join: 'never' }
             : {})
@@ -548,7 +834,7 @@ export function buildMatch(fx, lineups, events, stats) {
       })
     };
 
-    const fp = formation(ln);
+    const fp = formation(ln, keeperIndexes[k], roleOverrides[k] || {}, manualKeepers[k]);
 
     base[k] = all.map((_, i) => {
       const q = fp[i] || [34, -6];
@@ -679,7 +965,7 @@ export function buildMatch(fx, lineups, events, stats) {
   };
 
   // Goalkeeper index.
-  const gk = { A: 0, B: 0 };
+  const gk = { ...keeperIndexes };
 
   const stat = (m, p = per) => {
     const s =
@@ -720,6 +1006,7 @@ export function buildMatch(fx, lineups, events, stats) {
 
   const K = (dt, m, field, pos, extra) => {
     t += dt;
+    t = Math.max(t, kfs.at(-1)?.t || 0);
     curMin = m;
 
     const k = {
@@ -805,10 +1092,10 @@ export function buildMatch(fx, lineups, events, stats) {
         let depth = ownDepth;
 
         if (k === atk) {
-          if (role === 'GK') depth = cl(ownDepth, 5, 12);
+          if (role === 'GK') depth = GOALKEEPER_DEPTH_M;
           else if (role === 'DEF') {
             const joins = i === fullback && attackDepth > 64;
-            depth = cl(48 + attackShift * 0.35 + (joins ? 8 : 0), 40, joins ? 60 : 52);
+            depth = cl(ownDepth + attackShift * 0.35 + (joins ? 8 : 0), 8, joins ? 60 : 52);
           } else if (role === 'MID') {
             depth = cl(ownDepth + attackShift + 7, 54, 78);
           } else {
@@ -890,7 +1177,10 @@ export function buildMatch(fx, lineups, events, stats) {
       };
     });
     const keeper = pos[def][gk[def]];
-    if (keeper) keeper[0] = cl(keeper[0] + (carrier[0] - keeper[0]) * 0.18, 27, 41);
+    if (keeper) {
+      keeper[0] = cl(keeper[0] + (carrier[0] - keeper[0]) * 0.18, 27, 41);
+      keeper[1] = yAtDepth(def, GOALKEEPER_DEPTH_M);
+    }
     return moves;
   };
 
@@ -902,7 +1192,7 @@ export function buildMatch(fx, lineups, events, stats) {
     let bd = 1e9;
 
     base[k].forEach((q, i) => {
-      if (i === 0 || i >= L[k].startXI.length) return;
+      if (i === gk[k] || i >= L[k].startXI.length) return;
 
       const d = Math.abs(q[1] - 52.5);
 
@@ -931,6 +1221,7 @@ export function buildMatch(fx, lineups, events, stats) {
     ball = bridgeBall;
 
     K(1.4, m, target, pos, {
+      bridge: true,
       actor: P(atk, c),
       hold: P(atk, c),
       comment: {
@@ -1018,7 +1309,8 @@ export function buildMatch(fx, lineups, events, stats) {
     mB,
     dA0,
     dA1,
-    first
+    first,
+    frameDuration = passPlan.dt
   ) => {
     // One keyframe per pass.
     // The ball changes owner with every pass.
@@ -1064,7 +1356,7 @@ export function buildMatch(fx, lineups, events, stats) {
       ];
 
       K(
-        passPlan.dt,
+        frameDuration,
         Math.max(curMin, mA + (mB - mA) * u),
         fieldOf(atk),
         pos,
@@ -1299,8 +1591,22 @@ export function buildMatch(fx, lineups, events, stats) {
         : {
             type: 'info',
             text: 'Second half kick-off: teams swap ends'
-          }
+          },
+      initial: true,
+      half: 2
     });
+
+    const h2Early = evs.find((e) => e.m >= 45 && e.m <= 48);
+    const h2InitialCount = 3;
+    const h2Chain = pickChain('B', h2InitialCount, 4500 + evs.length, null, gk.B);
+    if (h2Chain.length === h2InitialCount) {
+      emitChain('B', h2Chain, 45, h2Early ? h2Early.m : 45 + initialSequenceSeconds, 6, 14,
+        'Away keep the ball from the second-half kick-off', initialSequenceSeconds / h2InitialCount);
+      kfs.slice(-h2InitialCount).forEach((frame) => {
+        frame.initial = true;
+        frame.half = 2;
+      });
+    }
 
     made.forEach((s) => {
       teams[s.k].players[s.o].leave = hk.id;
@@ -1310,12 +1616,27 @@ export function buildMatch(fx, lineups, events, stats) {
 
   // ---------- Match simulation ----------
 
-  K(0, 0, 'full', copy(), {
+  const kickoff = copy();
+
+  K(0, 0, 'full', kickoff, {
     comment: {
       type: 'info',
       text: `Kick-off: ${name.A} (${L.A.formation}) v ${name.B} (${L.B.formation})`
-    }
+    },
+    initial: true,
+    half: 1
   });
+  const firstRealEvent = evs.find((e) => e.m <= 3 && ['Goal', 'Card', 'subst'].includes(e.type));
+  const initialCount = 3;
+  const homeKickoff = pickChain('A', initialCount, 17, null, gk.A);
+  if (homeKickoff.length === initialCount) {
+    emitChain('A', homeKickoff, 0, firstRealEvent ? firstRealEvent.m : initialSequenceSeconds,
+      6, 14, 'Home keep the ball from kick-off', initialSequenceSeconds / initialCount);
+    kfs.slice(-initialCount).forEach((frame) => {
+      frame.initial = true;
+      frame.half = 1;
+    });
+  }
 
   for (let g = 0; g < evs.length; g++) {
     const e = evs[g];
@@ -1335,7 +1656,57 @@ export function buildMatch(fx, lineups, events, stats) {
 
     // ---------- GOAL ----------
 
-    if (e.type === 'Goal' && e.detail !== 'Missed Penalty') {
+    if (e.type === 'Goal' && /Penalty/.test(e.detail || '') && /Missed Penalty/.test(e.detail || '') === false) {
+      go(fieldOf(k), e.m);
+      const penalty = buildPreset('penalty', {
+        side: k,
+        sw: swapped,
+        field: fieldOf(k),
+        minute: e.m,
+        startT: t + 0.1,
+        score,
+        teams,
+        positions: copy(),
+        group: `api-penalty-${e.m}-${evList.length}`,
+        presetId: 'penalty'
+      }, {
+        taker: i == null ? '' : P(k, i),
+        keeper: P(o, gk[o]),
+        side: 'center',
+        outcome: 'goal'
+      });
+      penalty.warnings?.forEach((warning) => console.warn(`Penalty preset: ${warning}`));
+      if (penalty.length >= 3) {
+        penalty.forEach((frame) => {
+          t = frame.t;
+          frame.id = kfs.length + 1;
+          frame.minute = e.m;
+          frame.score = [...score];
+          frame.stats = stat(e.m);
+          frame.sw = swapped;
+          frame.sl = per;
+          frame.generated = { source: 'api', preset: 'penalty' };
+          kfs.push(frame);
+        });
+        score[k === 'A' ? 0 : 1]++;
+        const final = kfs.at(-1);
+        final.score = [...score];
+        final.goalFor = k;
+        evList.push({
+          id: `g${evList.length}`, kind: 'goal', m: e.m, h: hh, team: k,
+          i, scorer: i == null ? '' : nm(k, i),
+          assist: e.assist?.id != null ? nm(k, idx[k][e.assist.id]) : '',
+          ownGoal: false, penalty: true, text: `GOAL! ${pname(k, i)} scores a penalty`
+        });
+        final.ev = 'goal';
+        final.evId = evList.at(-1).id;
+        final.actor = i == null ? null : P(k, i);
+        final.pen = true;
+        final.ball = dir(k) > 0 ? [34, 106.2] : [34, -1.2];
+      }
+      ball = [34, 52.5];
+
+    } else if (e.type === 'Goal' && e.detail !== 'Missed Penalty' && !/Penalty/.test(e.detail || '')) {
       const og = /own/i.test(e.detail || '');
       const atk = og ? o : k;
       const ai = e.assist?.id != null
@@ -1464,16 +1835,35 @@ export function buildMatch(fx, lineups, events, stats) {
 
       const goalPos = stage(o2.nh + 1);
       const goalMoves = pressureMoves(goalPos, atk, liveCarrier, null);
+      const goalId = `g${evList.length}`;
+      const scorerIndex = S ?? i;
+      const goalText = `GOAL! ${pname(k, i)}${og ? ' (own goal)' : ''} scores for ${name[atk]}` +
+        (ai != null ? `. Assist: ${pname(atk, ai)}` : '');
+      evList.push({
+        id: goalId,
+        kind: 'goal',
+        m: e.m,
+        h: hh,
+        team: atk,
+        i: og ? null : scorerIndex,
+        scorer: og ? (i == null ? 'Own goal' : `Own goal by ${nm(k, i)}`) : scorerIndex == null ? '' : nm(atk, scorerIndex),
+        ownGoalPlayer: og && i != null ? { team: k, index: i } : null,
+        assist: ai == null ? '' : nm(atk, ai),
+        ownGoal: og,
+        penalty: /pen/i.test(e.detail || ''),
+        text: goalText
+      });
       K(0.8, e.m, fieldOf(atk), goalPos, {
         actor: sId,
         goalFor: atk,
+        ev: 'goal',
+        evId: goalId,
         og,
         pen: /pen/i.test(e.detail || ''),
         movements: goalMoves,
         comment: {
           type: 'goal',
-          text: `GOAL! ${pname(k, i)}${og ? ' (own goal)' : ''} scores for ${name[atk]}` +
-            (ai != null ? `. Assist: ${pname(atk, ai)}` : '')
+          text: goalText
         }
       });
 
@@ -1482,7 +1872,55 @@ export function buildMatch(fx, lineups, events, stats) {
     // ---------- MISSED PENALTY ----------
 
     } else if (e.type === 'Goal') {
+      if (/Missed Penalty|Penalty/.test(e.detail || '') && /Missed Penalty/.test(e.detail || '')) {
+        go(fieldOf(k), e.m);
+        const missed = buildPreset('penalty', {
+          side: k, sw: swapped, field: fieldOf(k), minute: e.m, startT: t + 0.1,
+          score, teams, positions: copy(), group: `api-missed-${e.m}-${evList.length}`, presetId: 'penalty'
+        }, {
+          taker: i == null ? '' : P(k, i),
+          keeper: P(o, gk[o]),
+          side: 'center',
+          outcome: 'missed'
+        });
+        missed.warnings?.forEach((warning) => console.warn(`Missed penalty preset: ${warning}`));
+        if (missed.length >= 3) {
+          missed.forEach((frame) => {
+            t = frame.t;
+            frame.id = kfs.length + 1;
+            frame.minute = e.m;
+            frame.score = [...score];
+            frame.stats = stat(e.m);
+            frame.sw = swapped;
+            frame.sl = per;
+            frame.generated = { source: 'api', preset: 'penalty' };
+            kfs.push(frame);
+          });
+          const missedId = `g${evList.length}`;
+          evList.push({ id: missedId, kind: 'goal', m: e.m, h: hh, team: k, i, scorer: i == null ? '' : nm(k, i),
+            missed: true, penalty: true, text: `Missed penalty${i == null ? '' : ` by ${nm(k, i)}`}` });
+          const shot = kfs.at(-1);
+          shot.ev = 'goal';
+          shot.evId = missedId;
+          shot.pen = true;
+          shot.actor = i == null ? null : P(k, i);
+        }
+        ball = [34, 52.5];
+      } else {
       go(fieldOf(k), e.m);
+      const missedId = `g${evList.length}`;
+      evList.push({
+        id: missedId,
+        kind: 'goal',
+        m: e.m,
+        h: hh,
+        team: k,
+        i,
+        scorer: i == null ? '' : nm(k, i),
+        penalty: true,
+        missed: true,
+        text: `Missed penalty${i == null ? '' : ` by ${nm(k, i)}`}`
+      });
 
       const d = dir(k);
       const pos = shift(copy(), k, 20, 8);
@@ -1501,6 +1939,9 @@ export function buildMatch(fx, lineups, events, stats) {
 
       K(2, e.m, fieldOf(k), pos, {
         actor: i != null ? P(k, i) : null,
+        ev: 'goal',
+        evId: missedId,
+        pen: true,
         comment: {
           type: 'shot',
           text: `Penalty missed by ${pname(k, i)}`
@@ -1508,6 +1949,7 @@ export function buildMatch(fx, lineups, events, stats) {
       });
 
       ball = [34, 52.5];
+      }
 
     // ---------- CARDS ----------
 
@@ -1544,7 +1986,7 @@ export function buildMatch(fx, lineups, events, stats) {
         text: `${pname(k, i)} (${name[k]}) is shown a ${red ? 'red' : 'yellow'} card`
       });
 
-      K(red ? 1.5 : 0.8, e.m, curField, pos, {
+      const cardFrame = K(red ? 1.5 : 0.8, e.m, curField, pos, {
         ev: 'card',
         evId: id,
         actor: i != null ? P(k, i) : null,
@@ -1554,6 +1996,10 @@ export function buildMatch(fx, lineups, events, stats) {
           text: evList.at(-1).text
         }
       });
+      if (red && i != null && active[k].includes(i)) {
+        teams[k].players[i].leave = cardFrame.id;
+        active[k] = active[k].filter((playerIndex) => playerIndex !== i);
+      }
 
     // ---------- SUBSTITUTIONS ----------
 

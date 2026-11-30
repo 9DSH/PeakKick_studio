@@ -1,0 +1,563 @@
+import { MAX_SECONDS } from './importer.js';
+import { buildPreset, PRESETS } from './presets.js';
+import { normalizeNarration, resolvePlayer, validateNarration } from './narration.js';
+
+const REPLAY_END = MAX_SECONDS - 1.2;
+const clone = (value) => structuredClone(value);
+const sideKey = (side) => side === 'A' || side === 'home' ? 'A' : side === 'B' || side === 'away' ? 'B' : null;
+const frameTeam = (frame) => frame?.goalFor || frame?.evTeam || null;
+const isFixedFrame = (frame) => Boolean(
+  frame?.goalFor || ['goal', 'card', 'sub'].includes(frame?.ev) ||
+  frame?.pen && frame?.comment?.type === 'shot' ||
+  frame?.htSubs || ['HT', 'H2', 'FT'].includes(frame?.ph) ||
+  ['yellow', 'red', 'sub', 'goal'].includes(frame?.comment?.type)
+);
+
+function frameForApiGoal(D, event) {
+  const team = event.team || null;
+  const exact = D.kfs.findIndex((frame) =>
+    frame.evId === event.id && (frame.comment?.type === 'goal' || event.missed)
+  );
+  if (exact >= 0) return exact;
+  let best = -1, bestDelta = Infinity;
+  D.kfs.forEach((frame, index) => {
+    const goalLike = event.missed
+      ? frame.pen && frame.comment?.type === 'shot'
+      : frame.comment?.type === 'goal' || frame.goalFor;
+    if (!goalLike || team && (frame.goalFor || frameTeam(frame)) && (frame.goalFor || frameTeam(frame)) !== team) return;
+    const delta = Math.abs(Number(frame.minute || 0) - Number(event.m || 0));
+    if (delta <= 2 && delta < bestDelta) { best = index; bestDelta = delta; }
+  });
+  return best;
+}
+
+function apiGoals(D) {
+  const fromList = (D.events || []).filter((event) => event.kind === 'goal');
+  if (fromList.length) return fromList;
+  const result = [];
+  D.kfs.forEach((frame) => {
+    if (frame.goalFor || frame.pen && frame.comment?.type === 'shot') {
+      result.push({
+        id: frame.evId || `legacy-goal-${frame.id}`,
+        kind: 'goal',
+        m: Number(frame.minute || 0),
+        team: frame.goalFor || (frame.actor?.[0] === 'B' ? 'B' : 'A'),
+        i: frame.actor ? Number(frame.actor.slice(1)) : null,
+        scorer: frame.actor || '',
+        penalty: !!frame.pen,
+        missed: !frame.goalFor,
+        ownGoal: !!frame.og,
+        text: frame.comment?.text || 'Match goal'
+      });
+    }
+  });
+  return result;
+}
+
+function narrativeScorerRef(event) {
+  const p = event.params || {};
+  if (event.preset === 'counter') return p.finisher;
+  if (event.preset === 'buildUp') return p.scorer;
+  if (event.preset === 'penalty') return p.taker;
+  if (event.preset === 'corner') return p.target;
+  if (event.preset === 'freeKick') return p.taker;
+  if (event.preset === 'longShot') return p.shooter;
+  return null;
+}
+
+function goalConflict(D, event, apiEvent, warnings) {
+  const ref = narrativeScorerRef(event);
+  const actual = apiEvent.ownGoalPlayer
+    ? `${apiEvent.ownGoalPlayer.team}${apiEvent.ownGoalPlayer.index}`
+    : apiEvent.i == null ? null : `${apiEvent.team}${apiEvent.i}`;
+  if (!ref || !actual) return;
+  const side = sideKey(event.side);
+  const resolved = resolvePlayer(D, side, ref);
+  if (resolved.status !== 'resolved' || resolved.id === actual) return;
+  const realTeam = apiEvent.ownGoalPlayer?.team || apiEvent.team;
+  const realIndex = apiEvent.ownGoalPlayer?.index ?? apiEvent.i;
+  const real = D.teams[realTeam]?.players?.[realIndex];
+  warnings.push(`Conflict at ${event.minute}': narration names ${ref}, but the API scorer is ${real?.name || `#${real?.n ?? apiEvent.i}`}. API scorer kept.`);
+}
+
+function seededCounterChoice(D, goal) {
+  const scorerTeam = goal.team || 'A';
+  const preceding = D.kfs.filter((frame) => Number(frame.minute || 0) < Number(goal.m || 0)).at(-1);
+  const scorePoss = preceding?.stats?.poss?.[scorerTeam === 'A' ? 0 : 1] ?? 50;
+  const previousEvent = (D.events || []).filter((event) => event.m < goal.m).at(-1);
+  const idleGap = Number(goal.m) - Number(previousEvent?.m || 0);
+  const seedText = `${D.match?.id || ''}:${goal.m}:${scorerTeam}`;
+  let seed = 0;
+  for (const char of seedText) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
+  const random = (Math.imul(seed ^ (seed >>> 16), 0x45d9f3b) >>> 0) / 0xffffffff;
+  return idleGap <= 3 && scorePoss < 45 && random < 0.5;
+}
+
+function eventContext(D, event, index, anchorIndex, group) {
+  const anchor = D.kfs[anchorIndex] || D.kfs[0];
+  const side = sideKey(event.side);
+  const sw = Boolean(anchor.sw);
+  const field = side === 'A' ? 'away' : 'home';
+  return {
+    side,
+    sw,
+    field,
+    minute: Number(event.minute ?? event.m ?? anchor.minute ?? 0),
+    startT: anchor.t,
+    nextId: Math.max(0, ...D.kfs.map((frame) => Number(frame.id) || 0)) + index * 100,
+    group,
+    teams: D.teams,
+    positions: { A: anchor.A, B: anchor.B },
+    score: anchor.score,
+    stats: anchor.stats,
+    manualPlayers: anchor.manual?.players || [],
+    presetId: event.preset
+  };
+}
+
+function goalReplacement(D, apiEvent, narrationEvent, index, warnings) {
+  const targetIndex = frameForApiGoal(D, apiEvent);
+  if (targetIndex < 0) {
+    warnings.push(`Could not find a keyframe for API goal at ${apiEvent.m}'.`);
+    return;
+  }
+  const side = apiEvent.team || narrationEvent?.side;
+  if (apiEvent.ownGoal) return;
+  if (!apiEvent.missed && !apiEvent.penalty && !narrationEvent?.preset) {
+    const anchorIndex = D.kfs.slice(0, targetIndex).map((frame, frameIndex) =>
+      isFixedFrame(frame) || frame.preset || frame.manual?.modified || frame.narrated ? frameIndex : -1
+    ).filter((frameIndex) => frameIndex >= 0).at(-1) ?? 0;
+    const window = D.kfs.slice(anchorIndex + 1, targetIndex + 1);
+    if (!window.length) return;
+    if (window.some((frame) => frame.manual?.modified)) {
+      warnings.push(`Manual keyframe edits near ${apiEvent.m}' were preserved; generic goal regeneration was skipped.`);
+      return;
+    }
+    const goalFrame = D.kfs[targetIndex];
+    const passCount = window.length > 1 ? Math.max(2, Math.min(4, window.length)) : 3;
+    const team = apiEvent.team || side || 'A';
+    const players = D.teams[team]?.players || [];
+    const scorerIndex = apiEvent.i != null ? apiEvent.i :
+      players.findIndex((player, playerIndex) => player.role !== 'GK' && playerIndex > 0);
+    const ids = Array.from({ length: passCount }, (_, passIndex) =>
+      `${team}${Math.max(0, (scorerIndex + passIndex) % Math.max(1, players.length))}`);
+    const uniqueIds = [...new Set(ids)].filter((id) => id !== `${team}${scorerIndex}`);
+    const chain = uniqueIds.length >= 2 ? uniqueIds.slice(0, 2) : [`${team}0`, `${team}${Math.max(1, scorerIndex)}`];
+    const carriers = [...chain, `${team}${Math.max(0, scorerIndex)}`];
+    let nextId = Math.max(0, ...D.kfs.map((frame) => Number(frame.id) || 0)) + 1;
+    const generated = carriers.map((carrier, carrierIndex) => {
+      const frame = clone(goalFrame);
+      frame.id = carrierIndex === carriers.length - 1 ? goalFrame.id : (D.kfs[anchorIndex + 1 + carrierIndex]?.id ?? nextId++);
+      const anchorTime = Number(D.kfs[anchorIndex]?.t || 0);
+      const goalTime = Number(goalFrame.t || anchorTime + 2);
+      frame.t = +(anchorTime + (goalTime - anchorTime) * (carrierIndex + 1) / carriers.length).toFixed(2);
+      frame.minute = Number(apiEvent.m);
+      frame.actor = carrier;
+      frame.hold = carrier;
+      frame.generated = { source: 'api', sequence: 'generic-goal' };
+      frame.comment = {
+        type: carrierIndex === carriers.length - 1 ? 'goal' : 'pass',
+        text: carrierIndex === carriers.length - 1 ? `GOAL! ${apiEvent.scorer || 'Scorer'}` :
+          `Pass: ${carriers[carrierIndex - 1] || 'midfield'} finds ${carrier}`
+      };
+      if (carrierIndex === carriers.length - 1) {
+        frame.goalFor = team;
+        frame.ev = 'goal';
+        frame.evId = apiEvent.id;
+        frame.ball = (team === 'A') !== !!goalFrame.sw ? [34, 106.2] : [34, -1.2];
+      }
+      return frame;
+    });
+    const start = anchorIndex + 1;
+    D.kfs.splice(start, targetIndex - start + 1, ...generated);
+    for (let i = start + generated.length; i < D.kfs.length; i++) {
+      if (D.kfs[i].t <= D.kfs[i - 1].t) D.kfs[i].t = +(D.kfs[i - 1].t + 0.1).toFixed(2);
+    }
+    warnings.push(`Expanded API goal at ${apiEvent.m}' with a generic pass/shot/goal sequence.`);
+    return;
+  }
+  if (!apiEvent.missed && !apiEvent.penalty && !narrationEvent?.preset) return;
+  const preset = apiEvent.missed || apiEvent.penalty ? 'penalty' : narrationEvent.preset;
+  if (!PRESETS[preset]) {
+    warnings.push(`Unknown preset "${preset}" at ${apiEvent.m}'; kept API-generated goal.`);
+    return;
+  }
+  const outcome = apiEvent.missed ? 'missed' : 'goal';
+  const scorerRef = apiEvent.i == null ? '' : `${apiEvent.team || side}${apiEvent.i}`;
+  const params = { ...(narrationEvent?.params || {}), outcome };
+  if (scorerRef) {
+    if (preset === 'buildUp') params.scorer = scorerRef;
+    else if (preset === 'counter') params.finisher = scorerRef;
+    else if (preset === 'penalty' || preset === 'freeKick') params.taker = scorerRef;
+    else if (preset === 'corner') params.target = scorerRef;
+    else if (preset === 'longShot') params.shooter = scorerRef;
+  }
+  if (apiEvent.penalty) {
+    params.taker = params.taker || (apiEvent.i == null ? '' : `${side}${apiEvent.i}`);
+    params.outcome = apiEvent.missed ? 'missed' : 'goal';
+  }
+  if (!apiEvent.missed && params.outcome !== 'goal') {
+    warnings.push(`Narration outcome conflicts with the API goal at ${apiEvent.m}'; API goal kept.`);
+    params.outcome = 'goal';
+  }
+  if (narrationEvent) goalConflict(D, narrationEvent, apiEvent, warnings);
+  const anchorIndex = D.kfs.slice(0, targetIndex).map((frame, frameIndex) =>
+    isFixedFrame(frame) || frame.preset || frame.manual?.modified || frame.narrated ? frameIndex : -1
+  ).filter((frameIndex) => frameIndex >= 0).at(-1) ?? 0;
+  const temp = eventContext(D, { ...apiEvent, ...narrationEvent, side }, index, anchorIndex, `narration-${index}`);
+  const generated = buildPreset(preset, temp, params);
+  generated.warnings.forEach((warning) => warnings.push(`Event ${index + 1}: ${warning}`));
+  if (!generated.length) return;
+
+  const startIndex = anchorIndex + 1;
+  const window = D.kfs.slice(startIndex, targetIndex + 1);
+  if (!window.length) return;
+  if (window.some((frame) => frame.manual?.modified)) {
+    warnings.push(`Manual keyframe edits near ${apiEvent.m}' were preserved; preset regeneration was skipped.`);
+    return;
+  }
+  const goalFrame = window.at(-1);
+  const generatedEnd = generated.at(-1).t;
+  const generatedShift = Math.max(0, goalFrame.t - generatedEnd);
+  const followingShift = Math.max(0, generatedEnd - goalFrame.t);
+  let nextId = Math.max(0, ...D.kfs.map((frame) => Number(frame.id) || 0)) + 1;
+  const reusableIds = window.slice(0, -1).map((frame) => frame.id);
+  const replacements = generated.map((frame, frameIndex) => ({
+    ...clone(frame),
+    id: frameIndex === generated.length - 1
+      ? goalFrame.id
+      : reusableIds[frameIndex] ?? nextId++,
+    t: +(frame.t + generatedShift).toFixed(2),
+    minute: Number(apiEvent.m)
+  }));
+  const final = replacements.at(-1);
+  final.score = clone(goalFrame.score);
+  final.stats = clone(goalFrame.stats);
+  final.minute = goalFrame.minute;
+  final.sw = goalFrame.sw;
+  final.field = goalFrame.field;
+  if (goalFrame.sl !== undefined) final.sl = goalFrame.sl;
+  if (goalFrame.ph !== undefined) final.ph = goalFrame.ph;
+  if (goalFrame.ev !== undefined) final.ev = goalFrame.ev;
+  final.evId = apiEvent.id || goalFrame.evId;
+  final.actor = goalFrame.actor || final.actor;
+  final.ball = clone(goalFrame.ball);
+  final.pen = goalFrame.pen || apiEvent.penalty || final.pen;
+  if (!apiEvent.missed) final.goalFor = goalFrame.goalFor || side;
+  else delete final.goalFor;
+  if (goalFrame.og !== undefined) final.og = goalFrame.og;
+  if (goalFrame.comment?.type === 'goal' || apiEvent.missed) {
+    final.comment = goalFrame.comment?.type === 'goal'
+      ? clone(goalFrame.comment)
+      : { type: 'shot', text: apiEvent.text || 'Penalty missed' };
+  }
+  for (let cursor = targetIndex + 1; cursor < D.kfs.length; cursor++) {
+    D.kfs[cursor].t = +(D.kfs[cursor].t + followingShift).toFixed(2);
+  }
+  D.kfs.splice(startIndex, window.length, ...replacements);
+}
+
+function insertNarratedEvent(D, event, index, warnings) {
+  const minute = Number(event.minute);
+  const side = sideKey(event.side);
+  if (!side) {
+    warnings.push(`Event ${index + 1}: invalid team side; event was not merged.`);
+    return;
+  }
+  const nearest = D.kfs.reduce((best, frame, frameIndex) =>
+    Math.abs(Number(frame.minute || 0) - minute) < Math.abs(Number(D.kfs[best]?.minute || 0) - minute) ? frameIndex : best, 0);
+  const fixedBefore = D.kfs.slice(0, nearest + 1).map((frame, i) => isFixedFrame(frame) ? i : -1).filter((i) => i >= 0).at(-1) ?? -1;
+  const available = D.kfs.map((frame, frameIndex) => ({ frame, frameIndex }))
+    .filter(({ frame, frameIndex }) => frameIndex > fixedBefore && !isFixedFrame(frame) && !frame.preset && !frame.narrated &&
+      Math.abs(Number(frame.minute || 0) - minute) <= 2)
+    .sort((a, b) => Math.abs(Number(a.frame.minute || 0) - minute) - Math.abs(Number(b.frame.minute || 0) - minute));
+  const preset = buildPreset(event.preset, eventContext(D, event, index, nearest, `narration-${index}`), event.params || {});
+  preset.warnings.forEach((warning) => warnings.push(`Event ${index + 1}: ${warning}`));
+  if (!preset.length) return;
+  if ((event.params || {}).outcome === 'goal') {
+    warnings.push(`Narration at ${minute}' describes a goal that does not match an API goal; API score kept and outcome changed to saved.`);
+    preset.forEach((frame) => {
+      if (frame.goalFor) {
+        delete frame.goalFor;
+        frame.score = [...(D.kfs[nearest].score || [0, 0])];
+        frame.ball = [34, 98];
+        frame.hold = frame.actor;
+        frame.comment = { type: 'shot', text: 'Shot saved; no API goal recorded' };
+        frame.outcome = 'saved';
+      }
+    });
+  }
+  if (available.length) {
+    const selected = available.slice(0, Math.min(available.length, preset.length)).sort((a, b) => a.frameIndex - b.frameIndex);
+    selected.forEach(({ frame, frameIndex }, slot) => {
+      const generatedIndex = selected.length === 1
+        ? preset.length - 1
+        : Math.round(slot * (preset.length - 1) / (selected.length - 1));
+      const generated = preset[generatedIndex];
+      D.kfs[frameIndex] = {
+        ...frame,
+        ...clone(generated),
+        id: frame.id,
+        t: frame.t,
+        minute,
+        evId: `narration-${index}`,
+        narrated: true
+      };
+    });
+    return;
+  }
+  const anchorIndex = nearest;
+  const anchor = D.kfs[anchorIndex];
+  const insertionIndex = Number(anchor.minute || 0) <= minute ? anchorIndex + 1 : anchorIndex;
+  const duration = Math.max(0, preset.at(-1).t - anchor.t);
+  const inserted = preset.map((frame, frameIndex) => ({
+    ...clone(frame),
+    id: Math.max(0, ...D.kfs.map((item) => Number(item.id) || 0)) + index * 100 + frameIndex + 1,
+    minute,
+    narrated: true
+  }));
+  for (let cursor = insertionIndex; cursor < D.kfs.length; cursor++) {
+    D.kfs[cursor].t = +(D.kfs[cursor].t + duration).toFixed(2);
+  }
+  D.kfs.splice(insertionIndex, 0, ...inserted);
+}
+
+function applyRawKeyframes(D, rawFrames, goals, warnings) {
+  if (!Array.isArray(rawFrames) || !rawFrames.length) return;
+  rawFrames.forEach((raw, rawIndex) => {
+    const minute = Number(raw.minute);
+    if (!Number.isFinite(minute)) {
+      warnings.push(`Raw keyframe ${rawIndex + 1} has no valid minute and was ignored.`);
+      return;
+    }
+    let targetIndex = -1;
+    const goal = goals.map((event) => ({ event, delta: Math.abs(Number(event.m) - minute) }))
+      .filter(({ delta }) => delta <= 2).sort((a, b) => a.delta - b.delta)[0]?.event;
+    if (goal) targetIndex = frameForApiGoal(D, goal);
+    if (targetIndex < 0) {
+      targetIndex = D.kfs.reduce((best, frame, index) =>
+        Math.abs(Number(frame.minute || 0) - minute) < Math.abs(Number(D.kfs[best]?.minute || 0) - minute) ? index : best, 0);
+    }
+    const frame = D.kfs[targetIndex];
+    if (!frame) return;
+    const manualPlayers = new Set(frame.manual?.players || []);
+    if (Array.isArray(raw.A)) D.teams.A.players.forEach((_, index) => manualPlayers.add(`A${index}`));
+    if (Array.isArray(raw.B)) D.teams.B.players.forEach((_, index) => manualPlayers.add(`B${index}`));
+    Object.keys(raw.mv || {}).filter((id) => /^[AB]\d+$/.test(id)).forEach((id) => manualPlayers.add(id));
+    const factual = {
+      goalFor: frame.goalFor,
+      og: frame.og,
+      pen: frame.pen,
+      ev: frame.ev,
+      evId: frame.evId,
+      actor: frame.goalFor ? frame.actor : undefined,
+      ball: frame.goalFor ? frame.ball : undefined,
+      score: frame.score,
+      stats: frame.stats
+    };
+    ['A', 'B'].forEach((team) => {
+      if (Array.isArray(raw[team])) {
+        if (raw[team].length !== frame[team].length) {
+          warnings.push(`Raw keyframe ${rawIndex + 1} has the wrong ${team} player count; that team was not changed.`);
+          return;
+        }
+        frame[team] = raw[team].map((q) => Array.isArray(q) && q.length >= 2
+          ? [Math.max(0, Math.min(68, Number(q[0]) || 0)), Math.max(0, Math.min(105, Number(q[1]) || 0))]
+          : null);
+        if (frame[team].some((q) => !q)) warnings.push(`Raw keyframe ${rawIndex + 1} contains an invalid ${team} position; invalid values were clamped to the origin.`);
+      }
+    });
+    const movement = raw.mv && typeof raw.mv === 'object' ? raw.mv : {};
+    Object.entries(movement).forEach(([id, q]) => {
+      if (id === 'ball' && Array.isArray(q)) frame.ball = [...q];
+      else if (/^[AB]\d+$/.test(id) && Array.isArray(q) && frame[id[0]]?.[Number(id.slice(1))]) {
+        frame[id[0]][Number(id.slice(1))] = [Math.max(0, Math.min(68, Number(q[0]) || 0)), Math.max(0, Math.min(105, Number(q[1]) || 0))];
+      }
+    });
+    ['ball', 'hold', 'actor', 'field', 'comment', 'movements'].forEach((key) => {
+      if (raw[key] !== undefined && !(key === 'actor' && factual.goalFor)) frame[key] = clone(raw[key]);
+    });
+    if (factual.goalFor) frame.ball = [...frame.ball];
+    Object.entries(factual).forEach(([key, value]) => {
+      if (value !== undefined) frame[key] = clone(value);
+    });
+    delete frame.preset;
+    frame.manual = { modified: true, source: 'narration', players: [...manualPlayers] };
+    frame.minute = goal ? Number(goal.m) : minute;
+  });
+}
+
+function addStatFiller(D, warnings) {
+  // Automatic presets and inferred shots are disabled. Stat filler is retained
+  // only as an explicit user/narration feature and never generated on import.
+  return;
+  const full = [...D.kfs].reverse().find((frame) => frame.sl === 'FT') || D.kfs.at(-1);
+  const shots = full?.stats?.shots || [0, 0];
+  const goals = { A: 0, B: 0 };
+  (D.events || []).filter((event) => event.kind === 'goal' && !event.missed).forEach((event) => {
+    if (event.team === 'A' || event.team === 'B') goals[event.team]++;
+  });
+  const need = {
+    A: Math.max(0, Number(shots[0] || 0) - goals.A),
+    B: Math.max(0, Number(shots[1] || 0) - goals.B)
+  };
+  const idle = D.kfs.map((frame, index) => ({ frame, index }))
+    .filter(({ frame }) => !isFixedFrame(frame) && !frame.preset && !frame.manual?.modified && !frame.narrated);
+  const used = new Set();
+  const total = Math.min(4, need.A + need.B, idle.length);
+  const possession = full?.stats?.poss || [50, 50];
+  const weighted = {
+    A: Math.max(0, need.A * Number(possession[0] || 50)),
+    B: Math.max(0, need.B * Number(possession[1] || 50))
+  };
+  const allocation = { A: 0, B: 0 };
+  const schedule = [];
+  for (let slot = 0; slot < total; slot++) {
+    const candidates = ['A', 'B'].filter((team) => allocation[team] < need[team]);
+    if (!candidates.length) break;
+    candidates.sort((a, b) =>
+      weighted[b] / (allocation[b] + 1) - weighted[a] / (allocation[a] + 1));
+    const team = candidates[0];
+    allocation[team]++;
+    schedule.push(team);
+  }
+  const planned = [];
+  for (let shot = 0; shot < schedule.length; shot++) {
+    const team = schedule[shot];
+    const candidates = idle.filter(({ index }) => !used.has(index));
+    if (!candidates.length) break;
+    const selected = candidates[Math.floor((shot + 0.5) * candidates.length / schedule.length)] || candidates[0];
+    used.add(selected.index);
+    planned.push({ team, selected });
+  }
+  planned.sort((a, b) => b.selected.index - a.selected.index);
+  let nextId = Math.max(0, ...D.kfs.map((frame) => Number(frame.id) || 0)) + 1;
+  let inserted = 0;
+  for (const { team, selected } of planned) {
+    const selectedIndex = D.kfs.findIndex((frame) => frame.id === selected.frame.id);
+    if (selectedIndex < 0) continue;
+    const anchorIndex = D.kfs.slice(0, selectedIndex).map((frame, index) =>
+      isFixedFrame(frame) || frame.generated?.source === 'stat-filler' ? index : -1
+    ).filter((index) => index >= 0).at(-1) ?? 0;
+    const anchor = D.kfs[anchorIndex];
+    const group = `stat-filler-${team}-${selected.frame.minute}-${selected.index}`;
+    const shooterIndex = D.teams[team].players.findIndex((player, index) => index > 0 && !/gk|goalkeeper/i.test(player.role || player.position || ''));
+    const fill = buildPreset('longShot', {
+      side: team, sw: !!selected.frame.sw, field: selected.frame.field,
+      minute: selected.frame.minute, startT: selected.frame.t, group,
+      teams: D.teams, positions: { A: anchor.A, B: anchor.B }, score: selected.frame.score
+    }, { outcome: 'saved', shooter: `${team}${Math.max(1, shooterIndex)}` });
+    if (!fill.length) continue;
+    const generated = fill.map((frame) => ({
+      ...clone(frame),
+      id: nextId++,
+      minute: selected.frame.minute,
+      score: clone(selected.frame.score),
+      stats: clone(selected.frame.stats),
+      manual: { modified: false, source: 'stat-filler' },
+      generated: { source: 'stat-filler' }
+    }));
+    generated.at(-1).comment = { type: 'shot', text: 'Estimated stat-filler shot' };
+    const duration = generated.at(-1).t - anchor.t;
+    D.kfs.slice(anchorIndex + 1).forEach((frame) => { frame.t = +(frame.t + duration).toFixed(2); });
+    D.kfs.splice(anchorIndex + 1, 0, ...generated);
+    inserted++;
+  }
+  if (inserted) warnings.push(`Added ${inserted} estimated shot(s) in quiet periods from the final shot totals.`);
+}
+
+export function allocateReplayBudget(D) {
+  const warnings = [];
+  const maxFramesEnd = REPLAY_END;
+  if (!D.kfs?.length || D.kfs.at(-1).t <= maxFramesEnd) return warnings;
+  const idle = D.kfs.map((frame, index) => ({ frame, index }))
+    .filter(({ frame }) => !frame.manual?.modified && (!frame.preset || frame.generated?.source === 'stat-filler') && !isFixedFrame(frame) &&
+      ['info', 'pass', 'run', 'shot'].includes(frame.comment?.type))
+    .sort((a, b) => {
+      const priority = (frame) => frame.initial ? -2 : frame.generated?.source === 'stat-filler' ? -1 : frame.comment?.type === 'info' ? 0 : frame.comment?.type === 'pass' ? 1 : 2;
+      return priority(a.frame) - priority(b.frame);
+    });
+  const removed = new Set();
+  let candidate = [...D.kfs];
+  for (const item of idle) {
+    if (candidate.at(-1).t <= maxFramesEnd) break;
+    removed.add(item.frame.id);
+    candidate = candidate.filter((frame) => !removed.has(frame.id));
+  }
+  if (removed.size) {
+    D.kfs = candidate;
+    warnings.push(`Removed ${removed.size} low-priority idle keyframe(s) to fit the replay budget.`);
+  }
+  const gaps = D.kfs.slice(1).map((frame, index) => Math.max(0.1, frame.t - D.kfs[index].t));
+  const minimum = gaps.length * 0.1;
+  if (minimum > maxFramesEnd) {
+    warnings.push('Replay cannot fit within 60 seconds without removing protected goals, cards, or substitutions.');
+    return warnings;
+  }
+  const start = Math.min(Math.max(0, Number(D.kfs[0].t) || 0), maxFramesEnd - minimum);
+  const flexible = gaps.reduce((sum, gap) => sum + Math.max(0, gap - 0.1), 0);
+  const scale = flexible ? (maxFramesEnd - start - minimum) / flexible : 0;
+  let elapsed = 0;
+  D.kfs[0].t = +start.toFixed(2);
+  gaps.forEach((gap, index) => {
+    elapsed += 0.1 + Math.max(0, gap - 0.1) * scale;
+    D.kfs[index + 1].t = +(start + elapsed).toFixed(2);
+  });
+  warnings.push(`Replay times were fitted to ${MAX_SECONDS} seconds while preserving event order.`);
+  return warnings;
+}
+
+export function mergeNarration(matchD, narration) {
+  const D = clone(matchD);
+  const warnings = [];
+  const document = normalizeNarration(narration?.narration ? narration : { version: 2, narration: [] });
+  const check = validateNarration(D, document);
+  warnings.push(...check.warnings);
+  D.narration = clone(document.narration || []);
+  D.narrationDocument = clone(document);
+  D.pendingNarration = null;
+  D.narrationCheck = check.events;
+  D.narrationWarnings = warnings;
+
+  const goals = apiGoals(D);
+  const consumed = new Set();
+  const matches = new Map();
+  (document.narration || []).forEach((event, index) => {
+    const side = sideKey(event.side);
+    const candidates = goals.map((goal, goalIndex) => ({ goal, goalIndex }))
+      .filter(({ goal, goalIndex }) => !consumed.has(goalIndex) && goal.team === side &&
+        Math.abs(Number(goal.m) - Number(event.minute)) <= 2)
+      .sort((a, b) => Math.abs(Number(a.goal.m) - Number(event.minute)) - Math.abs(Number(b.goal.m) - Number(event.minute)));
+    if (candidates.length) {
+      consumed.add(candidates[0].goalIndex);
+      matches.set(index, candidates[0].goal);
+    }
+  });
+
+  goals.forEach((goal, index) => {
+    const matched = [...matches.entries()].find(([, candidate]) => candidate.id === goal.id);
+    const narrationEvent = matched ? document.narration[matched[0]] : null;
+    const rawOverride = (document.kfs || []).some((frame) => Math.abs(Number(frame.minute) - Number(goal.m)) <= 2);
+    if (!rawOverride) goalReplacement(D, goal, narrationEvent, matched ? matched[0] : index, warnings);
+  });
+
+  (document.narration || []).forEach((event, index) => {
+    if (matches.has(index)) return;
+    if ((document.kfs || []).some((frame) => Math.abs(Number(frame.minute) - Number(event.minute)) <= 2)) return;
+    const apiGoal = goals.some((goal) => goal.team === sideKey(event.side) && Math.abs(Number(goal.m) - Number(event.minute)) <= 2);
+    if (apiGoal) return;
+    if (!PRESETS[event.preset]) {
+      warnings.push(`Event ${index + 1}: unknown preset "${event.preset}"; skipped.`);
+      return;
+    }
+    insertNarratedEvent(D, event, index + goals.length, warnings);
+  });
+
+  applyRawKeyframes(D, document.kfs, goals, warnings);
+  addStatFiller(D, warnings);
+  if (D.meta?.autoFitOnSimulate !== false) {
+    allocateReplayBudget(D).forEach((warning) => warnings.push(warning));
+  }
+  D.narrationWarnings = [...new Set(warnings)];
+  return D;
+}

@@ -11,11 +11,12 @@ export const FORMATIONS = {
 
 const validRole = (role) => ['GK', 'DEF', 'MID', 'FWD'].includes(String(role || '').toUpperCase());
 const positionRole = (player) => {
-  const position = String(player.position || player.role || player.name || '').toLowerCase();
-  if (/goal.?keeper|keeper|^gk$/.test(position)) return 'GK';
-  if (/defen|back|^cb$|^fb$/.test(position)) return 'DEF';
-  if (/forward|strik|wing|attack/.test(position)) return 'FWD';
-  if (/mid/.test(position)) return 'MID';
+  const position = String(player.position || player.role || player.name || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  const code = position.replace(/\s+/g, '');
+  if (/goal.?keeper|goalie|keeper/.test(position) || /^(gk|g)$/.test(code)) return 'GK';
+  if (/midfield/.test(position) || /^(m|mf|mid|cm|dm|am|lm|rm)$/.test(code)) return 'MID';
+  if (/defen|back/.test(position) || /^(d|df|def|cb|lb|rb|lwb|rwb)$/.test(code)) return 'DEF';
+  if (/forward|strik|winger?|attacker/.test(position) || /^(f|fw|fwd|att|st|cf|ss)$/.test(code)) return 'FWD';
   return null;
 };
 const formationRole = (index, formation) => {
@@ -51,8 +52,13 @@ function inferredRole(D, team, index, player) {
 export function ensureRoles(D) {
   ['A', 'B'].forEach((team) => {
     (D.teams?.[team]?.players || []).forEach((player, index) => {
-      if (!validRole(player.role)) player.role = inferredRole(D, team, index, player);
-      else player.role = String(player.role).toUpperCase();
+      if (player.roleLocked) {
+        player.role = validRole(player.role) ? String(player.role).toUpperCase() : 'MID';
+      } else if (!validRole(player.role)) {
+        player.role = inferredRole(D, team, index, player);
+      } else {
+        player.role = String(player.role).toUpperCase();
+      }
     });
   });
   return D;
@@ -75,30 +81,83 @@ export function setTeamFormation(D, teamKey, half, formationName, mirror = false
   if (!pattern) return false;
   const players = D.teams[teamKey].players;
   const isSecond = half === 'second';
-  const attackingUp = teamKey === 'A' ? !isSecond : isSecond;
-  players.forEach((p, i) => {
-    const counts = formationName.split('-').map(Number);
-    const role = i > counts.reduce((sum, value) => sum + value, 0)
-      ? 'MID'
-      : formationRole(i, formationName);
-    if (role) p.role = role;
+  const counts = formationName.split('-').map(Number).filter(Boolean);
+  const defenderCount = counts[0] || 4;
+  const midfielderCount = counts.slice(1, -1).reduce((sum, value) => sum + value, 0) ||
+    (counts.length === 2 ? counts[1] : 3);
+  const slotRoles = pattern.map((_, index) => {
+    if (index === 0) return 'GK';
+    if (index <= defenderCount) return 'DEF';
+    if (index <= defenderCount + midfielderCount) return 'MID';
+    return 'FWD';
   });
-  players.forEach((p, i) => {
-    if (i >= pattern.length) return;
-    let q = [...pattern[i]];
-    if (teamKey === 'B') q = [q[0], PITCH.length-q[1]];
-    if (mirror) q = mirrorPitch(q);
-    if (attackingUp && isSecond) q = mirrorPitch(q);
-    D.kfs.forEach((kf, ki) => {
-      const kfSecond = kf.ph === 'H2' || kf.sw || (kf.minute || 0) >= 45;
-      if ((half === 'second') !== kfSecond) return;
-      if (kf[teamKey]?.[i]) kf[teamKey][i] = clampPitch(q);
-      kf.generated = kf.generated || {};
-      kf.generated.formation = kf.generated.formation || {};
-      kf.generated.formation[teamKey] = formationName;
-      kf.manual = kf.manual || {};
-      kf.manual.modified = true;
+  const roleSlots = Object.fromEntries(['GK', 'DEF', 'MID', 'FWD'].map((role) => [
+    role,
+    slotRoles.map((slotRole, index) => slotRole === role ? index : -1).filter((index) => index >= 0)
+  ]));
+  const keyframeIndex = new Map(D.kfs.map((kf, index) => [kf.id, index]));
+  const firstFrameIndex = D.kfs.findIndex((kf) => {
+    const kfSecond = kf.ph === 'H2' || kf.sw || (kf.minute || 0) >= 45;
+    return (half === 'second') === kfSecond;
+  });
+  const firstFrame = D.kfs[firstFrameIndex];
+  const parseGrid = (player) => {
+    const [row, column] = String(player.grid || '').split(':').map(Number);
+    return Number.isFinite(row) && Number.isFinite(column) ? [row, column] : null;
+  };
+  const fallbackOrder = new Map(players.map((_, index) => [index, index]));
+  const activeAt = (player, index) => {
+    if (player.join === 'never') return false;
+    const joined = keyframeIndex.get(player.join);
+    const left = keyframeIndex.get(player.leave);
+    return (joined == null || index >= joined) && (left == null || index < left);
+  };
+
+  D.kfs.forEach((kf, ki) => {
+    const kfSecond = kf.ph === 'H2' || kf.sw || (kf.minute || 0) >= 45;
+    if ((half === 'second') !== kfSecond) return;
+
+    const byRole = { GK: [], DEF: [], MID: [], FWD: [] };
+    players.forEach((player, index) => {
+      if (!activeAt(player, ki) || !kf[teamKey]?.[index]) return;
+      const role = validRole(player.role)
+        ? String(player.role).toUpperCase()
+        : inferredRole(D, teamKey, index, player);
+      if (byRole[role]) byRole[role].push(index);
     });
+
+    Object.entries(byRole).forEach(([role, playerIndexes]) => {
+      const slots = roleSlots[role] || [];
+      if (!slots.length || !playerIndexes.length) return;
+      const orderedPlayers = playerIndexes
+        .sort((a, b) => {
+          if (players[a].roleLocked !== players[b].roleLocked) {
+            return Number(!!players[b].roleLocked) - Number(!!players[a].roleLocked);
+          }
+          const gridA = parseGrid(players[a]), gridB = parseGrid(players[b]);
+          if (gridA && gridB) return gridA[0] - gridB[0] || gridA[1] - gridB[1];
+          const positionA = firstFrame?.[teamKey]?.[a];
+          const positionB = firstFrame?.[teamKey]?.[b];
+          const xA = positionA?.[0] >= 0 ? positionA[0] : Number.MAX_SAFE_INTEGER;
+          const xB = positionB?.[0] >= 0 ? positionB[0] : Number.MAX_SAFE_INTEGER;
+          return xA - xB || fallbackOrder.get(a) - fallbackOrder.get(b);
+        })
+        .slice(0, slots.length);
+      const orderedSlots = [...slots].sort((a, b) => pattern[a][1] - pattern[b][1] || pattern[a][0] - pattern[b][0]);
+      orderedPlayers.forEach((playerIndex, index) => {
+        let position = [...pattern[orderedSlots[index]]];
+        if (teamKey === 'B') position = [position[0], PITCH.length - position[1]];
+        if (isSecond) position = mirrorPitch(position);
+        if (mirror) position = mirrorPitch(position);
+        kf[teamKey][playerIndex] = clampPitch(position);
+      });
+    });
+
+    kf.generated = kf.generated || {};
+    kf.generated.formation = kf.generated.formation || {};
+    kf.generated.formation[teamKey] = formationName;
+    kf.manual = kf.manual || {};
+    kf.manual.modified = true;
   });
   D.teams[teamKey].formation = formationName;
   return true;

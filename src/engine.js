@@ -14,6 +14,31 @@ export const PITCH_STYLE = {
   half: { line: 1.0, box: 1.15, goal: 1.4, circle: 1.65 },
 };
 export const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+export function copyKeyframeState(source, destination) {
+  const copied = {
+    ...destination,
+    A: structuredClone(source.A),
+    B: structuredClone(source.B),
+    ball: structuredClone(source.ball),
+    hold: source.hold ?? null,
+    movements: {},
+    manual: {
+      ...(destination.manual || {}),
+      modified: true,
+      source: 'manual'
+    }
+  };
+  ['hidden', 'visiblePlayers'].forEach((key) => {
+    if (Array.isArray(source[key])) copied[key] = [...source[key]];
+    else delete copied[key];
+  });
+  if (Array.isArray(source.manual?.players)) {
+    copied.manual.players = [...source.manual.players];
+  } else {
+    delete copied.manual.players;
+  }
+  return copied;
+}
 const FONT = "'Segoe UI','Helvetica Neue',Arial,sans-serif", S0 = (W - 2 * SIDE) / 68;
 const teamLineCache = new Map();
 
@@ -98,12 +123,15 @@ export const demo = () => ({
 // and `mv` lets a keyframe list only the entities that moved.
 export function normalize(n) {
   n.meta = n.meta || { showNames: true };
+  n.schemaVersion = n.schemaVersion || 2;
+  n.narration = n.narration || [];
+  n.pendingNarration = n.pendingNarration || null;
 
   ['A', 'B'].forEach((k) => {
     const T = (n.teams[k] = n.teams[k] || {});
     T.name = T.name || (k === 'A' ? 'HOME' : 'AWAY');
     T.color = T.color || (k === 'A' ? '#00e5ff' : '#f5c542');
-    if (!T.players?.length) T.players = [{ n: 1, name: '' }];
+    T.players = Array.isArray(T.players) ? T.players : [];
   });
 
   const nA = n.teams.A.players.length, nB = n.teams.B.players.length;
@@ -135,7 +163,8 @@ export function normalize(n) {
     delete g.mv;
 
     // Do not carry event-specific data into later keyframes.
-    ['subs', 'ev', 'evId', 'goalFor', 'og', 'pen', 'ph', 'htSubs', 'instant'].forEach((x) => {
+    ['subs', 'ev', 'evId', 'goalFor', 'og', 'pen', 'ph', 'htSubs', 'instant',
+      'preset', 'movements', 'ballMovement', 'manual', 'generated', 'isolation', 'hidden', 'visiblePlayers'].forEach((x) => {
       if (f[x] === undefined) delete g[x];
     });
 
@@ -192,6 +221,13 @@ export const presence = (D, p, t, edit) => {
   }
 
   return al;
+};
+
+export const isVisibleAt = (D, id, t, frame = stAt(D, t)) => {
+  if (frame?.visiblePlayers?.includes(id)) return true;
+  if (frame?.hidden?.includes(id)) return false;
+  const player = D.teams[id[0]]?.players?.[Number(id.slice(1))];
+  return !!player && presence(D, player, t, true) > 0;
 };
 
 const gp = (f, id) => (id === 'ball' ? f.ball : f[id[0]][+id.slice(1)]);
@@ -739,11 +775,11 @@ export function draw(ctx, D, t, edit, sel, se) {
     L(bAt(D, prev), bAt(D, cur), '#f5c542');
 
     cur.A.forEach((p, i) => {
-      if (presence(D, TA.players[i], prev.t, true)) L(prev.A[i], p, TA.color);
+      if (isVisibleAt(D, `A${i}`, prev.t, prev) && isVisibleAt(D, `A${i}`, cur.t, cur)) L(prev.A[i], p, TA.color);
     });
 
     cur.B.forEach((p, i) => {
-      if (presence(D, TB.players[i], prev.t, true)) L(prev.B[i], p, TB.color);
+      if (isVisibleAt(D, `B${i}`, prev.t, prev) && isVisibleAt(D, `B${i}`, cur.t, cur)) L(prev.B[i], p, TB.color);
     });
 
     ctx.setLineDash([]);
@@ -776,7 +812,7 @@ export function draw(ctx, D, t, edit, sel, se) {
       t <= f.t + (+f.subDuration || 2.4)
     );
 
-    let al = edit && cur.hidden?.includes(id) ? 0 : presence(D, p, t, edit);
+    let al = s0.visiblePlayers?.includes(id) ? 1 : s0.hidden?.includes(id) ? 0 : presence(D, p, t, edit);
 
     if (activeSub?.subs?.some((s) => s.i === id || s.o === id)) al = 1;   // both walk at full opacity (the outgoing no longer fades before he reaches the bench)
 

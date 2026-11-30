@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { W, H, cl, draw, bAt, presence, view, proj, unproj } from './engine.js';
+import { W, H, cl, draw, bAt, isVisibleAt, view, proj, unproj } from './engine.js';
 
 // Canvas + animation loop + click logic. `pb` is the playback ref owned by App.
 export default function Board({ D, sel, se, mode, scrubT, pb, ph, cv, onEnd, onSelect, onMove, onAttach, onMsg }) {
@@ -30,7 +30,7 @@ export default function Board({ D, sel, se, mode, scrubT, pb, ph, cv, onEnd, onS
     const r = cv.current.getBoundingClientRect(), x = ((e.clientX - r.left) * W) / r.width, y = ((e.clientY - r.top) * H) / r.height, k = D.kfs[sel], v = view(k.field, D.meta.fit, k.sw);
     const near = (q, rad) => { const p = proj(v, q); return Math.hypot(p[0] - x, p[1] - y) < rad * v.k; };
     const onBall = near(bAt(D, k), 26), players = [];
-    ['A', 'B'].forEach((t) => D.teams[t].players.forEach((p, i) => { if (presence(D, p, k.t, true) && near(k[t][i], 27 * (p.size || 1) + 8)) players.push(t + i); }));
+    ['A', 'B'].forEach((t) => D.teams[t].players.forEach((p, i) => { if (isVisibleAt(D, t + i, k.t, k) && near(k[t][i], 27 * (p.size || 1) + 8)) players.push(t + i); }));
     if (se === 'ball') {                       // ball selected: next click on a player = give him the ball
       if (onBall) return onAttach(null);        // click the ball again = let it go
       if (players.length) return onAttach(players[0]);

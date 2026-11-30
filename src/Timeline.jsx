@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { cl } from './engine.js';
+import { cl, isVisibleAt } from './engine.js';
+import { PRESETS } from './presets.js';
 
 const PAD = 22;
 
 export default function Timeline({
   D,
   sel,
+  se,
   mode,
   tot,
   maxSeconds,
@@ -14,11 +16,13 @@ export default function Timeline({
   onTime,
   onScrub,
   onAdd,
+  onCopyToNext,
   onFit,
   onDel,
   onLeave,
   onAttach,
   onJoin,
+  onKeyframePlayerVisibility,
   onField
 }) {
   const sc = useRef();
@@ -216,6 +220,16 @@ export default function Timeline({
     return s;
   });
 
+  const presetGroups = new Map();
+  k.forEach((frame, index) => {
+    const group = frame.preset?.group;
+    if (!group) return;
+    const range = presetGroups.get(group) || { first: index, last: index, id: frame.preset.id };
+    range.last = index;
+    presetGroups.set(group, range);
+  });
+  const firstInGroup = new Map([...presetGroups.entries()].map(([group, range]) => [range.first, { group, ...range }]));
+
   const inRange = (f) => f.t >= a - 0.01 && f.t <= b + 0.01;
   const selectHalf = (next) => {
     setFz(null);
@@ -245,6 +259,7 @@ export default function Timeline({
         </button>
 
         <button onClick={onAdd}>+ Keyframe</button>
+        <button onClick={onCopyToNext} disabled={sel >= k.length - 1} title="Copy player and ball positions into the next keyframe">Copy to next</button>
         <button onClick={onDel}>Delete</button>
 
         <span className="join-bar">
@@ -272,10 +287,14 @@ export default function Timeline({
             ))}
           </select>
 
-          <button className="pri" onClick={() => onJoin(joinTeam, joinPlayer)}>
+          <button className="pri" onClick={() => cur.preset
+            ? onKeyframePlayerVisibility?.(`${joinTeam}${joinPlayer}`, true)
+            : onJoin(joinTeam, joinPlayer)}>
             + Add to keyframe
           </button>
-           <button className="dng" onClick={() => onLeave(joinTeam + joinPlayer)}>− Remove</button>
+           <button className="dng" onClick={() => cur.preset
+             ? onKeyframePlayerVisibility?.(`${joinTeam}${joinPlayer}`, false)
+             : onLeave(joinTeam + joinPlayer)}>− Remove</button>
         </span>
 
         <label className="hint">
@@ -314,6 +333,8 @@ export default function Timeline({
         </span>
 
         {cur.hold && <button onClick={() => onAttach(null)}>Detach ball</button>}
+        {!cur.hold && se && se !== 'ball' && isVisibleAt(D, se, cur.t, cur) &&
+          <button onClick={() => onAttach(se)}>Attach ball to selected player</button>}
       </div>
 
       <div className="r">
@@ -393,18 +414,28 @@ export default function Timeline({
                   data-i={i}
                   className={
                     'mk' +
+                    (f.bridge ? ' bridge' : '') +
                     (i === sel && mode === 'kf' ? ' on' : '') +
                     (f.manual?.modified ? ' manual' : ' generated')
                   }
                   style={{ left: X(f.t) }}
                   title={
                     f.manual?.modified
-                      ? 'Manually modified'
-                      : 'Generated / API keyframe'
+                      ? `Manually modified${f.preset ? ` · ${PRESETS[f.preset.id]?.label || f.preset.id}` : ''}`
+                      : f.preset ? `${PRESETS[f.preset.id]?.label || f.preset.id} · ${f.preset.role}` : 'Generated / API keyframe'
                   }
                 >
                   {i + 1}
                 </div>
+
+                {firstInGroup.has(i) && (() => {
+                  const range = firstInGroup.get(i);
+                  return <div
+                    className="preset-bracket"
+                    style={{ left: X(k[range.first].t), width: Math.max(10, X(k[range.last].t) - X(k[range.first].t)) }}
+                    title={`${PRESETS[range.id]?.label || range.id} · ${range.group}`}
+                  ><span>{PRESETS[range.id]?.label || range.id}</span></div>;
+                })()}
 
                 {(f.ev === 'sub' || f.htSubs) && (
                   <span className="evmark sub" style={{ left: X(f.t) }}>
@@ -427,7 +458,7 @@ export default function Timeline({
 
                 {showLabel[i] && (
                   <span className="mt" style={{ left: X(f.t) }}>
-                    {f.t.toFixed(1)}s · {f.field[0].toUpperCase()}{' '}
+                    {f.t.toFixed(1)}s · {f.field[0].toUpperCase()}{f.preset ? ` · ${PRESETS[f.preset.id]?.label || f.preset.id}` : ' '}
                     <b style={{ color: '#00e5ff' }}>{joins(f)}</b>
                   </span>
                 )}

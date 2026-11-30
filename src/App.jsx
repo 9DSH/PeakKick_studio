@@ -3,9 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import Board from './Board.jsx';
 import Timeline from './Timeline.jsx';
 import SidePanel from './SidePanel.jsx';
-import { demo, mk, bAt, cl, presence, W, H } from './engine.js';
+import { demo, mk, bAt, cl, copyKeyframeState, presence, W, H } from './engine.js';
 import { ensureMovementMeta, ensureRoles, repairSubs } from './simulation.js';
-import { MAX_SECONDS } from './importer.js';
+import { MAX_SECONDS, buildMatch } from './importer.js';
+import { buildPreset } from './presets.js';
+import { GOALKEEPER_DEPTH_M, yAtDepth } from './presetUtils.js';
+import { allocateReplayBudget, mergeNarration } from './narrationMerge.js';
 
 const LS = 'peakkick-studio-v3';
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
@@ -14,7 +17,17 @@ export default function App() {
   const [D, setD] = useState(() => {
     try {
       const s = JSON.parse(localStorage.getItem(LS));
-      return s?.kfs?.[0]?.field ? repairSubs(s) : ensureRoles(demo());
+      if (s?.kfs?.[0]?.field) {
+        s.schemaVersion = s.schemaVersion || 2;
+        s.narration = s.narration || [];
+        s.pendingNarration = s.pendingNarration || null;
+        return repairSubs(s);
+      }
+      const d = ensureRoles(demo());
+      d.schemaVersion = 2;
+      d.narration = [];
+      d.pendingNarration = null;
+      return d;
     } catch {
       return demo();
     }
@@ -25,6 +38,8 @@ export default function App() {
   const [mode, setMode] = useState('kf');
   const [scrubT, setScrubT] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [presetPickSlot, setPresetPickSlot] = useState(null);
+  const [presetPicked, setPresetPicked] = useState(null);
 
   const [msg, setMsg] = useState(
     'Click a dot, then click the pitch to move it. To give the ball to a player: click the ball, then click the player. Right-click or Esc deselects.'
@@ -173,6 +188,7 @@ export default function App() {
         k[i - 1].t + 0.1,
         i < k.length - 1 ? k[i + 1].t - 0.1 : 30
       );
+      k[i].manual = { ...(k[i].manual || {}), modified: true, source: 'manual' };
     });
 
   const add = () => {
@@ -215,6 +231,16 @@ export default function App() {
     setSel(sel + 1);
     setMode('kf');
     if (!n && t + 1.2 > MAX_SECONDS) setMsg(`Warning: replay is now ${(t + 1.2).toFixed(1)} s. Use “Fit to ${MAX_SECONDS} s”.`);
+  };
+
+  const copyToNext = () => {
+    if (sel >= D.kfs.length - 1) return setMsg('There is no next keyframe to copy into.');
+    upd((d) => {
+      d.kfs[sel + 1] = copyKeyframeState(d.kfs[sel], d.kfs[sel + 1]);
+    });
+    setSel(sel + 1);
+    setMode('kf');
+    setMsg('Player and ball positions copied to the next keyframe. Its time and event details were preserved.');
   };
 
   const fitToLimit = () => {
@@ -265,39 +291,39 @@ export default function App() {
   const reset = () => {
     if (
       !confirm(
-        'Reset ALL keyframes? Positions and timing will be cleared (players, colors, photos and text are kept).'
+        'Reset all? This will permanently clear both teams and all players, team names and colors, badges and photos, every keyframe, events, match and narration data, preset groups, imported stats, and the saved local project.'
       )
     ) {
       return;
     }
-
-    upd((d) => {
-      const a = d.teams.A.players.length;
-      const b = d.teams.B.players.length;
-      const f0 = d.kfs[0].field;
-
-      d.kfs = [
-        mk(0, a, b, 1, f0),
-        mk(3, a, b, 2, f0)
-      ];
-
-      ['A', 'B'].forEach((k) =>
-        d.teams[k].players.forEach((p) => {
-          if (p.bench && p.join != null) {
-            p.join = 'never';
-          } else {
-            delete p.join;
-          }
-
-          delete p.leave;
-        })
-      );
-    });
-
+    const empty = {
+      schemaVersion: 2,
+      meta: { showNames: true, fit: 'stretch', bigLabel: 'Corners' },
+      teams: {
+        A: { name: 'HOME', color: '#00e5ff', players: [] },
+        B: { name: 'AWAY', color: '#f5c542', players: [] }
+      },
+      kfs: [
+        { ...mk(0, 0, 0, 1, 'full'), ball: [34, 52.5], comment: { type: 'info', text: '' } },
+        { ...mk(3, 0, 0, 2, 'full'), ball: [34, 52.5], comment: { type: 'info', text: '' } }
+      ],
+      evOn: { sub: true, card: true },
+      events: [],
+      match: null,
+      stats: null,
+      narration: [],
+      pendingNarration: null,
+      narrationDocument: null,
+      presetGroups: [],
+      importedStats: null
+    };
+    localStorage.removeItem(LS);
+    setD(empty);
+    localStorage.setItem(LS, JSON.stringify(empty));
     setSel(0);
     setSe('ball');
     setMode('kf');
-    setMsg('Keyframes reset.');
+    setMsg('Reset complete. The pitch is empty.');
   };
 
   const loadDemo = () => {
@@ -318,16 +344,17 @@ export default function App() {
         k.hold = null;
       } else {
         k[id[0]][+id.slice(1)] = q;
+        k.manual = {
+          ...(k.manual || {}),
+          players: [...new Set([...(k.manual?.players || []), id])]
+        };
       }
+      k.manual = { ...(k.manual || {}), modified: true, source: 'manual' };
     });
 
   const delPlayer = (id) => {
     const k = id[0];
     const i = +id.slice(1);
-
-    if (D.teams[k].players.length <= 1) {
-      return setMsg('A team needs at least one player.');
-    }
 
     upd((d) => {
       d.kfs.forEach((f) => {
@@ -341,6 +368,16 @@ export default function App() {
 
       d.kfs.forEach((f) => {
         f[k].splice(i, 1);
+        const remapPlayerIds = (ids) => (ids || []).flatMap((playerId) => {
+          if (typeof playerId !== 'string' || playerId[0] !== k) return [playerId];
+          const playerIndex = Number(playerId.slice(1));
+          if (playerIndex === i) return [];
+          return [playerIndex > i ? `${k}${playerIndex - 1}` : playerId];
+        });
+        f.hidden = remapPlayerIds(f.hidden);
+        f.visiblePlayers = remapPlayerIds(f.visiblePlayers);
+        if (!f.hidden.length) delete f.hidden;
+        if (!f.visiblePlayers.length) delete f.visiblePlayers;
 
         if (f.hold && f.hold[0] === k) {
           const j = +f.hold.slice(1);
@@ -447,6 +484,90 @@ export default function App() {
     setMsg(`${p0.name || '#' + p0.n} is removed from the pitch from this keyframe.`);
   };
 
+  const setPresetPlayerVisibility = (id, visible) => {
+    const team = id?.[0], index = Number(id?.slice(1)), player = D.teams[team]?.players[index];
+    if (!player || !D.kfs[sel]?.preset) return;
+    upd((d) => {
+      const frame = d.kfs[sel];
+      const hidden = new Set(frame.hidden || []);
+      const visiblePlayers = new Set(frame.visiblePlayers || []);
+      if (visible) {
+        hidden.delete(id);
+        const inactive = presence(D, player, frame.t, true) <= 0;
+        if (inactive) visiblePlayers.add(id);
+        const position = frame[team][index];
+        if (inactive || !position || position[0] < 0 || position[0] > 68 || position[1] < 0 || position[1] > 105) {
+          const ball = bAt(d, frame);
+          let y = ball[1] + (ball[1] > 52.5 ? -6 : 6);
+          if (frame.field !== 'full') {
+            const attacksUp = (frame.field === 'away') !== !!frame.sw;
+            y = attacksUp ? Math.max(y, 56) : Math.min(y, 49);
+          }
+          frame[team][index] = [cl(ball[0] + 7, 6, 62), cl(y, 4, 101)];
+        }
+      } else {
+        hidden.add(id);
+        visiblePlayers.delete(id);
+        if (frame.hold === id) {
+          frame.ball = bAt(d, frame);
+          frame.hold = null;
+        }
+      }
+      frame.hidden = [...hidden];
+      if (visiblePlayers.size) frame.visiblePlayers = [...visiblePlayers];
+      else delete frame.visiblePlayers;
+      frame.manual = { ...(frame.manual || {}), modified: true, source: 'manual' };
+    });
+    setMsg(`${player.name || `#${player.n}`} ${visible ? 'added to' : 'removed from'} this preset keyframe only.`);
+  };
+
+  const setPlayerRole = (team, index, selection) => {
+    const current = D.teams[team]?.players[index];
+    if (!current) return;
+    const nextRole = selection === 'auto' ? current.autoRole || current.role || 'MID' : selection;
+    const wasGoalkeeper = current.role === 'GK';
+    const isOnPitch = presence(D, current, D.kfs[sel]?.t || 0, true) > 0;
+    const moveToRoleDepth = (frame, playerIndex, role) => {
+      const position = frame[team]?.[playerIndex];
+      if (!position || position[0] < 0 || position[0] > 68 || position[1] < 0 || position[1] > 105) return;
+      const depth = role === 'GK' ? GOALKEEPER_DEPTH_M : role === 'DEF' ? 28 : role === 'FWD' ? 76 : 52.5;
+      if (role === 'GK') position[0] = 34;
+      position[1] = yAtDepth(team, depth, !!frame.sw);
+    };
+    upd((d) => {
+      const player = d.teams[team].players[index];
+      if (!player.autoRole) player.autoRole = player.role || 'MID';
+      if (nextRole === 'GK' && selection !== 'auto' && isOnPitch) {
+        d.teams[team].players.forEach((other, otherIndex) => {
+          if (otherIndex === index || other.role !== 'GK' ||
+            presence(D, other, D.kfs[sel]?.t || 0, true) <= 0) return;
+          other.role = 'DEF';
+          other.roleLocked = false;
+          d.kfs.forEach((frame) => moveToRoleDepth(frame, otherIndex, 'DEF'));
+        });
+      }
+      player.role = nextRole;
+      player.roleLocked = selection !== 'auto';
+      if (nextRole === 'GK' || wasGoalkeeper) {
+        d.kfs.forEach((frame) => moveToRoleDepth(frame, index, nextRole));
+      }
+      if (selection === 'auto' && wasGoalkeeper && nextRole !== 'GK') {
+        const automaticKeeper = d.teams[team].players.findIndex((other, otherIndex) =>
+          otherIndex !== index && other.autoRole === 'GK' && !other.roleLocked &&
+          presence(D, other, D.kfs[sel]?.t || 0, true) > 0
+        );
+        if (automaticKeeper >= 0) {
+          d.teams[team].players[automaticKeeper].role = 'GK';
+          d.kfs.forEach((frame) => moveToRoleDepth(frame, automaticKeeper, 'GK'));
+        }
+      }
+    });
+    const label = current.name || `#${current.n}`;
+    setMsg(selection === 'auto'
+      ? `${label} restored to the automatically inferred ${nextRole} role.`
+      : `${label} locked as ${nextRole === 'GK' ? 'goalkeeper' : nextRole === 'DEF' ? 'defender' : nextRole === 'MID' ? 'midfielder' : 'forward'}.`);
+  };
+
   const importMatch = (nd) => {
     if (
       !confirm(
@@ -457,15 +578,192 @@ export default function App() {
     }
 
     nd.subFix = 2;
-
-    setD(nd);
+    nd.schemaVersion = 2;
+    const narration = D.pendingNarration;
+    const merged = mergeNarration(nd, narration || { version: 2, narration: [] });
+    merged.pendingNarration = null;
+    setD(merged);
     setSel(0);
     setSe(null);
     setMode('kf');
 
     setMsg(
-      `Imported ${nd.teams.A.name} v ${nd.teams.B.name}: real lineups, subs, goals and cards. Press Play for the draft, then refine it. In-play stats are estimates; the full-time numbers are real.`
+      `Imported ${merged.teams.A.name} v ${merged.teams.B.name}: real lineups, subs, goals and cards. Press Play for the draft, then refine it. In-play stats are estimates; the full-time numbers are real.${merged.narrationWarnings?.length ? ` Narration has ${merged.narrationWarnings.length} warning(s); see Import.` : ''}`
     );
+  };
+
+  const mergeCurrentNarration = (narration) => {
+    if (!D.match) return setMsg('Import a match before merging narration.');
+    const merged = mergeNarration(D, narration);
+    setD(merged);
+    setSel(0);
+    setMode('kf');
+    setMsg(`Narration merged: ${merged.narration.length} event(s). Review the Narration check in Import.${merged.narrationWarnings.length ? ` ${merged.narrationWarnings.length} warning(s).` : ''}`);
+  };
+
+  const insertPreset = (presetId, side, params) => {
+    const anchor = D.kfs[sel];
+    const sw = !!anchor.sw;
+    const field = side === 'A' ? 'away' : 'home';
+    const group = `manual-${presetId}-${Date.now()}`;
+    const built = buildPreset(presetId, {
+      side, sw, field, minute: anchor.minute, startT: anchor.t, nextId: newId(D),
+      group,
+      teams: D.teams,
+      positions: { A: anchor.A, B: anchor.B },
+      score: anchor.score,
+      stats: anchor.stats,
+      manualPlayers: anchor.manual?.players || []
+    }, params);
+    if (!built.length) return setMsg(built.warnings.join(' '));
+    const added = built.map((frame, index) => ({
+      ...frame,
+      id: newId(D) + index,
+      manual: { modified: false, source: 'preset' },
+      generated: { source: 'preset' }
+    }));
+    const duration = added.at(-1).t - anchor.t;
+    const next = structuredClone(D);
+    next.kfs.splice(sel + 1, 0, ...added);
+    for (let i = sel + 1 + added.length; i < next.kfs.length; i++) {
+      next.kfs[i].t = +(next.kfs[i].t + duration).toFixed(2);
+    }
+    const budgetWarnings = D.meta?.autoFitPresetInsert !== true
+      ? []
+      : allocateReplayBudget(next);
+    setD(next);
+    setSel(sel + added.length);
+    setMode('kf');
+    const messages = [...built.warnings, ...budgetWarnings];
+    setMsg(`Inserted ${presetId} preset (${added.length} keyframes).${messages.length ? ` ${messages.join(' ')}` : ''}`);
+  };
+
+  const regeneratePreset = (group, editedParams) => {
+    const oldFrames = D.kfs.filter((frame) => frame.preset?.group === group);
+    if (!oldFrames.length) return setMsg('The selected preset group no longer exists.');
+    if (oldFrames.some((frame) => frame.manual?.modified) &&
+      !window.confirm('This preset group contains manual edits. Regenerate and replace those edits?')) return;
+    const firstIndex = D.kfs.findIndex((frame) => frame.preset?.group === group);
+    const anchor = D.kfs[Math.max(0, firstIndex - 1)];
+    const first = oldFrames[0];
+    const side = first.goalFor || first.actor?.[0] || first.hold?.[0] || 'A';
+    const apiGoal = oldFrames.find((frame) => frame.goalFor);
+    const params = { ...(editedParams || first.preset.params || {}) };
+    if (apiGoal) params.outcome = 'goal';
+    const built = buildPreset(first.preset.id, {
+      side, sw: !!first.sw, field: side === 'A' ? 'away' : 'home', minute: first.minute,
+      startT: anchor.t, nextId: newId(D), group, teams: D.teams,
+      positions: { A: anchor.A, B: anchor.B },
+      score: anchor.score,
+      stats: anchor.stats,
+      manualPlayers: anchor.manual?.players || []
+    }, params);
+    if (!built.length) return setMsg(built.warnings.join(' '));
+    const oldDuration = oldFrames.at(-1).t - anchor.t;
+    const added = built.map((frame, index) => ({
+      ...frame,
+      id: oldFrames[index]?.id ?? newId(D) + index,
+      manual: { modified: false, source: 'preset' },
+      generated: { source: 'preset' }
+    }));
+    if (apiGoal) {
+      const last = added.at(-1);
+      last.goalFor = apiGoal.goalFor;
+      last.og = apiGoal.og;
+      last.pen = apiGoal.pen;
+      last.ev = apiGoal.ev;
+      last.evId = apiGoal.evId;
+      last.actor = apiGoal.actor;
+      last.score = structuredClone(apiGoal.score);
+      last.stats = structuredClone(apiGoal.stats);
+      last.comment = structuredClone(apiGoal.comment);
+      last.ball = structuredClone(apiGoal.ball);
+    }
+    const next = structuredClone(D);
+    const indexes = next.kfs.map((frame, index) => frame.preset?.group === group ? index : -1).filter((index) => index >= 0);
+    const start = indexes[0], count = indexes.length;
+    next.kfs.splice(start, count, ...added);
+    const delta = added.at(-1).t - anchor.t - oldDuration;
+    for (let i = start + added.length; i < next.kfs.length; i++) next.kfs[i].t = +(next.kfs[i].t + delta).toFixed(2);
+    const budgetWarnings = D.meta?.autoFitPresetInsert === true
+      ? allocateReplayBudget(next)
+      : [];
+    setD(next);
+    setMsg(`Regenerated preset group.${[...built.warnings, ...budgetWarnings].length ? ` ${[...built.warnings, ...budgetWarnings].join(' ')}` : ''}`);
+  };
+
+  const detachPreset = (group) => {
+    upd((d) => d.kfs.forEach((frame) => {
+      if (frame.preset?.group === group) delete frame.preset;
+    }));
+    setMsg('Preset detached; keyframes are now independent.');
+  };
+
+  const resimulate = () => {
+    if (!D.source) return setMsg('Re-simulation requires an imported match with saved API source data.');
+    const manualGroups = [...new Set(D.kfs.filter((frame) => frame.preset && frame.manual?.modified).map((frame) => frame.preset.group))];
+    const keepManual = manualGroups.length > 0 &&
+      window.confirm(`${manualGroups.length} preset group(s) contain manual edits. Keep those groups? Choose Cancel to regenerate them.`);
+    const source = structuredClone(D.source);
+    const roleOverrides = { A: {}, B: {} };
+    ['A', 'B'].forEach((team) => D.teams[team].players.forEach((player, index) => {
+      if (player.roleLocked) roleOverrides[team][index] = player.role;
+    }));
+    const fresh = buildMatch(source.fx, source.lineups, source.events, source.stats, roleOverrides, {
+      initialSequenceSeconds: D.meta?.initialSequenceSeconds ?? 3
+    });
+    fresh.source = source;
+    fresh.meta = { ...fresh.meta, ...D.meta };
+    ['A', 'B'].forEach((team) => {
+      fresh.teams[team].badge = D.teams[team].badge;
+      fresh.teams[team].players.forEach((player, index) => {
+        const old = D.teams[team].players[index];
+        if (old) ['photo', 'size', 'zoom', 'x', 'y'].forEach((key) => {
+          if (old[key] !== undefined) player[key] = old[key];
+        });
+      });
+    });
+    let next = mergeNarration(fresh, D.narrationDocument || { version: 2, narration: D.narration || [] });
+    if (keepManual) {
+      manualGroups.forEach((group) => {
+        const oldFrames = D.kfs.filter((frame) => frame.preset?.group === group);
+        const existing = next.kfs.map((frame, index) => frame.preset?.group === group ? index : -1).filter((index) => index >= 0);
+        if (!existing.length) {
+          const minute = Number(oldFrames[0]?.minute || 0);
+          const insertion = next.kfs.findIndex((frame) => Number(frame.minute || 0) >= minute);
+          const at = insertion < 0 ? next.kfs.length : insertion;
+          const previousTime = next.kfs[at - 1]?.t ?? 0;
+          const timeShift = previousTime + 0.1 - oldFrames[0].t;
+          const restored = oldFrames.map((frame) => ({
+            ...structuredClone(frame),
+            t: +(frame.t + timeShift).toFixed(2)
+          }));
+          const usedIds = new Set(next.kfs.map((frame) => frame.id));
+          let id = newId(next);
+          restored.forEach((frame) => {
+            if (usedIds.has(frame.id)) frame.id = id++;
+            usedIds.add(frame.id);
+          });
+          const resumeAt = next.kfs[at]?.t;
+          next.kfs.splice(at, 0, ...restored);
+          if (resumeAt != null) {
+            const delta = Math.max(0, restored.at(-1).t + 0.1 - resumeAt);
+            for (let cursor = at + restored.length; cursor < next.kfs.length; cursor++) {
+              next.kfs[cursor].t = +(next.kfs[cursor].t + delta).toFixed(2);
+            }
+          }
+          return;
+        }
+        const start = existing[0], count = existing.length;
+        next.kfs.splice(start, count, ...oldFrames.map((frame) => structuredClone(frame)));
+      });
+      next.kfs.sort((a, b) => a.t - b.t);
+      if (D.meta?.autoFitOnResimulate !== false) allocateReplayBudget(next);
+    }
+    setD(next);
+    setSel(0);
+    setMode('kf');
+    setMsg(`Match re-simulated from API data.${keepManual ? ` Kept ${manualGroups.length} manually edited preset group(s).` : ''}${next.narrationWarnings?.length ? ` ${next.narrationWarnings.length} warning(s); see Import.` : ''}`);
   };
 
   const setField = (f) => {
@@ -478,6 +776,7 @@ export default function App() {
         j++
       ) {
         d.kfs[j].field = f;
+        d.kfs[j].manual = { ...(d.kfs[j].manual || {}), modified: true, source: 'manual' };
       }
     });
 
@@ -526,7 +825,7 @@ export default function App() {
           <button onClick={record}>● Record .webm</button>
 
           <button className="dng" onClick={reset}>
-            Reset keyframes
+            Reset all
           </button>
 
           <button onClick={loadDemo}>Load demo</button>
@@ -547,7 +846,17 @@ export default function App() {
             cv,
             onEnd
           }}
-          onSelect={setSe}
+          onSelect={(id) => {
+            setSe(id);
+            if (presetPickSlot && id && id !== 'ball') {
+              if (id[0] !== presetPickSlot.team) {
+                setMsg(`Pick a ${presetPickSlot.team === 'A' ? 'Home' : 'Away'} player for this preset slot.`);
+              } else {
+                setPresetPicked({ slot: presetPickSlot.slot, id, selectedAt: Date.now() });
+                setPresetPickSlot(null);
+              }
+            }
+          }}
           onMove={move}
           onAttach={attach}
           onMsg={setMsg}
@@ -564,14 +873,34 @@ export default function App() {
         delPlayer={delPlayer}
         onField={setField}
         onImport={importMatch}
+        onNarration={(n) => {
+          upd((d) => {
+            d.pendingNarration = structuredClone(n);
+            d.narration = n.narration || [];
+            d.narrationDocument = structuredClone(n);
+            d.schemaVersion = 2;
+          });
+        }}
+        onMergeNarration={mergeCurrentNarration}
+        onResimulate={resimulate}
+        onInsertPreset={insertPreset}
+        onRegeneratePreset={regeneratePreset}
+        onDetachPreset={detachPreset}
+        onKeyframePlayerVisibility={setPresetPlayerVisibility}
+        onAttach={attach}
+        onPresetPickMode={setPresetPickSlot}
+        presetPickMode={presetPickSlot}
+        presetPicked={presetPicked}
         onSelectKeyframe={pick}
         onJoin={join}
         onLeave={leavePitch}
+        onRoleChange={setPlayerRole}
       />
 
       <Timeline
         D={D}
         sel={sel}
+        se={se}
         mode={mode}
         tot={tot}
         maxSeconds={MAX_SECONDS}
@@ -586,11 +915,13 @@ export default function App() {
           }
         }}
         onAdd={add}
+        onCopyToNext={copyToNext}
         onFit={fitToLimit}
         onDel={del}
         onAttach={attach}
         onJoin={join}
         onLeave={leavePitch}
+        onKeyframePlayerVisibility={setPresetPlayerVisibility}
       />
     </div>
   );
