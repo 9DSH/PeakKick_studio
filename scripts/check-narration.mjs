@@ -242,6 +242,7 @@ budget.kfs = Array.from({ length: 80 }, (_, i) => ({
   ev: i === 20 ? 'goal' : i === 45 ? 'card' : i === 70 ? 'sub' : undefined,
   evId: i === 20 ? 'protected-goal' : undefined,
   goalFor: i === 20 ? 'A' : undefined,
+  reset: i === 21,
   comment: { type: i === 20 ? 'goal' : i === 45 ? 'red' : i === 70 ? 'sub' : 'info', text: 'Budget test' }
 }));
 const budgetWarnings = allocateReplayBudget(budget);
@@ -249,6 +250,7 @@ assert.ok(budget.kfs.at(-1).t <= 58.8);
 assert.ok(budget.kfs.some((frame) => frame.evId === 'protected-goal'));
 assert.ok(budget.kfs.some((frame) => frame.ev === 'card'));
 assert.ok(budget.kfs.some((frame) => frame.ev === 'sub'));
+assert.ok(budget.kfs.some((frame) => frame.reset), 'formation reset keyframes are protected from replay-budget removal');
 assert.ok(budgetWarnings.length > 0);
 
 console.log('Narration parsing, goal preservation, raw keyframes, stat filler, and replay budgeting passed.');

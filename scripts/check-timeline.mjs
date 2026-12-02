@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { copyKeyframeState } from '../src/engine.js';
+import {
+  createEmptyKeyframe,
+  ensureFormationResetKeyframes,
+  formationSlots
+} from '../src/simulation.js';
 
 const source = {
   A: [[10, 20], [30, 40]],
@@ -38,4 +43,75 @@ assert.equal(copied.manual.modified, true);
 assert.equal(copied.manual.source, 'manual');
 assert.deepEqual(copied.manual.players, source.manual.players);
 
-console.log('Keyframe copy preserves destination metadata and copies on-pitch state.');
+const teams = {
+  A: { formation: '4-4-2', players: [] },
+  B: { formation: '4-4-2', players: [] }
+};
+const roles = ['GK', 'DEF', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'MID', 'FWD', 'FWD'];
+roles.forEach((role, index) => {
+  const slot = formationSlots('4-4-2')[index];
+  ['A', 'B'].forEach((team) => teams[team].players.push({
+    role,
+    row: slot.row,
+    col: slot.col,
+    grid: `${slot.row}:${slot.col}`
+  }));
+});
+const sourceFrame = {
+  id: 3,
+  t: 1,
+  minute: 20,
+  score: [0, 0],
+  stats: { poss: [50, 50] },
+  field: 'away',
+  sw: false,
+  A: teams.A.players.map(() => [10, 20]),
+  B: teams.B.players.map(() => [10, 20]),
+  ball: [20, 30],
+  hold: 'A1',
+  actor: 'A1',
+  goalFor: 'A',
+  preset: { id: 'counter', group: 'empty-check' },
+  hidden: ['A3'],
+  movements: { A1: { start: [10, 20], end: [20, 30] } },
+  comment: { type: 'goal', text: 'Goal' }
+};
+const empty = createEmptyKeyframe(sourceFrame, teams, 4, 1.5);
+assert.ok(empty.A.every(([x, y]) => x === 34 && y === -6));
+assert.ok(empty.B.every(([x, y]) => x === 34 && y === -6));
+assert.deepEqual(empty.ball, [34, 52.5]);
+assert.equal(empty.hold, null);
+assert.equal(empty.goalFor, undefined);
+assert.equal(empty.preset, undefined);
+assert.equal(empty.comment.type, 'info');
+
+const project = {
+  teams,
+  kfs: [
+    { ...sourceFrame, id: 1, t: 0, sw: false, ph: '1H', preset: undefined, goalFor: undefined, comment: { type: 'info' } },
+    { ...sourceFrame, id: 2, t: 1, sw: false, ph: '1H', goalFor: undefined, comment: { type: 'info' } },
+    { ...sourceFrame, id: 3, t: 2, sw: false, ph: '1H', goalFor: undefined, comment: { type: 'info' } },
+    { ...sourceFrame, id: 4, t: 3, minute: 60, sw: true, ph: 'H2', preset: undefined, comment: { type: 'info' } },
+    { ...sourceFrame, id: 5, t: 4, minute: 60, sw: true, ph: 'H2', preset: undefined, comment: { type: 'goal', text: 'Goal' } },
+    { ...sourceFrame, id: 6, t: 5, minute: 61, sw: true, ph: 'H2', preset: undefined, goalFor: undefined, comment: { type: 'info' } }
+  ]
+};
+project.kfs[1].preset = { id: 'counter', group: 'saved-preset' };
+project.kfs[2].preset = { id: 'counter', group: 'saved-preset' };
+project.kfs[4].goalFor = 'B';
+project.kfs[4].preset = undefined;
+project.kfs[4].hidden = ['A0', 'B0'];
+ensureFormationResetKeyframes(project);
+const firstReset = project.kfs.find((frame) => frame.reset && frame.minute === 20);
+const secondReset = project.kfs.find((frame) => frame.reset && frame.minute === 60);
+assert.ok(firstReset, 'preset group gets a reset keyframe');
+assert.equal(firstReset.preset, undefined, 'reset keyframe is outside its preset group');
+assert.ok(secondReset, 'scored goal gets a reset keyframe');
+assert.equal(secondReset.field, 'full');
+assert.deepEqual(secondReset.hidden, undefined);
+assert.deepEqual(secondReset.A[0], [34, 99.5], 'second-half home keeper resets to the swapped formation');
+assert.deepEqual(secondReset.B[0], [34, 5.5], 'second-half away keeper resets to the swapped formation');
+assert.ok(project.kfs.every((frame, index) => index === 0 || frame.t > project.kfs[index - 1].t),
+  'reset frames retain strictly increasing timeline times');
+
+console.log('Keyframe copy, empty insertion state, preset resets, and goal resets passed.');

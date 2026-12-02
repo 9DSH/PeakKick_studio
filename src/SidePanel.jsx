@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { cl, dflt, isVisibleAt, normalize, EVENT_TYPES, presence } from './engine.js';
+import { cl, isVisibleAt, normalize, EVENT_TYPES, presence } from './engine.js';
 import { listFixtures, listRecent, loadMatch } from './importer.js';
 import { setEvents } from './events.js';
-import { FORMATIONS, setTeamFormation, mirrorPitch, movementStats, ensureMovementMeta, benchFor, subField } from './simulation.js';
+import { FORMATIONS, firstVacantFormationSlot, positionForFormationSlot, setTeamFormation, mirrorPitch, movementStats, ensureMovementMeta, benchFor, subField } from './simulation.js';
 import { parseNarration, validateNarration } from './narration.js';
 import { PRESET_LIST, PRESETS, presetPromptSchema } from './presets.js';
 // Resize an uploaded photo to max 256px and return a small data URL.
@@ -38,7 +38,7 @@ function SubTabs({ items, value, onChange }) {
 }
 
 export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onImport, onNarration, onMergeNarration, onResimulate, onInsertPreset, onRegeneratePreset, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
-  const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('active'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
+  const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
   const [presetInputError, setPresetInputError] = useState('');
   const [groupInputError, setGroupInputError] = useState('');
@@ -87,9 +87,31 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
   };
   const load = async (id) => { if (!id) return; setIst('Loading match…'); try { const r = await loadMatch(id, { initialSequenceSeconds: D.meta?.initialSequenceSeconds ?? 3 }); setIst(r.D.match.statsSrc === 'api' ? 'Loaded. First-half and second-half stats came from the API.' : 'Loaded. No half-by-half stats were found, so the halves are estimated from the full-match totals.'); onImport(r.D); } catch (e) { setIst(e.message); } };
   const setN = (k, n) => upd((d) => {
-    const P = d.teams[k].players; n = cl(n, 0, 26);
-    while (P.length < n) { P.push({ n: Math.max(0, ...P.map((p) => +p.n || 0)) + 1, name: '', role: 'MID' }); d.kfs.forEach((f) => f[k].push(dflt(k, P.length - 1))); }
-    while (P.length > n) { P.pop(); d.kfs.forEach((f) => { f[k].pop(); if (f.hold && f.hold[0] === k && +f.hold.slice(1) >= P.length) f.hold = null; if (f.actor && f.actor[0] === k && +f.actor.slice(1) >= P.length) f.actor = null; }); }
+    const T = d.teams[k], P = T.players; n = cl(n, 0, 26);
+    while (P.length < n) {
+      const slot = firstVacantFormationSlot(P, T.formation || '4-3-3');
+      const added = {
+        n: Math.max(0, ...P.map((p) => +p.n || 0)) + 1,
+        name: '',
+        role: slot?.role || 'MID',
+        autoRole: slot?.role || 'MID',
+        ...(slot ? { row: slot.row, col: slot.col, grid: `${slot.row}:${slot.col}` } : { bench: true, join: 'never' })
+      };
+      P.push(added);
+      d.kfs.forEach((frame) => frame[k].push(
+        slot ? positionForFormationSlot(slot, k, !!frame.sw) : [34, -6]
+      ));
+      if (slot && Number.isInteger(T.starterCount)) T.starterCount++;
+    }
+    while (P.length > n) {
+      P.pop();
+      d.kfs.forEach((frame) => {
+        frame[k].pop();
+        if (frame.hold && frame.hold[0] === k && +frame.hold.slice(1) >= P.length) frame.hold = null;
+        if (frame.actor && frame.actor[0] === k && +frame.actor.slice(1) >= P.length) frame.actor = null;
+      });
+    }
+    if (Number.isInteger(T.starterCount)) T.starterCount = Math.min(T.starterCount, n);
   });
   const player = (k, i, patch) => upd((d) => Object.assign(d.teams[k].players[i], patch));
   const K = (fn) => upd((d) => {
@@ -547,11 +569,12 @@ Return this shape (add your described narration events):
                   Remove
                 </button>
               ) : (
-                <button className="pri" onClick={() => kf.preset
-                  ? onKeyframePlayerVisibility?.(id, true)
-                  : onJoin(team, i)}>
-                  Add
-                </button>
+                kf.preset
+                  ? <button className="pri" onClick={() => onKeyframePlayerVisibility?.(id, true)}>Add</button>
+                  : <>
+                    <button className="pri" onClick={() => onJoin(team, i, 'formation')}>Add in formation</button>
+                    <button onClick={() => onJoin(team, i, 'click')}>Place on pitch</button>
+                  </>
               )}
             </div>
           );
@@ -611,7 +634,28 @@ Return this shape (add your described narration events):
         {formationSub==='team'?['A','B'].map(k=> <Section key={k} title={`${k==='A'?'Home':'Away'} · ${D.teams[k].name}`}><label className="hint">Preset<select value={D.teams[k].formation||'4-3-3'} onChange={(e)=>upd(d=>setTeamFormation(d,k,formationHalf,e.target.value))}>{Object.keys(FORMATIONS).map(x=> <option key={x}>{x}</option>)}</select></label><div className="r"><button onClick={()=>upd(d=>setTeamFormation(d,k,formationHalf,D.teams[k].formation||'4-3-3'))}>Apply preset</button><button onClick={()=>upd(d=>d.kfs.forEach(kf=>{const isSecond=(kf.minute||0)>=45||!!kf.sw;if((formationHalf==='second')!==isSecond)return;(kf[k]||[]).forEach((q,i)=>kf[k][i]=mirrorPitch(q))}))}>Mirror</button><button onClick={()=>upd(d=>setTeamFormation(d,k,formationHalf,D.teams[k].formation||'4-3-3',true))}>Mirror & apply</button></div></Section>):<Section title="Copy & reset"><p className="hint">Choose a team and preset to update only the selected half. Dragging a player on the pitch edits the current keyframe without replacing unrelated positions.</p></Section>}
       </>}
       {tab === 'pl' && <>
-        <SubTabs items={[['active','Active / bench'],['roster','Full roster']]} value={playerSub} onChange={setPlayerSub}/>
+        <SubTabs items={[['check','Lineup check'],['active','Active / bench'],['roster','Full roster']]} value={playerSub} onChange={setPlayerSub}/>
+        {playerSub==='check'&&['A','B'].map(k=>{
+          const T=D.teams[k], count=T.starterCount??T.players.filter(p=>!p.bench).length;
+          const starters=T.players.slice(0,count), warnings=D.meta.lineupWarnings?.[k]||[];
+          return <Section key={k} title={`${k==='A'?'Home':'Away'} · ${T.name} · ${T.formation||'formation unavailable'}`}>
+            {warnings.length
+              ? <ul className="lineup-warnings">{warnings.map((warning,index)=><li key={index}>{warning}</li>)}</ul>
+              : <small className="hint lineup-ok">No lineup fallback warnings.</small>}
+            <div className="lineup-table-wrap"><table className="lineup-table">
+              <thead><tr><th>Shirt / player</th><th>Row:col</th><th>Role</th><th>position_id</th><th>pitch_x</th><th>pitch_y</th></tr></thead>
+              <tbody>{starters.map((p,i)=><tr key={`${k}${i}`}>
+                <td>#{p.n||i+1} {p.name||'Unnamed'}</td>
+                <td>{p.row&&p.col?`${p.row}:${p.col}`:'—'}</td>
+                <td><select aria-label={`Role for ${p.name||`#${p.n||i+1}`}`} value={p.roleLocked?p.role:'auto'} onChange={(e)=>onRoleChange(k,i,e.target.value)}>
+                  <option value="auto">Auto ({p.autoRole||p.role||'MID'})</option>
+                  <option value="GK">GK</option><option value="DEF">DEF</option><option value="MID">MID</option><option value="FWD">FWD</option>
+                </select></td>
+                <td>{p.apiPositionId??'—'}</td><td>{p.apiPitchX??'—'}</td><td>{p.apiPitchY??'—'}</td>
+              </tr>)}</tbody>
+            </table></div>
+          </Section>;
+        })}
         {playerSub==='active'&&['A','B'].map(k=>{const active=D.teams[k].players.map((p,i)=>({p,i,id:k+i})).filter(({p})=>p.join!== 'never'&&!p.bench);const bench=D.teams[k].players.map((p,i)=>({p,i,id:k+i})).filter(({p})=>p.join==='never'||p.bench);return <Section key={k} title={`${k==='A'?'Home':'Away'} · ${D.teams[k].name}`}><div className="r"><button onClick={()=>setBulk(active.map(x=>x.id))}>Select active</button><button onClick={()=>setBulk(bench.map(x=>x.id))}>Select bench</button><button onClick={()=>setBulk([])}>Clear</button></div><small className="hint">On pitch ({active.length})</small>{active.map(({p,i,id})=><label className="prow row" key={id}><input type="checkbox" checked={bulk.includes(id)} onChange={()=>setBulk(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id])}/><i style={{background:D.teams[k].color}}/><b>#{p.n}</b><span className="nm" onClick={()=>setSe(id)}>{p.name||'Unnamed'}</span></label>)}<small className="hint">Substitution bench ({bench.length})</small>{bench.map(({p,i,id})=><label className="prow row" key={id}><input type="checkbox" checked={bulk.includes(id)} onChange={()=>setBulk(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id])}/><i style={{background:D.teams[k].color}}/><b>#{p.n}</b><span className="nm" onClick={()=>setSe(id)}>{p.name||'Unnamed'}</span></label>)}</Section>})}
         {playerSub==='active'&&<Section title="Bulk actions"><div className="r"><button className="pri" disabled={!bulk.length} onClick={()=>bulk.forEach(id=>onJoin(id[0],+id.slice(1)))}>Add selected to this keyframe</button><button className="dng" disabled={!bulk.length} onClick={()=>upd(d=>bulk.forEach(id=>d.teams[id[0]].players[+id.slice(1)].join='never'))}>Move to bench</button></div></Section>}
         {playerSub==='roster'&&<>
@@ -635,7 +679,7 @@ Return this shape (add your described narration events):
                       <option value="FWD">Forward</option>
                     </select>
                   </label>
-                  <small className="hint">Auto uses the API labels and lineup grid. Lock a role to keep your correction when re-simulating.{p.apiPositionId != null ? ` PitchAPI position ID: ${p.apiPositionId}.` : ''}</small>
+                  <small className="hint">Auto uses detected formation rows for starters and category IDs for substitutes. Lock a role to keep your correction when re-simulating.{p.apiPositionId != null ? ` PitchAPI position ID: ${p.apiPositionId}.` : ''}</small>
                   <div className="r" style={{ justifyContent: 'flex-start' }}><button className="dng" onClick={() => delPlayer(id)}>Delete player (Del)</button>{p.join != null && <span className="hint">joins at keyframe {D.kfs.findIndex((x) => x.id === p.join) + 1}</span>}</div>
                 </div>}
                 {on && <PhotoControls obj={p.photo ? { src: p.photo, size: p.size, zoom: p.zoom, x: p.x, y: p.y } : null} onChange={(o) => player(k, i, o ? { photo: o.src, size: o.size, zoom: o.zoom, x: o.x, y: o.y } : { photo: null, size: 1, zoom: 1, x: 0, y: 0 })} />}
@@ -669,6 +713,7 @@ Return this shape (add your described narration events):
               <Section title="Pitch display">
                 <label className="hint">Pitch fit<select value={D.meta.fit||'stretch'} onChange={(e)=>upd(d=>{d.meta.fit=e.target.value})}><option value="stretch">Stretch to fill the board</option><option value="crop">Keep proportions</option></select></label>
                 <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showNames} onChange={(e)=>upd(d=>{d.meta.showNames=e.target.checked})}/>Show player names</label>
+                {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showLineupDebug} onChange={(e)=>upd(d=>{d.meta.showLineupDebug=e.target.checked})}/>Show lineup debug</label>}
               </Section>
               <Section title="Opening sequences">
                 <label>Kick-off sequence duration (seconds)
@@ -678,8 +723,7 @@ Return this shape (add your described narration events):
               </Section>
               <Section title="Replay fitting">
                 <label className="hint toggle-row"><input type="checkbox" checked={D.meta.autoFitOnSimulate!==false} onChange={(e)=>upd(d=>{d.meta.autoFitOnSimulate=e.target.checked})}/>Auto-fit after match simulation</label>
-                <label className="hint toggle-row"><input type="checkbox" checked={D.meta.autoFitPresetInsert!==false} onChange={(e)=>upd(d=>{d.meta.autoFitPresetInsert=e.target.checked})}/>Auto-fit after inserting a preset</label>
-                <p className="hint">The Fit to 60 s button in the Timeline always applies fitting manually.</p>
+                <p className="hint">Preset insertion never removes existing keyframes. Use the Timeline’s Fit to 60 s button when you want to fit manually.</p>
               </Section>
             </>}
       </>}

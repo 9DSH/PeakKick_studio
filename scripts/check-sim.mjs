@@ -84,4 +84,18 @@ const apiPresets = match.kfs.filter((frame) => frame.preset);
 assert.ok(apiPresets.every((frame) => frame.preset.id === 'penalty'));
 const goals = match.kfs.filter((frame) => frame.comment?.type === 'goal');
 assert.ok(goals.length >= 1);
+goals.forEach((goal) => {
+  const index = match.kfs.indexOf(goal);
+  assert.equal(match.kfs[index + 1]?.reset, true,
+    'every scored goal is followed by a formation reset keyframe');
+});
+const presetGroups = new Map();
+match.kfs.forEach((frame, index) => {
+  if (frame.preset?.group) presetGroups.set(frame.preset.group, index);
+});
+for (const index of presetGroups.values()) {
+  assert.equal(match.kfs[index + 1]?.reset, true,
+    'every preset group is followed by an ungrouped formation reset keyframe');
+  assert.equal(match.kfs[index + 1]?.preset, undefined);
+}
 console.log(`Simulation fixture passed: ${match.kfs.length} frames, ${match.kfs.at(-1).t.toFixed(1)} s.`);

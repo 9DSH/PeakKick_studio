@@ -4,10 +4,21 @@ import Board from './Board.jsx';
 import Timeline from './Timeline.jsx';
 import SidePanel from './SidePanel.jsx';
 import { demo, mk, bAt, cl, copyKeyframeState, presence, W, H } from './engine.js';
-import { ensureMovementMeta, ensureRoles, repairSubs } from './simulation.js';
+import {
+  createEmptyKeyframe,
+  enforceProjectFormations,
+  ensureFormationResetKeyframes,
+  ensureMovementMeta,
+  ensureRoles,
+  firstVacantFormationSlot,
+  insertFormationResetFrame,
+  positionForFormationSlot,
+  repairSubs,
+  setTeamFormation
+} from './simulation.js';
 import { MAX_SECONDS, buildMatch } from './importer.js';
 import { buildPreset } from './presets.js';
-import { GOALKEEPER_DEPTH_M, yAtDepth } from './presetUtils.js';
+import { yAtDepth } from './presetUtils.js';
 import { allocateReplayBudget, mergeNarration } from './narrationMerge.js';
 
 const LS = 'peakkick-studio-v3';
@@ -21,6 +32,13 @@ export default function App() {
         s.schemaVersion = s.schemaVersion || 2;
         s.narration = s.narration || [];
         s.pendingNarration = s.pendingNarration || null;
+        if (s.source?.lineups && s.meta?.formationLayoutVersion !== 1) {
+          enforceProjectFormations(s, {
+            markManual: false,
+            preserveEventPlayers: true,
+            preserveManualPlayers: true
+          });
+        }
         return repairSubs(s);
       }
       const d = ensureRoles(demo());
@@ -40,6 +58,7 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [presetPickSlot, setPresetPickSlot] = useState(null);
   const [presetPicked, setPresetPicked] = useState(null);
+  const [pendingPlacement, setPendingPlacement] = useState(null);
 
   const [msg, setMsg] = useState(
     'Click a dot, then click the pitch to move it. To give the ball to a player: click the ball, then click the player. Right-click or Esc deselects.'
@@ -52,12 +71,17 @@ export default function App() {
   const tot = D.kfs.at(-1).t + 1.2;
 
   useEffect(() => {
+    setPendingPlacement(null);
+  }, [sel]);
+
+  useEffect(() => {
     // Esc = deselect, Delete = remove the selected player
     const h = (e) => {
       if (e.target.matches('input,textarea,select')) return;
 
       if (e.key === 'Escape') {
         setSe(null);
+        setPendingPlacement(null);
       } else if (
         (e.key === 'Delete' || e.key === 'Backspace') &&
         se &&
@@ -191,7 +215,7 @@ export default function App() {
       k[i].manual = { ...(k[i].manual || {}), modified: true, source: 'manual' };
     });
 
-  const add = () => {
+  const add = (kind = 'empty') => {
     const c = D.kfs[sel];
     const n = D.kfs[sel + 1];
 
@@ -207,25 +231,12 @@ export default function App() {
     }
 
     upd((d) => {
-      const nk = {
-        ...structuredClone(d.kfs[sel]),
-        t,
-        id: newId(d),
-        manual: {
-          modified: true,
-          source: 'manual'
-        },
-        movements: {},
-        generated: {
-          source: 'manual'
-        }
-      };
-
-      // A duplicated keyframe must not repeat half-time notifications.
-      delete nk.htSubs;
-      delete nk.instant;
-
-      d.kfs.splice(sel + 1, 0, nk);
+      if (kind === 'reset') {
+        insertFormationResetFrame(d, sel, { id: newId(d), t });
+      } else {
+        const empty = createEmptyKeyframe(d.kfs[sel], d.teams, newId(d), t);
+        d.kfs.splice(sel + 1, 0, empty);
+      }
     });
 
     setSel(sel + 1);
@@ -236,11 +247,38 @@ export default function App() {
   const copyToNext = () => {
     if (sel >= D.kfs.length - 1) return setMsg('There is no next keyframe to copy into.');
     upd((d) => {
-      d.kfs[sel + 1] = copyKeyframeState(d.kfs[sel], d.kfs[sel + 1]);
+      const destination = d.kfs[sel + 1];
+      const isPlaceholder = destination.empty || destination.reset;
+      const copied = copyKeyframeState(d.kfs[sel], destination);
+      delete copied.empty;
+      delete copied.reset;
+      if (isPlaceholder) {
+        copied.comment = { type: 'info', text: '' };
+        copied.generated = { source: 'manual' };
+      }
+      d.kfs[sel + 1] = copied;
     });
     setSel(sel + 1);
     setMode('kf');
     setMsg('Player and ball positions copied to the next keyframe. Its time and event details were preserved.');
+  };
+
+  const copyPrevious = () => {
+    if (sel === 0) return setMsg('There is no previous keyframe to copy.');
+    upd((d) => {
+      const destination = d.kfs[sel];
+      const isPlaceholder = destination.empty || destination.reset;
+      const copied = copyKeyframeState(d.kfs[sel - 1], destination);
+      delete copied.empty;
+      delete copied.reset;
+      if (isPlaceholder) {
+        copied.comment = { type: 'info', text: '' };
+        copied.generated = { source: 'manual' };
+      }
+      d.kfs[sel] = copied;
+    });
+    setMode('kf');
+    setMsg('Previous player and ball positions copied into this keyframe.');
   };
 
   const fitToLimit = () => {
@@ -404,7 +442,7 @@ export default function App() {
     setMsg('Player deleted.');
   };
 
-  const join = (k, exactIndex) => {
+  const join = (k, exactIndex, placement = 'formation') => {
     const P = D.teams[k].players;
 
     if (Number.isInteger(exactIndex) && P[exactIndex]) {
@@ -413,23 +451,72 @@ export default function App() {
         setSe(id);
         return setMsg(`${label} is already on the pitch in this keyframe. Click the pitch to move him.`);
       }
+      const formation = D.teams[k].formation || '4-3-3';
+      const activePlayers = P.filter((player, index) =>
+        index !== exactIndex &&
+        presence(D, player, f0.t, true) > 0 &&
+        !f0.hidden?.includes(`${k}${index}`)
+      );
+      const slot = placement === 'formation'
+        ? firstVacantFormationSlot(activePlayers, formation, P[exactIndex].role || P[exactIndex].autoRole || 'MID')
+        : null;
+      if (placement === 'formation' && !slot) {
+        return setMsg(`There is no vacant ${P[exactIndex].role || 'player'} slot in ${formation}. Choose pitch placement or make room first.`);
+      }
+
       upd((d) => {
         const p = d.teams[k].players[exactIndex], f = d.kfs[sel], b = bAt(d, f);
         const half = f.field !== 'full', up = (f.field === 'away') !== !!f.sw;
         let y = b[1] + (b[1] > 52.5 ? -6 : 6);
         if (half) y = up ? Math.max(y, 56) : Math.min(y, 49);   // inside the visible half
         const spot = [+cl(b[0] + 7, 6, 62).toFixed(1), +cl(y, 4, 101).toFixed(1)];
-        const off = (q) => !q || q[1] < 0 || q[1] > 105;        // still parked outside the pitch
         p.join = f.id; delete p.leave;
-        d.kfs.forEach((x, j) => {
-          x.hidden = (x.hidden || []).filter((h) => h !== id); if (!x.hidden.length) delete x.hidden;
-          if (j > sel && off(x[k][exactIndex])) x[k][exactIndex] = [...spot];
+        delete p.bench;
+        if (slot) {
+          p.role = slot.role;
+          p.autoRole = p.autoRole || slot.role;
+          p.row = slot.row;
+          p.col = slot.col;
+          p.grid = `${slot.row}:${slot.col}`;
+        }
+        d.kfs.forEach((frame, frameIndex) => {
+          if (frameIndex < sel) return;
+          frame.hidden = (frame.hidden || []).filter((hiddenId) => hiddenId !== id);
+          if (!frame.hidden.length) delete frame.hidden;
+          if (placement === 'click') {
+            frame[k][exactIndex] = frame.sw === f.sw
+              ? [...spot]
+              : [68 - spot[0], 105 - spot[1]];
+            frame.manual = {
+              ...(frame.manual || {}),
+              modified: true,
+              source: 'manual',
+              players: [...new Set([...(frame.manual?.players || []), id])]
+            };
+          } else {
+            frame[k][exactIndex] = positionForFormationSlot(slot, k, !!frame.sw);
+          }
         });
-        f[k][exactIndex] = spot;
-        f.manual = { modified: true, source: 'manual' };
+        if (placement === 'formation') {
+          ['first', 'second'].forEach((halfName) => {
+            setTeamFormation(d, k, halfName, formation, false, {
+              fromFrameIndex: sel,
+              markManual: false,
+              preserveEventPlayers: true,
+              preserveManualPlayers: true
+            });
+          });
+          f.manual = { ...(f.manual || {}), modified: true, source: 'manual' };
+        }
       });
       setSe(id); setMode('kf');
-      setMsg(`${label} joins from this keyframe. Click the pitch to place him, then move him in the next keyframes.`);
+      if (placement === 'click') {
+        setPendingPlacement(id);
+        setMsg(`${label} joins. Click an empty space inside the pitch to place him.`);
+      } else {
+        setPendingPlacement(null);
+        setMsg(`${label} joins in an available ${slot.role} formation slot.`);
+      }
       return;
     }
 
@@ -438,28 +525,27 @@ export default function App() {
     }
 
     upd((d) => {
-      const fld = d.kfs[sel].field;
-      const up = (fld === 'away') !== !!d.kfs[sel].sw;
-
       const n =
         Math.max(
           0,
           ...d.teams[k].players.map((p) => +p.n || 0)
         ) + 1;
 
-      const q = [
-        10 + ((d.teams[k].players.length * 13) % 48),
-        fld === 'full' ? 6 : up ? 55 : 50
-      ];
-
+      const formation = d.teams[k].formation || '4-3-3';
+      const slot = firstVacantFormationSlot(d.teams[k].players, formation);
       d.teams[k].players.push({
         n,
         name: '',
-        role: 'MID',
-        join: d.kfs[sel].id
+        role: slot?.role || 'MID',
+        autoRole: slot?.role || 'MID',
+        ...(slot
+          ? { row: slot.row, col: slot.col, grid: `${slot.row}:${slot.col}`, join: d.kfs[sel].id }
+          : { bench: true, join: 'never' })
       });
 
-      d.kfs.forEach((f) => f[k].push([...q]));
+      d.kfs.forEach((f) => f[k].push(
+        slot ? positionForFormationSlot(slot, k, !!f.sw) : [34, -6]
+      ));
     });
 
     setSe(k + P.length);
@@ -530,7 +616,7 @@ export default function App() {
     const moveToRoleDepth = (frame, playerIndex, role) => {
       const position = frame[team]?.[playerIndex];
       if (!position || position[0] < 0 || position[0] > 68 || position[1] < 0 || position[1] > 105) return;
-      const depth = role === 'GK' ? GOALKEEPER_DEPTH_M : role === 'DEF' ? 28 : role === 'FWD' ? 76 : 52.5;
+      const depth = role === 'GK' ? 5.5 : role === 'DEF' ? 28 : role === 'FWD' ? 76 : 52.5;
       if (role === 'GK') position[0] = 34;
       position[1] = yAtDepth(team, depth, !!frame.sw);
     };
@@ -628,14 +714,31 @@ export default function App() {
     for (let i = sel + 1 + added.length; i < next.kfs.length; i++) {
       next.kfs[i].t = +(next.kfs[i].t + duration).toFixed(2);
     }
-    const budgetWarnings = D.meta?.autoFitPresetInsert !== true
-      ? []
-      : allocateReplayBudget(next);
+    ['A', 'B'].forEach((team) => ['first', 'second'].forEach((half) => {
+      setTeamFormation(
+        next,
+        team,
+        half,
+        next.teams[team].formation || '4-3-3',
+        false,
+        {
+          fromFrameIndex: sel + 1,
+          toFrameIndex: sel + added.length,
+          markManual: false,
+          preserveEventPlayers: true,
+          preserveManualPlayers: true
+        }
+      );
+    }));
+    ensureFormationResetKeyframes(next);
+    const resetIndex = next.kfs.reduce(
+      (last, frame, index) => frame.preset?.group === group ? index + 1 : last,
+      -1
+    );
     setD(next);
-    setSel(sel + added.length);
+    setSel(resetIndex);
     setMode('kf');
-    const messages = [...built.warnings, ...budgetWarnings];
-    setMsg(`Inserted ${presetId} preset (${added.length} keyframes).${messages.length ? ` ${messages.join(' ')}` : ''}`);
+    setMsg(`Inserted ${presetId} preset and a formation reset keyframe.${built.warnings.length ? ` ${built.warnings.join(' ')}` : ''}`);
   };
 
   const regeneratePreset = (group, editedParams) => {
@@ -685,11 +788,25 @@ export default function App() {
     next.kfs.splice(start, count, ...added);
     const delta = added.at(-1).t - anchor.t - oldDuration;
     for (let i = start + added.length; i < next.kfs.length; i++) next.kfs[i].t = +(next.kfs[i].t + delta).toFixed(2);
-    const budgetWarnings = D.meta?.autoFitPresetInsert === true
-      ? allocateReplayBudget(next)
-      : [];
+    ['A', 'B'].forEach((team) => ['first', 'second'].forEach((half) => {
+      setTeamFormation(
+        next,
+        team,
+        half,
+        next.teams[team].formation || '4-3-3',
+        false,
+        {
+          fromFrameIndex: start,
+          toFrameIndex: start + added.length - 1,
+          markManual: false,
+          preserveEventPlayers: true,
+          preserveManualPlayers: true
+        }
+      );
+    }));
+    ensureFormationResetKeyframes(next);
     setD(next);
-    setMsg(`Regenerated preset group.${[...built.warnings, ...budgetWarnings].length ? ` ${[...built.warnings, ...budgetWarnings].join(' ')}` : ''}`);
+    setMsg(`Regenerated preset group.${built.warnings.length ? ` ${built.warnings.join(' ')}` : ''}`);
   };
 
   const detachPreset = (group) => {
@@ -758,8 +875,9 @@ export default function App() {
         next.kfs.splice(start, count, ...oldFrames.map((frame) => structuredClone(frame)));
       });
       next.kfs.sort((a, b) => a.t - b.t);
-      if (D.meta?.autoFitOnResimulate !== false) allocateReplayBudget(next);
     }
+    ensureFormationResetKeyframes(next);
+    if (keepManual && D.meta?.autoFitOnSimulate !== false) allocateReplayBudget(next);
     setD(next);
     setSel(0);
     setMode('kf');
@@ -840,6 +958,7 @@ export default function App() {
             sel,
             se,
             mode,
+            placeOnClick: pendingPlacement,
             scrubT,
             pb,
             ph,
@@ -858,6 +977,7 @@ export default function App() {
             }
           }}
           onMove={move}
+          onPlaced={() => setPendingPlacement(null)}
           onAttach={attach}
           onMsg={setMsg}
         />
@@ -915,6 +1035,7 @@ export default function App() {
           }
         }}
         onAdd={add}
+        onCopyPrevious={copyPrevious}
         onCopyToNext={copyToNext}
         onFit={fitToLimit}
         onDel={del}

@@ -1,43 +1,201 @@
 import assert from 'node:assert/strict';
-import { validateLineup } from '../src/importer.js';
+import { buildMatch, toLineup } from '../src/importer.js';
+import { presence } from '../src/engine.js';
+import { buildStarterLayout } from '../src/lineupLayout.js';
 
-function fixture(formation, positionIds, duplicated = false) {
-  const starters = positionIds.map((positionId, index) => ({
-    player: {
-      id: `p${index}`,
-      name: `Player ${index}`,
-      number: index + 1,
-      positionId,
-      position: positionId === 1 ? 'Goalkeeper' : '',
-      grid: duplicated && index === 1 ? '1:1' : `${positionId === 1 ? 1 : 2}:${index + 1}`,
-      pitchX: (index % 4) + 1,
-      pitchY: positionId === 1 ? 1 : positionId === 2 ? 3 : positionId === 3 ? 5 : 7
-    }
+const rowDepths = [0.05, 0.25, 0.5, 0.75, 0.95];
+const expectedRoles = (row, rowCount) =>
+  row === 0 ? 'GK' : row === rowCount - 1 ? 'FWD' : row === 1 ? 'DEF' : 'MID';
+
+function rawLineup(teamId, formation, { reverse = false, missingY = -1, duplicateRow = false, includeFallbackData = true } = {}) {
+  const rows = [1, ...formation.split('-').map(Number)];
+  let slot = 1;
+  const starters = rows.flatMap((size, row) => Array.from({ length: size }, (_, col) => {
+    const index = slot - 1;
+    const normX = size === 1 ? 0.5 : (col + 1) / (size + 1);
+    const normalY = rowDepths[Math.min(row, rowDepths.length - 1)];
+    let pitchY = reverse ? 1 - normalY : normalY;
+    if (duplicateRow && row === 1 && col === 0) pitchY = reverse ? 1 - rowDepths[0] : rowDepths[0];
+    if (index === missingY) pitchY = null;
+    const player = {
+      player_id: `${teamId}-p${index}`,
+      name: `${teamId} Player ${index}`,
+      shirt_number: index === 0 ? 1 : index + 10,
+      position_id: 40 + index * 3,
+      pitch_x: normX,
+      pitch_y: pitchY
+    };
+    if (includeFallbackData) player.grid = `${row + 1}:${col + 1}`;
+    slot++;
+    return player;
   }));
-  return { formation, startXI: starters, substitutes: [
-    { player: { id: 'gk-sub', positionId: 0, position: 'Goalkeeper' } },
-    { player: { id: 'mid-sub', positionId: 2, position: 'Midfielder' } }
-  ] };
+  return { team: { id: teamId, name: `Team ${teamId}` }, formation, starters, subs: [] };
 }
 
-for (const formation of ['4-3-3', '4-2-3-1', '3-5-2']) {
-  const rows = formation.split('-').map(Number);
-  const ids = [1, ...rows.flatMap((count, row) => Array(count).fill(row + 2))];
-  const result = validateLineup(fixture(formation, ids));
-  assert.equal(result.repaired.startXI.filter(({ player }) => player.positionId === 1).length, 1);
-  assert.equal(result.repaired.startXI[0].player.positionId, 1, 'starter position_id 1 remains the goalkeeper slot');
-  assert.equal(result.repaired.substitutes[0].player.positionId, 0);
-  console.info(`Lineup fixture ${formation}: ${result.warnings.length ? result.warnings.join(' ') : 'passed'}`);
+function checkLayout(formation, options = {}) {
+  const raw = rawLineup('home', formation, options);
+  const result = buildStarterLayout(toLineup(raw.team, raw));
+  const expected = [1, ...formation.split('-').map(Number)];
+  assert.deepEqual(result.diagnostics.detectedRowSizes, expected, `${formation} row sizes`);
+  assert.equal(result.layout.filter((entry) => entry.role === 'GK').length, 1, `${formation} has exactly one goalkeeper`);
+  assert.deepEqual(result.layout.find((entry) => entry.role === 'GK').ownHalfPos, [34, 5.5]);
+  if (!options.missingY && !options.duplicateRow) {
+    assert.equal(result.repaired, false, `${formation} uses its coordinate rows without repair`);
+  }
+  expected.forEach((size, row) => {
+    const entries = result.layout.filter((entry) => entry.row === row + 1);
+    assert.equal(entries.length, size, `${formation} row ${row + 1}`);
+    assert.ok(entries.every((entry) => entry.role === expectedRoles(row, expected.length)));
+  });
+  return result;
 }
 
-const missing = validateLineup(fixture('4-3-3', [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]));
-assert.equal(missing.repaired.startXI.filter(({ player }) => player.positionId === 1).length, 1);
-assert.equal(missing.repaired.startXI[0].player.positionId, 1, 'missing keeper is repaired to starter slot 1');
-assert.ok(missing.warnings.some((warning) => /goalkeeper|keeper/i.test(warning)));
+for (const formation of ['4-2-3-1', '5-3-2', '4-3-3', '3-5-2']) {
+  checkLayout(formation);
+}
 
-const duplicate = validateLineup(fixture('4-3-3', [1, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11], true));
-assert.equal(duplicate.repaired.startXI.filter(({ player }) => player.positionId === 1).length, 1);
-assert.ok(duplicate.repaired.startXI.every(({ player }) => !player.grid || String(player.grid).length > 0));
-assert.ok(duplicate.warnings.some((warning) => /Duplicate|formation slot/i.test(warning)));
+const normal = checkLayout('4-2-3-1');
+const reversed = checkLayout('4-2-3-1', { reverse: true });
+assert.deepEqual(reversed.layout, normal.layout, 'reversing pitch_y keeps the same own-half layout');
+assert.equal(normal.diagnostics.keeperPitchYEnd, 'lowest');
+assert.equal(reversed.diagnostics.keeperPitchYEnd, 'highest');
+const normalRaw = rawLineup('ordered', '4-2-3-1');
+const shuffledRaw = rawLineup('ordered', '4-2-3-1');
+shuffledRaw.starters.reverse();
+const byPlayer = (raw, result) => result.layout.map((entry) => ({
+  playerId: raw.starters[entry.index].player_id,
+  role: entry.role,
+  row: entry.row,
+  col: entry.col,
+  ownHalfPos: entry.ownHalfPos
+})).sort((a, b) => a.playerId.localeCompare(b.playerId));
+assert.deepEqual(
+  byPlayer(shuffledRaw, buildStarterLayout(toLineup(shuffledRaw.team, shuffledRaw))),
+  byPlayer(normalRaw, buildStarterLayout(toLineup(normalRaw.team, normalRaw))),
+  'starter array order does not change coordinate-derived roles or positions'
+);
 
-console.log('Lineup validation fixtures passed.');
+const nullCoordinate = checkLayout('4-3-3', { missingY: 6 });
+assert.equal(nullCoordinate.diagnostics.fallbackSource, 'lineup grid');
+assert.equal(nullCoordinate.repaired, true);
+assert.ok(nullCoordinate.warnings.some((warning) => /unusable pitch_y/i.test(warning)));
+
+const duplicateRows = checkLayout('5-3-2', { duplicateRow: true });
+assert.equal(duplicateRows.diagnostics.fallbackSource, 'lineup grid');
+assert.equal(duplicateRows.repaired, true);
+assert.ok(duplicateRows.warnings.some((warning) => /Coordinate row sizes/i.test(warning)));
+
+const noFallback = buildStarterLayout(toLineup(
+  { id: 'plain' },
+  rawLineup('plain', '4-3-3', { missingY: 5, includeFallbackData: false })
+));
+assert.equal(noFallback.diagnostics.fallbackSource, 'position_id');
+assert.ok(noFallback.warnings.some((warning) => /position_id values as slot order/i.test(warning)));
+
+const arraySource = rawLineup('array', '4-3-3', { missingY: 5, includeFallbackData: false });
+arraySource.starters.forEach((player) => { delete player.position_id; });
+const arrayLayout = buildStarterLayout(toLineup({ id: 'array' }, arraySource));
+assert.equal(arrayLayout.diagnostics.fallbackSource, 'array order');
+assert.ok(arrayLayout.warnings.some((warning) => /starter array order/i.test(warning)));
+
+const homeRaw = rawLineup(1, '4-2-3-1');
+const awayRaw = rawLineup(2, '5-3-2');
+homeRaw.subs = [
+  { player_id: 'home-gk-sub', name: 'GK sub', shirt_number: 20, position_id: 0 },
+  { player_id: 'home-def-sub', name: 'DEF sub', shirt_number: 21, position_id: 1 },
+  { player_id: 'home-mid-sub', name: 'MID sub', shirt_number: 22, position_id: 2 },
+  { player_id: 'home-fwd-sub', name: 'FWD sub', shirt_number: 23, position_id: 3 },
+  { player_id: 'home-unknown-sub', name: 'Unknown sub', shirt_number: 24, position_id: -1 }
+];
+awayRaw.subs = [];
+const lineups = [toLineup(homeRaw.team, homeRaw), toLineup(awayRaw.team, awayRaw)];
+const events = [{
+  time: { elapsed: 45, extra: 0 },
+  team: { id: 1 },
+  player: { id: '1-p1' },
+  assist: { id: 'home-def-sub' },
+  type: 'subst'
+}];
+const fixture = {
+  fixture: { id: 1, date: '2026-01-01' },
+  league: { name: 'Lineup test' },
+  teams: { home: { id: 1, name: 'Team 1' }, away: { id: 2, name: 'Team 2' } }
+};
+const match = buildMatch(fixture, lineups, events, []);
+const repeated = buildMatch(fixture, lineups, events, []);
+assert.deepEqual(match.kfs[0].A, repeated.kfs[0].A, 're-simulation preserves the home kickoff layout');
+assert.deepEqual(match.kfs[0].B, repeated.kfs[0].B, 're-simulation preserves the away kickoff layout');
+const h2Restart = match.kfs.find((frame) => frame.initial && frame.half === 2);
+const repeatedH2 = repeated.kfs.find((frame) => frame.initial && frame.half === 2);
+assert.deepEqual(h2Restart.A, repeatedH2.A, 're-simulation preserves the second-half home restart layout');
+assert.deepEqual(h2Restart.B, repeatedH2.B, 're-simulation preserves the second-half away restart layout');
+const h1Visible = ['A', 'B'].reduce((sum, team) => sum + match.teams[team].players.filter((player, index) =>
+  presence(match, player, match.kfs[0].t, true) > 0 && !match.kfs[0].hidden?.includes(`${team}${index}`)
+).length, 0);
+assert.equal(h1Visible, 22, 'first-half kickoff shows all 22 players');
+
+for (const team of ['A', 'B']) {
+  const players = match.teams[team].players;
+  assert.equal(players.filter((player, index) => !player.bench && player.role === 'GK').length, 1);
+  const kickoff = match.kfs[0][team];
+  assert.equal(kickoff.length, players.length);
+  for (let i = 0; i < match.teams[team].starterCount; i++) {
+    const [x, y] = kickoff[i];
+    const ownDepth = team === 'A' ? y : 105 - y;
+    assert.ok(ownDepth <= 47, `${team}${i} remains in its own half`);
+    assert.notEqual(y, 52.5, `${team}${i} avoids the halfway fallback`);
+    for (let j = 0; j < i; j++) {
+      assert.ok(Math.hypot(x - kickoff[j][0], y - kickoff[j][1]) >= 3,
+        `${team}${i} does not overlap ${team}${j}`);
+    }
+  }
+}
+
+assert.ok(h2Restart, 'second-half restart is marked as an opening frame');
+assert.equal(h2Restart.sw, true);
+const homeKeeper = match.teams.A.players.findIndex((player) => player.role === 'GK');
+assert.deepEqual(h2Restart.A[homeKeeper], [34, 99.5], 'second-half goalkeeper is the rotated starter-layout keeper');
+const awayKeeper = match.teams.B.players.findIndex((player) => player.role === 'GK');
+assert.deepEqual(h2Restart.B[awayKeeper], [34, 5.5], 'away goalkeeper uses the rotated second-half layout');
+const incomingIndex = match.teams.A.players.findIndex((player) => player.name === 'DEF sub');
+assert.ok(presence(match, match.teams.A.players[incomingIndex], h2Restart.t, true) > 0,
+  'half-time substitute is on the pitch at the restart');
+assert.deepEqual(h2Restart.A[match.teams.A.players.findIndex((player) => player.name === 'DEF sub')],
+  [68 - match.kfs[0].A[1][0], 105 - match.kfs[0].A[1][1]],
+  'half-time substitute inherits the outgoing player’s rotated formation slot');
+for (const team of ['A', 'B']) {
+  const outgoingIndex = team === 'A' ? 1 : -1;
+  for (let index = 0; index < match.teams[team].starterCount; index++) {
+    if (index === outgoingIndex) continue;
+    const h1 = match.kfs[0][team][index];
+    assert.deepEqual(h2Restart[team][index], [68 - h1[0], 105 - h1[1]],
+      `${team}${index} uses the 180-degree rotated kickoff layout`);
+  }
+}
+for (const team of ['A', 'B']) {
+  const visible = match.teams[team].players.filter((player, index) =>
+    presence(match, player, h2Restart.t, true) > 0 && !h2Restart.hidden?.includes(`${team}${index}`)
+  );
+  assert.equal(visible.length, 11, `${team} has 11 players at the second-half restart`);
+}
+const allKickoffPositions = [
+  ...match.kfs[0].A.slice(0, match.teams.A.starterCount),
+  ...match.kfs[0].B.slice(0, match.teams.B.starterCount)
+];
+for (let i = 0; i < allKickoffPositions.length; i++) {
+  for (let j = 0; j < i; j++) {
+    assert.ok(Math.hypot(
+      allKickoffPositions[i][0] - allKickoffPositions[j][0],
+      allKickoffPositions[i][1] - allKickoffPositions[j][1]
+    ) >= 3, `kickoff players ${i} and ${j} do not overlap`);
+  }
+}
+
+for (const [positionId, role] of [[0, 'GK'], [1, 'DEF'], [2, 'MID'], [3, 'FWD'], [-1, 'MID']]) {
+  const player = match.teams.A.players.find((entry) => entry.apiPositionId === positionId);
+  assert.equal(player?.role, role, `substitute position_id ${positionId} maps to ${role}`);
+}
+assert.ok(match.meta.lineupWarnings.A.some((warning) => /position_id -1/i.test(warning)));
+assert.equal(match.teams.A.players.filter((player) => player.role === 'GK' && !player.bench).length, 1);
+
+console.log('Formation-row layout, fallback order, H1/H2 kickoff positions, and keeper roles passed.');

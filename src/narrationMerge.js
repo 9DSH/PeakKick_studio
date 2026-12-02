@@ -1,13 +1,14 @@
 import { MAX_SECONDS } from './importer.js';
 import { buildPreset, PRESETS } from './presets.js';
 import { normalizeNarration, resolvePlayer, validateNarration } from './narration.js';
+import { ensureFormationResetKeyframes } from './simulation.js';
 
 const REPLAY_END = MAX_SECONDS - 1.2;
 const clone = (value) => structuredClone(value);
 const sideKey = (side) => side === 'A' || side === 'home' ? 'A' : side === 'B' || side === 'away' ? 'B' : null;
 const frameTeam = (frame) => frame?.goalFor || frame?.evTeam || null;
 const isFixedFrame = (frame) => Boolean(
-  frame?.goalFor || ['goal', 'card', 'sub'].includes(frame?.ev) ||
+  frame?.reset || frame?.goalFor || ['goal', 'card', 'sub'].includes(frame?.ev) ||
   frame?.pen && frame?.comment?.type === 'shot' ||
   frame?.htSubs || ['HT', 'H2', 'FT'].includes(frame?.ph) ||
   ['yellow', 'red', 'sub', 'goal'].includes(frame?.comment?.type)
@@ -555,6 +556,7 @@ export function mergeNarration(matchD, narration) {
 
   applyRawKeyframes(D, document.kfs, goals, warnings);
   addStatFiller(D, warnings);
+  ensureFormationResetKeyframes(D);
   if (D.meta?.autoFitOnSimulate !== false) {
     allocateReplayBudget(D).forEach((warning) => warnings.push(warning));
   }

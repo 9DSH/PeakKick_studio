@@ -16,6 +16,7 @@ export default function Timeline({
   onTime,
   onScrub,
   onAdd,
+  onCopyPrevious,
   onCopyToNext,
   onFit,
   onDel,
@@ -258,7 +259,9 @@ export default function Timeline({
           Next →
         </button>
 
-        <button onClick={onAdd}>+ Keyframe</button>
+        <button onClick={() => onAdd('empty')}>+ Empty keyframe</button>
+        <button onClick={() => onAdd('reset')}>+ Reset lineup</button>
+        <button onClick={onCopyPrevious} disabled={sel === 0} title="Copy the previous keyframe's player and ball positions into this one">Copy previous</button>
         <button onClick={onCopyToNext} disabled={sel >= k.length - 1} title="Copy player and ball positions into the next keyframe">Copy to next</button>
         <button onClick={onDel}>Delete</button>
 
@@ -287,11 +290,12 @@ export default function Timeline({
             ))}
           </select>
 
-          <button className="pri" onClick={() => cur.preset
-            ? onKeyframePlayerVisibility?.(`${joinTeam}${joinPlayer}`, true)
-            : onJoin(joinTeam, joinPlayer)}>
-            + Add to keyframe
-          </button>
+          {cur.preset
+            ? <button className="pri" onClick={() => onKeyframePlayerVisibility?.(`${joinTeam}${joinPlayer}`, true)}>+ Add to keyframe</button>
+            : <>
+              <button className="pri" onClick={() => onJoin(joinTeam, joinPlayer, 'formation')}>+ Add in formation</button>
+              <button onClick={() => onJoin(joinTeam, joinPlayer, 'click')}>Place on pitch</button>
+            </>}
            <button className="dng" onClick={() => cur.preset
              ? onKeyframePlayerVisibility?.(`${joinTeam}${joinPlayer}`, false)
              : onLeave(joinTeam + joinPlayer)}>− Remove</button>

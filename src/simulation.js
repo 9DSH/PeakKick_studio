@@ -9,9 +9,90 @@ export const FORMATIONS = {
   '5-3-2': [[34,8],[8,24],[21,20],[34,18],[47,20],[60,24],[24,42],[34,44],[44,42],[24,68],[44,68]]
 };
 
+const DEFAULT_ROW_X = {
+  1: [34],
+  2: [25, 43],
+  3: [15, 34, 53],
+  4: [10, 25, 43, 58],
+  5: [8, 21, 34, 47, 60]
+};
+
+const rowRole = (row, rowCount) =>
+  row === 1 ? 'GK' : row === rowCount ? 'FWD' : row === 2 ? 'DEF' : 'MID';
+
+export function formationSlots(formationName) {
+  const parsed = String(formationName || '').split('-').map(Number);
+  const validPattern = parsed.length > 0 &&
+    parsed.every((count) => Number.isInteger(count) && count > 0);
+  const rowSizes = validPattern ? [1, ...parsed] : [1, 4, 3, 3];
+  const template = FORMATIONS[formationName];
+  const hasTemplate = template?.length === rowSizes.reduce((sum, size) => sum + size, 0);
+  const rows = [];
+  let offset = 0;
+  const outfieldRows = Math.max(1, rowSizes.length - 1);
+
+  rowSizes.forEach((size, rowIndex) => {
+    const defaultXs = DEFAULT_ROW_X[size] ||
+      Array.from({ length: size }, (_, index) => 6 + 56 * index / Math.max(1, size - 1));
+    const xs = hasTemplate
+      ? template.slice(offset, offset + size).map(([x]) => x).sort((a, b) => a - b)
+      : [...defaultXs];
+    const row = rowIndex + 1;
+    const depth = rowIndex === 0
+      ? 5.5
+      : 22 + 24 * (rowIndex - 1) / Math.max(1, outfieldRows - 1);
+    rows.push(xs.map((x, index) => ({
+      row,
+      col: index + 1,
+      role: rowRole(row, rowSizes.length),
+      ownHalfPos: rowIndex === 0 ? [34, 5.5] : [x, depth]
+    })));
+    offset += size;
+  });
+
+  return rows.flat();
+}
+
+export function positionForFormationSlot(slot, team, swapped = false) {
+  let position = [...slot.ownHalfPos];
+  if (team === 'B') position = [PITCH.width - position[0], PITCH.length - position[1]];
+  if (swapped) position = mirrorPitch(position);
+  return position;
+}
+
+export function firstVacantFormationSlot(players, formationName, requestedRole) {
+  const slots = formationSlots(formationName);
+  const byRole = Object.fromEntries(['GK', 'DEF', 'MID', 'FWD'].map((role) => [
+    role,
+    slots.filter((slot) => slot.role === role)
+  ]));
+  const active = (players || []).filter((player) => !player.bench && player.join !== 'never');
+  if (active.length >= slots.length) return null;
+
+  const counts = { GK: 0, DEF: 0, MID: 0, FWD: 0 };
+  const occupied = new Set();
+  active.forEach((player) => {
+    const role = String(player.role || player.autoRole || 'MID').toUpperCase();
+    if (Object.hasOwn(counts, role)) counts[role]++;
+    const [row, col] = String(player.grid || '').split(':').map(Number);
+    if (Number.isInteger(row) && Number.isInteger(col)) occupied.add(`${row}:${col}`);
+  });
+
+  const roles = requestedRole
+    ? [String(requestedRole).toUpperCase()]
+    : ['GK', 'DEF', 'MID', 'FWD'];
+  for (const role of roles) {
+    if (!byRole[role] || counts[role] >= byRole[role].length) continue;
+    const free = byRole[role].find((slot) => !occupied.has(`${slot.row}:${slot.col}`));
+    if (free) return free;
+    if (counts[role] < byRole[role].length) return byRole[role][counts[role]];
+  }
+  return null;
+}
+
 const validRole = (role) => ['GK', 'DEF', 'MID', 'FWD'].includes(String(role || '').toUpperCase());
 const positionRole = (player) => {
-  const position = String(player.position || player.role || player.name || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  const position = String(player.position || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
   const code = position.replace(/\s+/g, '');
   if (/goal.?keeper|goalie|keeper/.test(position) || /^(gk|g)$/.test(code)) return 'GK';
   if (/midfield/.test(position) || /^(m|mf|mid|cm|dm|am|lm|rm)$/.test(code)) return 'MID';
@@ -19,34 +100,24 @@ const positionRole = (player) => {
   if (/forward|strik|winger?|attacker/.test(position) || /^(f|fw|fwd|att|st|cf|ss)$/.test(code)) return 'FWD';
   return null;
 };
-const formationRole = (index, formation) => {
-  if (index === 0) return 'GK';
-  const rows = String(formation || '').split('-').map(Number).filter(Boolean);
-  if (!rows.length) return null;
-  if (index <= rows[0]) return 'DEF';
-  if (index <= rows[0] + (rows[1] || 0)) return rows.length === 2 ? 'FWD' : 'MID';
-  return 'FWD';
-};
-
 function inferredRole(D, team, index, player) {
+  if (validRole(player.autoRole)) return String(player.autoRole).toUpperCase();
   const named = positionRole(player);
   if (named) return named;
   if (player.bench || player.join === 'never') return 'MID';
-  const fromFormation = formationRole(index, D.teams[team].formation);
-  if (fromFormation) return fromFormation;
 
-  const active = D.teams[team].players.map((p, i) => ({ p, i, q: D.kfs?.[0]?.[team]?.[i] }))
-    .filter(({ p, q }) => q && p.join !== 'never' && !p.bench && q[1] >= 0 && q[1] <= 105);
-  if (active.length >= 10 && index === 0) return 'GK';
-  const frame = D.kfs?.[0];
-  if (!frame || !frame[team]?.[index]) return 'MID';
-  const swapped = !!frame.sw;
-  const depth = (q) => team === 'A' !== swapped ? q[1] : 105 - q[1];
-  const sorted = active.filter(({ i }) => i !== 0 || active.length < 10)
-    .sort((a, b) => depth(a.q) - depth(b.q));
-  const rank = sorted.findIndex(({ i }) => i === index);
-  const ratio = sorted.length ? rank / sorted.length : 0.5;
-  return ratio < 0.4 ? 'DEF' : ratio > 0.7 ? 'FWD' : 'MID';
+  const starters = D.teams[team].players.filter((entry) => !entry.bench && entry.join !== 'never');
+  const row = Number(player.row ?? String(player.grid || '').split(':')[0]);
+  const rows = starters
+    .map((entry) => Number(entry.row ?? String(entry.grid || '').split(':')[0]))
+    .filter((value) => Number.isInteger(value) && value > 0);
+  if (Number.isInteger(row) && row > 0 && rows.length) {
+    const lastRow = Math.max(...rows);
+    if (row === 1) return 'GK';
+    if (row === 2) return 'DEF';
+    if (row === lastRow) return 'FWD';
+  }
+  return 'MID';
 }
 
 export function ensureRoles(D) {
@@ -76,31 +147,40 @@ export function halfKey(t, minute) {
   return minute >= 45 || t >= 45 ? 'second' : 'first';
 }
 
-export function setTeamFormation(D, teamKey, half, formationName, mirror = false) {
-  const pattern = FORMATIONS[formationName];
-  if (!pattern) return false;
+function isSecondHalfFrame(frame) {
+  if (frame.ph === 'HT') return false;
+  if (frame.ph === 'H2' || frame.sl === '2H' || frame.sw) return true;
+  if (frame.sl === '1H' || frame.ph === '1H') return false;
+  return (frame.minute || 0) >= 45;
+}
+
+function preservedFormationPlayer(kf, teamKey, index, options) {
+  const id = `${teamKey}${index}`;
+  if (options.preserveManualPlayers !== false && kf.manual?.players?.includes(id)) return true;
+  if (options.preserveEventPlayers === false) return false;
+  if (kf.actor === id || kf.hold === id) return true;
+  const movement = kf.movements?.[id];
+  if (!movement || movement.automatic) return false;
+  return !['run', 'support', 'attack'].includes(movement.type) || !!kf.preset;
+}
+
+export function setTeamFormation(D, teamKey, half, formationName, mirror = false, options = {}) {
+  const slots = formationSlots(formationName);
+  if (!slots.length) return false;
   const players = D.teams[teamKey].players;
   const isSecond = half === 'second';
-  const counts = formationName.split('-').map(Number).filter(Boolean);
-  const defenderCount = counts[0] || 4;
-  const midfielderCount = counts.slice(1, -1).reduce((sum, value) => sum + value, 0) ||
-    (counts.length === 2 ? counts[1] : 3);
-  const slotRoles = pattern.map((_, index) => {
-    if (index === 0) return 'GK';
-    if (index <= defenderCount) return 'DEF';
-    if (index <= defenderCount + midfielderCount) return 'MID';
-    return 'FWD';
-  });
   const roleSlots = Object.fromEntries(['GK', 'DEF', 'MID', 'FWD'].map((role) => [
     role,
-    slotRoles.map((slotRole, index) => slotRole === role ? index : -1).filter((index) => index >= 0)
+    slots.filter((slot) => slot.role === role)
   ]));
   const keyframeIndex = new Map(D.kfs.map((kf, index) => [kf.id, index]));
   const firstFrameIndex = D.kfs.findIndex((kf) => {
-    const kfSecond = kf.ph === 'H2' || kf.sw || (kf.minute || 0) >= 45;
+    const kfSecond = isSecondHalfFrame(kf);
     return (half === 'second') === kfSecond;
   });
   const firstFrame = D.kfs[firstFrameIndex];
+  const fromFrameIndex = Math.max(0, options.fromFrameIndex ?? 0);
+  const toFrameIndex = Math.min(D.kfs.length - 1, options.toFrameIndex ?? D.kfs.length - 1);
   const parseGrid = (player) => {
     const [row, column] = String(player.grid || '').split(':').map(Number);
     return Number.isFinite(row) && Number.isFinite(column) ? [row, column] : null;
@@ -114,7 +194,8 @@ export function setTeamFormation(D, teamKey, half, formationName, mirror = false
   };
 
   D.kfs.forEach((kf, ki) => {
-    const kfSecond = kf.ph === 'H2' || kf.sw || (kf.minute || 0) >= 45;
+    if (ki < fromFrameIndex || ki > toFrameIndex) return;
+    const kfSecond = isSecondHalfFrame(kf);
     if ((half === 'second') !== kfSecond) return;
 
     const byRole = { GK: [], DEF: [], MID: [], FWD: [] };
@@ -136,6 +217,7 @@ export function setTeamFormation(D, teamKey, half, formationName, mirror = false
           }
           const gridA = parseGrid(players[a]), gridB = parseGrid(players[b]);
           if (gridA && gridB) return gridA[0] - gridB[0] || gridA[1] - gridB[1];
+          if (gridA || gridB) return gridA ? -1 : 1;
           const positionA = firstFrame?.[teamKey]?.[a];
           const positionB = firstFrame?.[teamKey]?.[b];
           const xA = positionA?.[0] >= 0 ? positionA[0] : Number.MAX_SAFE_INTEGER;
@@ -143,24 +225,148 @@ export function setTeamFormation(D, teamKey, half, formationName, mirror = false
           return xA - xB || fallbackOrder.get(a) - fallbackOrder.get(b);
         })
         .slice(0, slots.length);
-      const orderedSlots = [...slots].sort((a, b) => pattern[a][1] - pattern[b][1] || pattern[a][0] - pattern[b][0]);
+      const orderedSlots = [...slots].sort((a, b) =>
+        a.row - b.row || a.col - b.col
+      );
       orderedPlayers.forEach((playerIndex, index) => {
-        let position = [...pattern[orderedSlots[index]]];
-        if (teamKey === 'B') position = [position[0], PITCH.length - position[1]];
-        if (isSecond) position = mirrorPitch(position);
+        const id = `${teamKey}${playerIndex}`;
+        if (preservedFormationPlayer(kf, teamKey, playerIndex, options)) return;
+        let position = positionForFormationSlot(orderedSlots[index], teamKey, isSecond);
         if (mirror) position = mirrorPitch(position);
         kf[teamKey][playerIndex] = clampPitch(position);
+        if (kf.movements?.[id]) delete kf.movements[id];
       });
     });
 
     kf.generated = kf.generated || {};
     kf.generated.formation = kf.generated.formation || {};
     kf.generated.formation[teamKey] = formationName;
-    kf.manual = kf.manual || {};
-    kf.manual.modified = true;
+    if (options.markManual !== false) {
+      kf.manual = kf.manual || {};
+      kf.manual.modified = true;
+    }
   });
   D.teams[teamKey].formation = formationName;
   return true;
+}
+
+export function enforceProjectFormations(D, options = {}) {
+  ['A', 'B'].forEach((team) => {
+    const formation = D.teams?.[team]?.formation || '4-3-3';
+    ['first', 'second'].forEach((half) => {
+      setTeamFormation(D, team, half, formation, false, options);
+    });
+  });
+  D.meta = D.meta || {};
+  D.meta.formationLayoutVersion = 1;
+  return D;
+}
+
+const RESET_EVENT_KEYS = [
+  'goalFor', 'og', 'pen', 'ev', 'evId', 'subs', 'htSubs', 'subAfter',
+  'subDuration', 'isolation', 'outcome', 'preset', 'narrated', 'initial', 'half'
+];
+
+export function createEmptyKeyframe(source, teams, id, t) {
+  const frame = structuredClone(source);
+  frame.id = id;
+  frame.t = t;
+  frame.A = teams.A.players.map(() => [34, -6]);
+  frame.B = teams.B.players.map(() => [34, -6]);
+  frame.ball = [34, 52.5];
+  frame.hold = null;
+  frame.actor = null;
+  frame.movements = {};
+  frame.comment = { type: 'info', text: '' };
+  frame.manual = { modified: true, source: 'manual' };
+  frame.generated = { source: 'manual' };
+  frame.empty = true;
+  RESET_EVENT_KEYS.forEach((key) => delete frame[key]);
+  ['hidden', 'visiblePlayers', 'ballMovement', 'reset', 'instant', 'ph'].forEach((key) => delete frame[key]);
+  return frame;
+}
+
+export function createFormationResetFrame(source, id, t) {
+  const frame = structuredClone(source);
+  frame.id = id;
+  frame.t = t;
+  frame.field = 'full';
+  frame.ball = [34, 52.5];
+  frame.hold = null;
+  frame.actor = null;
+  frame.movements = {};
+  frame.comment = { type: 'info', text: 'Players reset to formation' };
+  frame.manual = { modified: false, source: 'reset' };
+  frame.generated = { source: 'reset' };
+  frame.reset = true;
+  RESET_EVENT_KEYS.forEach((key) => delete frame[key]);
+  ['hidden', 'visiblePlayers', 'ballMovement', 'empty'].forEach((key) => delete frame[key]);
+  if (frame.ph === 'HT') delete frame.ph;
+  frame.instant = true;
+  return frame;
+}
+
+export function applyFormationReset(D, frameIndex) {
+  const frame = D.kfs[frameIndex];
+  if (!frame) return false;
+  ['A', 'B'].forEach((team) => {
+    ['first', 'second'].forEach((half) => {
+      setTeamFormation(D, team, half, D.teams[team].formation || '4-3-3', false, {
+        fromFrameIndex: frameIndex,
+        toFrameIndex: frameIndex,
+        markManual: false,
+        preserveEventPlayers: false,
+        preserveManualPlayers: false
+      });
+    });
+  });
+  return true;
+}
+
+export function insertFormationResetFrame(D, afterIndex, options = {}) {
+  const source = D.kfs[afterIndex];
+  if (!source) return null;
+  const gap = options.gap ?? 0.8;
+  const index = afterIndex + 1;
+  const resetTime = options.t ?? source.t + gap;
+  const hasRoom = D.kfs[index] && D.kfs[index].t >= resetTime + 0.1;
+  if (options.shiftFollowing && D.kfs[index] && !hasRoom) {
+    for (let cursor = index; cursor < D.kfs.length; cursor++) {
+      D.kfs[cursor].t = +(D.kfs[cursor].t + gap).toFixed(2);
+    }
+  }
+  const id = options.id ?? Math.max(0, ...D.kfs.map((frame) => Number(frame.id) || 0)) + 1;
+  const frame = createFormationResetFrame(source, id, resetTime);
+  D.kfs.splice(index, 0, frame);
+  applyFormationReset(D, index);
+  return frame;
+}
+
+export function ensureFormationResetKeyframes(D) {
+  const presetEnds = new Map();
+  D.kfs.forEach((frame, index) => {
+    if (frame.preset?.group) presetEnds.set(frame.preset.group, index);
+  });
+  const targets = new Set(presetEnds.values());
+  D.kfs.forEach((frame, index) => {
+    const isGoal = !!frame.goalFor || frame.comment?.type === 'goal';
+    const groupEnd = frame.preset?.group
+      ? presetEnds.get(frame.preset.group)
+      : null;
+    if (isGoal && (groupEnd == null || groupEnd <= index)) targets.add(index);
+  });
+
+  [...targets].sort((a, b) => b - a).forEach((index) => {
+    const next = D.kfs[index + 1];
+    if (next?.reset) {
+      const replacement = createFormationResetFrame(D.kfs[index], next.id, next.t);
+      D.kfs[index + 1] = replacement;
+      applyFormationReset(D, index + 1);
+    } else {
+      insertFormationResetFrame(D, index, { shiftFollowing: true });
+    }
+  });
+  return D;
 }
 
 export function movementStats(start, end, duration = 1) {

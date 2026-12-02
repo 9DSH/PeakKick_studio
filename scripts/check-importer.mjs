@@ -3,7 +3,11 @@ import { buildMatch, toLineup } from '../src/importer.js';
 import { buildPreset } from '../src/presets.js';
 import { GOALKEEPER_DEPTH_M } from '../src/presetUtils.js';
 import { presence } from '../src/engine.js';
-import { setTeamFormation } from '../src/simulation.js';
+import {
+  setTeamFormation,
+  formationSlots,
+  firstVacantFormationSlot
+} from '../src/simulation.js';
 
 function lineup(id, name, includePositions = true) {
   const players = [
@@ -40,8 +44,8 @@ assert.equal(match.teams.A.players[0].role, 'DEF', 'roster order does not turn a
 assert.equal(match.teams.A.players[10].role, 'GK', 'API goalkeeper position is honored even when listed last');
 assert.equal(match.teams.B.players[0].role, 'DEF', 'grid inference does not treat the first roster entry as goalkeeper');
 assert.equal(match.teams.B.players[10].role, 'GK', 'the unique goalkeeper grid row identifies the keeper without position labels');
-assert.deepEqual(match.kfs[0].A[10], [34, GOALKEEPER_DEPTH_M], 'home keeper starts on the six-yard line');
-assert.deepEqual(match.kfs[0].B[10], [34, 105 - GOALKEEPER_DEPTH_M], 'away keeper starts on the opposite six-yard line');
+assert.deepEqual(match.kfs[0].A[10], [34, 5.5], 'home keeper starts at the configured own-goal depth');
+assert.deepEqual(match.kfs[0].B[10], [34, 105 - 5.5], 'away keeper starts at the opposite own-goal depth');
 assert.ok(match.kfs[0].A[0][1] > GOALKEEPER_DEPTH_M, 'defender retains a defender formation position');
 
 const manualRoleMatch = buildMatch({
@@ -55,7 +59,7 @@ assert.equal(manualRoleMatch.teams.A.players[0].roleLocked, true,
   'manual role overrides remain marked for re-simulation');
 assert.equal(manualRoleMatch.teams.A.players.filter((player) => player.role === 'GK').length, 1,
   'manually selecting a goalkeeper demotes the previous automatic goalkeeper');
-assert.deepEqual(manualRoleMatch.kfs[0].A[0], [34, GOALKEEPER_DEPTH_M],
+assert.deepEqual(manualRoleMatch.kfs[0].A[0], [34, 5.5],
   'the manually locked goalkeeper is placed on the six-yard line');
 assert.ok(manualRoleMatch.kfs[0].A[10][1] > GOALKEEPER_DEPTH_M,
   'the previous automatic goalkeeper is placed back in the outfield');
@@ -143,8 +147,8 @@ assert.equal(apiLineup.startXI.find(({ player }) => player.id === 'keeper').play
   'PitchAPI numeric position IDs are retained without assuming an undocumented enum');
 assert.equal(apiLineup.startXI.find(({ player }) => player.id === 'keeper').player.pitchX, 0.5,
   'PitchAPI pitch coordinates remain available in the imported lineup');
-assert.equal(apiLineup.startXI.find(({ player }) => player.id === 'keeper').player.grid.split(':')[0], '1',
-  'API grid rows are anchored on the identified goalkeeper, not coordinate sort order');
+assert.equal(apiLineup.startXI.find(({ player }) => player.id === 'keeper').player.grid, undefined,
+  'API import does not invent a formation grid before row validation');
 const partialCoordinateLineup = toLineup({ id: 6 }, {
   formation: '4-4-2',
   starters: apiStarters.map((player, index) => ({
@@ -159,15 +163,15 @@ const partialCoordinateMatch = buildMatch({
   league: { name: 'Test League' },
   teams: { home: { id: 6, name: 'Partial Home' }, away: { id: 3, name: 'API Away' } }
 }, [partialCoordinateLineup, apiLineup], [], []);
-assert.equal(partialCoordinateMatch.kfs[0].A[1][0], 34,
-  'missing API coordinates fall back to the assigned formation slot instead of the pitch edge');
+assert.ok(partialCoordinateMatch.kfs[0].A[1][0] >= 6 && partialCoordinateMatch.kfs[0].A[1][0] <= 62,
+  'missing horizontal coordinates are spread within the assigned row');
 const positionlessLineup = toLineup({ id: 4 }, {
   formation: '4-4-2',
   starters: apiStarters.map(({ position, ...player }) => player),
   subs: []
 });
-assert.equal(positionlessLineup.startXI.find(({ player }) => player.id === 'keeper').player.grid.split(':')[0], '1',
-  'a unique goalkeeper row is inferred from API coordinates when position labels are absent');
+assert.equal(positionlessLineup.startXI.find(({ player }) => player.id === 'keeper').player.grid, undefined,
+  'raw coordinates stay separate from validated formation row metadata');
 const shortCodeStarters = apiStarters.map((player) => ({
   ...player,
   position: player.position === 'Goalkeeper' ? 'G' :
@@ -181,8 +185,8 @@ const shortCodeLineup = toLineup({ id: 5 }, {
   starters: shortCodeStarters,
   subs: []
 });
-assert.equal(shortCodeLineup.startXI.find(({ player }) => player.id === 'keeper').player.grid.split(':')[0], '1',
-  'scaled API coordinates still group players into the correct formation rows');
+assert.equal(shortCodeLineup.startXI.find(({ player }) => player.id === 'keeper').player.pitchY, 5,
+  'scaled API coordinates are preserved raw for normalized-coordinate diagnostics');
 const apiMatch = buildMatch({
   fixture: { id: 2, date: '2026-01-01' },
   league: { name: 'Test League' },
@@ -209,14 +213,12 @@ for (const team of ['A', 'B']) {
 for (const team of ['A', 'B']) {
   const source = team === 'A' ? apiStarters : apiStarters.map((player) => ({ ...player, player_id: `away-${player.player_id}` }));
   source.forEach((player, index) => {
-    const expected = index === 0
-      ? [34, GOALKEEPER_DEPTH_M]
-      : [68 * player.pitch_x, 105 * player.pitch_y];
+    const expected = formationSlots('4-4-2')[index].ownHalfPos;
     const worldExpected = team === 'A' ? expected : [68 - expected[0], 105 - expected[1]];
     assert.ok(Math.abs(apiMatch.kfs[0][team][index][0] - worldExpected[0]) < 1e-6,
-      `${team} starter ${index} keeps its API horizontal formation coordinate`);
+      `${team} starter ${index} uses the normalized API horizontal coordinate`);
     assert.ok(Math.abs(apiMatch.kfs[0][team][index][1] - worldExpected[1]) < 1e-6,
-      `${team} starter ${index} keeps its API depth instead of being clamped to halfway`);
+      `${team} starter ${index} occupies its formation row instead of API screen depth`);
   });
 }
 for (const half of [1, 2]) {
@@ -262,7 +264,7 @@ for (const half of [1, 2]) {
   assert.equal(setTeamFormation(formedMatch, 'B', 'first', '4-4-2'), true);
   assert.equal(setTeamFormation(formedMatch, 'A', 'second', '4-4-2'), true);
   assert.equal(setTeamFormation(formedMatch, 'B', 'second', '4-4-2'), true);
-  for (const [team, half, expectedGoalY] of [['A', 'first', 8], ['B', 'first', 97], ['A', 'second', 97], ['B', 'second', 8]]) {
+  for (const [team, half, expectedGoalY] of [['A', 'first', 5.5], ['B', 'first', 99.5], ['A', 'second', 99.5], ['B', 'second', 5.5]]) {
     const players = formedMatch.teams[team].players;
     const frame = formedMatch.kfs.find((kf) =>
       half === 'second'
@@ -277,5 +279,36 @@ for (const half of [1, 2]) {
     assert.ok(players.every((player) => ['GK', 'DEF', 'MID', 'FWD'].includes(player.role)),
       `${team} player roles remain unchanged after applying a formation`);
   }
+
+const slots = formationSlots('4-4-2');
+assert.equal(firstVacantFormationSlot(apiMatch.teams.A.players, '4-4-2'), null,
+  'a full formation has no vacant slot');
+const vacantForward = firstVacantFormationSlot(apiMatch.teams.A.players.slice(0, 10), '4-4-2', 'FWD');
+assert.equal(vacantForward?.role, 'FWD',
+  'a joining forward is assigned to an unoccupied forward slot');
+
+const editedFrame = structuredClone(formedMatch.kfs[0]);
+editedFrame.A[1] = [4, 60];
+editedFrame.A[2] = [5, 61];
+editedFrame.A[3] = [6, 62];
+editedFrame.actor = 'A1';
+editedFrame.hold = 'A1';
+editedFrame.manual = { players: ['A2'] };
+editedFrame.preset = { id: 'counter', group: 'layout-preservation' };
+const editedProject = {
+  teams: structuredClone(formedMatch.teams),
+  kfs: [editedFrame]
+};
+assert.equal(setTeamFormation(editedProject, 'A', 'first', '4-4-2', false, {
+  preserveEventPlayers: true,
+  preserveManualPlayers: true
+}), true);
+assert.deepEqual(editedProject.kfs[0].A[1], [4, 60],
+  'formation enforcement preserves the event actor position');
+assert.deepEqual(editedProject.kfs[0].A[2], [5, 61],
+  'formation enforcement preserves manually positioned preset participants');
+const backgroundSlot = slots.find((slot) => slot.row === 2 && slot.col === 3);
+assert.deepEqual(editedProject.kfs[0].A[3], backgroundSlot.ownHalfPos,
+  'formation enforcement returns preset background players to their formation slots');
 
 console.log('API goalkeeper selection, formation roles, and counter-attack defenders passed.');

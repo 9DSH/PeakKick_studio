@@ -70,7 +70,7 @@ Narration describes key moments, not every minute of play. Include the match min
 
 ### Preset reference
 
-The Presets tab inserts and edits the same preset definitions used by narration and automatic goal simulation. Preset keyframes share a group; timeline brackets show the group. Presets select attackers and defenders by their lineup roles, show the requested outfield count plus the defending goalkeeper, and keep defenders within the defending-half view. PitchAPI provides numeric `position_id` values and pitch coordinates; its public schema does not define the ID-to-role mapping, so the importer retains those values and uses textual roles and lineup coordinates/grid where available. To correct a role, open **Players → Full roster**, select a player, and lock their lineup role; manual role locks survive re-simulation. Kickoff frames keep all players on their own half. The Formation panel maps players to formation slots by role rather than roster order. Defensive preset players start in their imported formation positions and shift toward the ball over several frames. Goalkeepers stay on the six-yard line unless narration or a manual edit moves them. Automatic goal build-ups include at least three completed passes when two or more active outfield attackers are available. You can change parameters and regenerate that group, detach it, or add/remove a player from only the selected preset keyframe.
+The Presets tab inserts and edits the same preset definitions used by narration and automatic goal simulation. Preset keyframes share a group; timeline brackets show the group. Presets select attackers and defenders by their validated lineup roles, show the requested outfield count plus the defending goalkeeper, and keep defenders within the defending-half view. Use **Players → Lineup check** to inspect detected rows, roles, raw API coordinates, position IDs, and any fallback warnings; lock a corrected role there if needed. Manual role locks survive re-simulation. Kickoff frames use a validated own-half formation layout, and the second half rotates that same layout before applying half-time substitutions. The Formation panel maps players to canonical formation slots by validated role rather than roster order. Background players stay in formation across preset frames, while event actors and manually placed preset participants retain their intended positions. When adding an off-pitch player from the Players panel or Timeline, choose **Add in formation** or **Place on pitch** and click an empty pitch spot; roster additions beyond the formation capacity remain on the bench. Defensive preset players start in their imported formation positions and shift toward the ball over several frames. Goalkeepers stay near their own goal unless narration or a manual edit moves them. Automatic goal build-ups include at least three completed passes when two or more active outfield attackers are available. You can change parameters and regenerate that group, detach it, or add/remove a player from only the selected preset keyframe.
 
 | Preset | Main parameters |
 | --- | --- |
@@ -85,23 +85,31 @@ Unavailable or ambiguous players and invalid parameters produce warnings rather 
 
 Notes: lineups, subs, goals, cards and the full-time stats are real. In-play stats are estimates (the API has no per-minute stats), and the third row shows Corners. Not every competition has lineups; the Import tab tells you when one is missing. Check API-Football's terms before using the data in a monetized channel.
 
-Generated replays are kept to 60 seconds or less. Manual edits and event switches can exceed that limit; the Timeline flags overlong projects and **Fit to 60 s** rescales keyframe times while preserving their order and half-time markers.
+Generated replays are kept to 60 seconds or less. The Match tab controls auto-fitting after simulation; inserting or regenerating a preset never removes existing keyframes. Manual edits and event switches can exceed the limit; the Timeline flags overlong projects and **Fit to 60 s** rescales keyframe times while preserving their order and half-time markers.
 
 The Timeline's **Copy to next** action copies player positions, ball position/attachment, and frame-local visibility into the next keyframe while preserving its timing and event details.
+
+The Timeline can add an **Empty keyframe** (players off-pitch) or a **Reset lineup** keyframe (active players return to their formation). **Copy previous** optionally copies the prior frame's player and ball positions into the selected keyframe. Preset simulations automatically get an ungrouped formation reset after the preset; scored goals also receive a reset keyframe.
 
 ## PitchAPI lineup mapping
 
 PitchAPI supplies `position_id` for every lineup player:
 
-- StartXI: `position_id` is a slot/grid position in the supplied formation. The exported
-  starter grid is repaired using row count and pitch coordinates; the lowest formation
-  row is goalkeeper depth, outfield rows are defender/midfielder/attacker depth, and
-  `pitch_x` is used to order players within a row.
+- StartXI: `position_id` is documented as a formation-grid slot, but its numeric
+  role mapping is not documented. The importer detects rows from `pitch_y`, compares
+  their sizes with the formation and its reverse, then assigns GK/DEF/MID/FWD by row.
+  If coordinates are incomplete or inconsistent, it tries the provided lineup grid,
+  numeric `position_id` slot order, then starter array order, and reports the fallback.
+  Shirt number 1 is only used to break an ambiguous direction tie.
 - Substitute: `0` goalkeeper, `1` defender, `2` midfielder, `3` attacker,
-  `-1` unclassified (fallback: position text, otherwise midfielder).
+  `-1` unclassified (fallback: midfielder, with a warning). Substitute coordinates
+  are not used to place the starting lineup.
 
-The simulation validates exactly one goalkeeper per team before building. Repairs are
-reported in the Import status line and in `console.info`.
+Kickoff layouts put the goalkeeper at 5.5 m from their own goal and distribute the
+outfield rows between 22 m and 46 m. The second-half restart rotates this same layout
+and then applies silent half-time substitutions. In development, imports print each
+team's raw starters and detected rows to the console. **Match → Display → Show lineup
+debug** adds row:column, role, and position ID labels beside players while editing.
 
 ## Automatic simulation rules
 

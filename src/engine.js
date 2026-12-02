@@ -41,6 +41,116 @@ export function copyKeyframeState(source, destination) {
 }
 const FONT = "'Segoe UI','Helvetica Neue',Arial,sans-serif", S0 = (W - 2 * SIDE) / 68;
 const teamLineCache = new Map();
+let stadiumLayer;
+let grassLayer;
+
+function stadium(ctx) {
+  if (!stadiumLayer) {
+    if (typeof document === 'undefined') return;
+    stadiumLayer = document.createElement('canvas');
+    stadiumLayer.width = W;
+    stadiumLayer.height = H;
+    const scene = stadiumLayer.getContext('2d');
+    const bg = scene.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#14212a');
+    bg.addColorStop(.42, '#27343b');
+    bg.addColorStop(1, '#10171c');
+    scene.fillStyle = bg;
+    scene.fillRect(0, 0, W, H);
+
+    scene.fillStyle = '#17242b';
+    scene.fillRect(0, 0, SIDE, H);
+    scene.fillRect(W - SIDE, 0, SIDE, H);
+    scene.fillRect(0, H - 68, W, 68);
+
+    const crowd = ['#d4e0df', '#8fa6ad', '#567487', '#d2a06c', '#334b59', '#b7c5c6', '#172c37'];
+    const person = (x, y, seed) => {
+      const color = crowd[Math.floor(rnd(seed) * crowd.length)];
+      const radius = 1.1 + rnd(seed + 1) * 1.8;
+      scene.fillStyle = color;
+      scene.beginPath();
+      scene.arc(x, y, radius, 0, Math.PI * 2);
+      scene.fill();
+    };
+
+    scene.save();
+    scene.beginPath();
+    scene.rect(0, 0, SIDE, H);
+    scene.rect(W - SIDE, 0, SIDE, H);
+    scene.rect(0, H - 68, W, 68);
+    scene.clip();
+    for (let y = 8; y < H; y += 7) {
+      for (let x = 5; x < SIDE - 3; x += 6) person(x, y, x * 31 + y * 7);
+      for (let x = W - SIDE + 4; x < W - 4; x += 6) person(x, y, x * 31 + y * 7);
+    }
+    for (let y = H - 62; y < H - 4; y += 7) {
+      for (let x = 5; x < W - 5; x += 7) person(x, y, x * 31 + y * 7);
+    }
+    scene.restore();
+
+    const rail = (x1, y1, x2, y2, color, width) => {
+      scene.strokeStyle = color;
+      scene.lineWidth = width;
+      scene.beginPath();
+      scene.moveTo(x1, y1);
+      scene.lineTo(x2, y2);
+      scene.stroke();
+    };
+    [SIDE - 3, W - SIDE + 3].forEach((x) => {
+      rail(x, 0, x, H - 60, '#8a9da355', 3);
+      rail(x + (x < W / 2 ? 3 : -3), 0, x + (x < W / 2 ? 3 : -3), H - 60, '#0b121799', 2);
+    });
+    for (let y = 40; y < H - 80; y += 150) {
+      rail(0, y, SIDE, y, '#aebdc522', 2);
+      rail(W - SIDE, y, W, y, '#aebdc522', 2);
+      scene.fillStyle = '#09111655';
+      scene.fillRect(0, y + 3, SIDE, 3);
+      scene.fillRect(W - SIDE, y + 3, SIDE, 3);
+    }
+    [H - 66, H - 8].forEach((y) => rail(0, y, W, y, '#aabac344', 3));
+
+    const lamp = (x, y) => {
+      const glow = scene.createRadialGradient(x, y, 2, x, y, 82);
+      glow.addColorStop(0, 'rgba(227,248,255,.42)');
+      glow.addColorStop(1, 'rgba(227,248,255,0)');
+      scene.fillStyle = glow;
+      scene.fillRect(x - 82, y - 82, 164, 164);
+      scene.fillStyle = '#edfaff';
+      for (let i = 0; i < 5; i++) {
+        scene.beginPath();
+        scene.roundRect(x - 16 + i * 8, y - 5, 5, 11, 2);
+        scene.fill();
+      }
+    };
+    lamp(12, 42);
+    lamp(W - 12, 42);
+    lamp(12, H - 88);
+    lamp(W - 12, H - 88);
+  }
+  ctx.drawImage(stadiumLayer, 0, 0);
+}
+
+function grassTexture() {
+  if (!grassLayer) {
+    if (typeof document === 'undefined') return null;
+    grassLayer = document.createElement('canvas');
+    grassLayer.width = 680;
+    grassLayer.height = 1050;
+    const texture = grassLayer.getContext('2d');
+    texture.fillStyle = '#28752a';
+    texture.fillRect(0, 0, grassLayer.width, grassLayer.height);
+    for (let i = 0; i < 18000; i++) {
+      const x = rnd(i + 401) * grassLayer.width;
+      const y = rnd(i + 1201) * grassLayer.height;
+      const light = rnd(i + 2001) > .52;
+      texture.fillStyle = light ? 'rgba(151,194,88,.13)' : 'rgba(4,44,13,.12)';
+      texture.beginPath();
+      texture.ellipse(x, y, 1 + rnd(i + 3001) * 2.5, .5 + rnd(i + 4001) * 1.3, rnd(i + 5001) * Math.PI, 0, Math.PI * 2);
+      texture.fill();
+    }
+  }
+  return grassLayer;
+}
 
 // ---------- camera: which field is on screen (goal always at the top) ----------
 export const view = (field, fit = 'stretch', sw = false) => {
@@ -545,12 +655,7 @@ function badge(ctx, T, cx, cy, size = 100) {
 function pitch(ctx, v, field) {
   const S = field === 'full' ? PITCH_STYLE.full : PITCH_STYLE.half;
 
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#0f2d33');
-  g.addColorStop(.5, '#0f1a21');
-  g.addColorStop(1, '#090d11');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
+  stadium(ctx);
 
   ctx.save();
   ctx.beginPath(); ctx.rect(SIDE, 0, W - 2 * SIDE, H); ctx.clip(); // nothing outside the 30 px side gaps
@@ -562,8 +667,24 @@ function pitch(ctx, v, field) {
   ctx.rect(-2, y0, 72, y1 - y0);
   ctx.clip();
 
-  ctx.fillStyle = 'rgba(40,120,100,.12)';
+  const grass = ctx.createLinearGradient(0, 0, 68, 0);
+  grass.addColorStop(0, '#206a27');
+  grass.addColorStop(.5, '#328531');
+  grass.addColorStop(1, '#1d6325');
+  ctx.fillStyle = grass;
   ctx.fillRect(0, Math.max(y0, 0), 68, Math.min(y1, 105) - Math.max(y0, 0));
+  const texture = grassTexture();
+  if (texture) {
+    ctx.globalAlpha = .52;
+    ctx.drawImage(texture, 0, 0, 68, 105);
+    ctx.globalAlpha = 1;
+  }
+  for (let x = 0; x < 68; x += 8.5) {
+    if (Math.round(x / 8.5) % 2 === 0) {
+      ctx.fillStyle = 'rgba(170,220,125,.055)';
+      ctx.fillRect(x, Math.max(y0, 0), 8.5, Math.min(y1, 105) - Math.max(y0, 0));
+    }
+  }
 
   ctx.strokeStyle = 'rgba(255,255,255,.30)';
   ctx.lineWidth = 5 * u * S.line;
@@ -817,7 +938,14 @@ export function draw(ctx, D, t, edit, sel, se) {
     if (activeSub?.subs?.some((s) => s.i === id || s.o === id)) al = 1;   // both walk at full opacity (the outgoing no longer fades before he reaches the bench)
 
     if (al > 0) {
-      dot(ctx, v, celebrationPosition(id), p, T.color, edit && se === id, m.showNames, al);
+      const position = celebrationPosition(id);
+      dot(ctx, v, position, p, T.color, edit && se === id, m.showNames, al);
+      if (edit && m.showLineupDebug) {
+        const q = proj(v, position);
+        const rowCol = p.row && p.col ? `${p.row}:${p.col}` : '-:-';
+        tx(ctx, `${rowCol} ${p.role || '?'} id:${p.apiPositionId ?? '-'}`,
+          q[0] + 30 * v.k, q[1] - 25 * v.k, 14, '#fff', 'left', 700, 160);
+      }
     }
   });
 

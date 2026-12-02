@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react';
 import { W, H, cl, draw, bAt, isVisibleAt, view, proj, unproj } from './engine.js';
 
 // Canvas + animation loop + click logic. `pb` is the playback ref owned by App.
-export default function Board({ D, sel, se, mode, scrubT, pb, ph, cv, onEnd, onSelect, onMove, onAttach, onMsg }) {
-  const R = useRef(); R.current = { D, sel, se, mode, scrubT };
+export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, cv, onEnd, onSelect, onMove, onPlaced, onAttach, onMsg }) {
+  const R = useRef(); R.current = { D, sel, se, mode, scrubT, placeOnClick };
   const oe = useRef(); oe.current = onEnd;
 
   useEffect(() => {
@@ -24,13 +24,23 @@ export default function Board({ D, sel, se, mode, scrubT, pb, ph, cv, onEnd, onS
   }, []);
 
   const click = (e) => {
-    const { D, sel, se, mode } = R.current;
+    const { D, sel, se, mode, placeOnClick } = R.current;
     if (pb.current.on) return;
     if (mode === 'scrub') return onMsg('Pick a numbered keyframe on the timeline to edit.');
     const r = cv.current.getBoundingClientRect(), x = ((e.clientX - r.left) * W) / r.width, y = ((e.clientY - r.top) * H) / r.height, k = D.kfs[sel], v = view(k.field, D.meta.fit, k.sw);
     const near = (q, rad) => { const p = proj(v, q); return Math.hypot(p[0] - x, p[1] - y) < rad * v.k; };
     const onBall = near(bAt(D, k), 26), players = [];
     ['A', 'B'].forEach((t) => D.teams[t].players.forEach((p, i) => { if (isVisibleAt(D, t + i, k.t, k) && near(k[t][i], 27 * (p.size || 1) + 8)) players.push(t + i); }));
+    if (placeOnClick) {
+      if (onBall || players.length) return onMsg('Choose an empty space on the pitch to place the player.');
+      const position = unproj(v, x, y);
+      if (position[0] < 0 || position[0] > 68 || position[1] < 0 || position[1] > 105) {
+        return onMsg('Choose an empty space inside the pitch.');
+      }
+      onMove(placeOnClick, [+position[0].toFixed(1), +position[1].toFixed(1)]);
+      onPlaced?.();
+      return;
+    }
     if (se === 'ball') {                       // ball selected: next click on a player = give him the ball
       if (onBall) return onAttach(null);        // click the ball again = let it go
       if (players.length) return onAttach(players[0]);
