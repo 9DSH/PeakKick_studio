@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { cl, isVisibleAt, normalize, EVENT_TYPES, presence } from './engine.js';
+import { cl, isVisibleAt, mustShowNames, normalize, EVENT_TYPES, presence, TEAM_LAYOUT_DEFAULTS } from './engine.js';
 import { listFixtures, listRecent, loadMatch } from './importer.js';
 import { setEvents } from './events.js';
-import { FORMATIONS, firstVacantFormationSlot, positionForFormationSlot, setTeamFormation, mirrorPitch, movementStats, ensureMovementMeta, benchFor, subField } from './simulation.js';
+import { FORMATIONS, firstVacantFormationSlot, positionForFormationSlot, setTeamFormation, mirrorPitch, movementStats, ensureMovementMeta, benchFor } from './simulation.js';
 import { parseNarration, validateNarration } from './narration.js';
 import { PRESET_LIST, PRESETS, presetPromptSchema } from './presets.js';
 // Resize an uploaded photo to max 256px and return a small data URL.
@@ -420,6 +420,18 @@ Return this shape (add your described narration events):
         </div>
         <SubTabs items={[['moment','Moment'],['movements','Movements'],['players','Players'],['stats','Stats']]} value={kfSub} onChange={setKfSub}/>
         {kfSub==='moment'&&<><Section title="Timing & view"><div className="f"><label>Match minute<input type="number" step="0.1" value={kf.minute??0} onChange={(e)=>K(f=>{f.minute=+e.target.value;f.manual.modified=true})}/></label><label>View<select value={kf.field} onChange={(e)=>onField(e.target.value)}><option value="full">Full pitch</option><option value="away">Away half</option><option value="home">Home half</option></select></label></div></Section>
+        <Section title="Keyframe display">
+          <label className="hint toggle-row">
+            <input type="checkbox" checked={mustShowNames(D, kf) || (kf.showNames ?? D.meta.showNames ?? true)} disabled={mustShowNames(D, kf)}
+              onChange={(e)=>K(f=>{f.showNames=e.target.checked;f.manual.modified=true})}/>
+            Show player names{mustShowNames(D, kf) ? ' (required for opening full view)' : ''}
+          </label>
+          <label className="hint toggle-row">
+            <input type="checkbox" checked={kf.comment?.type === 'goal' || !!kf.showBallTrail} disabled={kf.comment?.type === 'goal'}
+              onChange={(e)=>K(f=>{f.showBallTrail=e.target.checked;f.manual.modified=true})}/>
+            Show ball trail{kf.comment?.type === 'goal' ? ' (automatic for scored goals)' : ''}
+          </label>
+        </Section>
         <Section title="Event"><label className="hint">Type<select value={kf.comment?.type||'info'} onChange={(e)=>K(f=>{f.comment={...f.comment,type:e.target.value};f.manual.modified=true})}>{EVENT_TYPES.map(t=> <option key={t}>{t}</option>)}</select></label><label className="hint">Description<textarea className="cm" value={kf.comment?.text||''} onChange={(e)=>K(f=>{f.comment={...f.comment,text:e.target.value};f.manual.modified=true})}/></label><label className="hint">Player involved<select value={kf.actor||''} onChange={(e)=>K(f=>{f.actor=e.target.value||null;f.manual.modified=true})}><option value="">None</option>{['A','B'].flatMap(k=>D.teams[k].players.map((p,i)=> <option key={k+i} value={k+i}>{D.teams[k].name} #{p.n} {p.name}</option>))}</select></label></Section></>}
         {kfSub==='movements'&&<><Section title="Movement inspector"><small className="hint">{kf.generated?'API / generated':'Manual keyframe'}{kf.manual?.modified?' · manually modified':''}</small>{kf.movements?Object.entries(kf.movements).map(([id,m])=>{const p=D.teams[id[0]]?.players[+id.slice(1)];if(!p)return null;const s=movementStats(m.start,m.end,m.duration);return <button className={'mrow '+(se===id?'on':'')} key={id} onClick={()=>setSe(id)}><b>{p.name||`#${p.n}`}</b><small>{id} · {s.distance} m · {s.duration}s · {m.type}</small></button>}):<p className="hint">Movement metadata will appear after editing or playback.</p>}<div className="r"><button onClick={()=>upd(d=>d.kfs.forEach((f,i)=>ensureMovementMeta(f,i?d.kfs[i-1]:null,d)))}>Refresh</button><button onClick={()=>K(f=>{delete f.manual;f.generated={source:'api'}})}>Reset edits</button></div></Section></>}
 
@@ -494,7 +506,7 @@ Return this shape (add your described narration events):
           f.isolation = 'substitution';
           f.actor = inPlayer;
           f.subDuration = f.subDuration || 2.4;
-          f.field = subField(subTeam);
+          f.field = 'full';
           f.hold = null;
           delete f.ballMovement;
 
@@ -707,13 +719,30 @@ Return this shape (add your described narration events):
                   <label>Away team name<input value={D.teams.B.name} onChange={(e)=>upd(d=>{d.teams.B.name=e.target.value})}/></label>
                 </div>
               </Section>
-              {['A','B'].map(k=><Section key={k} title={`${k==='A'?'Home':'Away'} badge`}><div className="th">{D.teams[k].badge&&<img src={D.teams[k].badge} alt="" style={{height:34}}/>}<label className="up">Upload<input type="file" accept="image/*" hidden onChange={async(e)=>{const f=e.target.files[0];if(f){const src=await readPhoto(f,true);upd(d=>{d.teams[k].badge=src})}e.target.value=''}}/></label>{D.teams[k].badge&&<button onClick={()=>upd(d=>{d.teams[k].badge=null})}>Remove</button>}</div></Section>)}
+              {['A','B'].map(k=>{
+                const team=D.teams[k], defaults=TEAM_LAYOUT_DEFAULTS[k];
+                const layoutControl=(group,property,label,min,max)=>{
+                  const key=group==='badge'?'badgeLayout':'nameLayout';
+                  return <label>{label}<input type="number" min={min} max={max} step="1"
+                    value={team[key]?.[property]??defaults[group][property]}
+                    onChange={(e)=>upd(d=>{d.teams[k][key]={...(d.teams[k][key]||{}),[property]:+e.target.value}})}/></label>;
+                };
+                return <Section key={k} title={`${k==='A'?'Home':'Away'} badge`}>
+                  <div className="th">{team.badge&&<img src={team.badge} alt="" style={{height:34}}/>}<label className="up">Upload<input type="file" accept="image/*" hidden onChange={async(e)=>{const f=e.target.files[0];if(f){const src=await readPhoto(f,true);upd(d=>{d.teams[k].badge=src})}e.target.value=''}}/></label>{team.badge&&<button onClick={()=>upd(d=>{d.teams[k].badge=null})}>Remove</button>}</div>
+                  <label className="hint">Team and pitch color<input type="color" value={team.color} onChange={(e)=>upd(d=>{d.teams[k].color=e.target.value})}/></label>
+                  <small className="hint">Badge position and size</small>
+                  <div className="f">{layoutControl('badge','x','Badge X',0,1080)}{layoutControl('badge','y','Badge Y',0,400)}{layoutControl('badge','size','Badge size',10,300)}</div>
+                  <small className="hint">Team name position and size</small>
+                  <div className="f">{layoutControl('name','x','Name X',0,1080)}{layoutControl('name','y','Name Y',0,400)}{layoutControl('name','size','Name size',8,72)}</div>
+                </Section>;
+              })}
             </>
           : <>
               <Section title="Pitch display">
                 <label className="hint">Pitch fit<select value={D.meta.fit||'stretch'} onChange={(e)=>upd(d=>{d.meta.fit=e.target.value})}><option value="stretch">Stretch to fill the board</option><option value="crop">Keep proportions</option></select></label>
                 <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showNames} onChange={(e)=>upd(d=>{d.meta.showNames=e.target.checked})}/>Show player names</label>
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showLineupDebug} onChange={(e)=>upd(d=>{d.meta.showLineupDebug=e.target.checked})}/>Show lineup debug</label>}
+                {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showPitchDebug} onChange={(e)=>upd(d=>{d.meta.showPitchDebug=e.target.checked})}/>Show pitch boundary + calibration</label>}
               </Section>
               <Section title="Opening sequences">
                 <label>Kick-off sequence duration (seconds)

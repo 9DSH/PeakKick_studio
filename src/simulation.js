@@ -136,10 +136,10 @@ export function ensureRoles(D) {
 }
 
 export const clampPitch = ([x,y]) => [Math.max(3,Math.min(65,x)),Math.max(3,Math.min(102,y))];
-export const RIGHT_BENCH_POINT = Object.freeze([60.5,52.5]);
+export const RIGHT_BENCH_POINT = Object.freeze([65.5,52.5]);
 export const benchPoint = () => [...RIGHT_BENCH_POINT];
-// bench = on the halfway line, a few metres inside the team's OWN half (so it is visible in half view too)
-export const benchFor = (team, sw, n = 0) => [RIGHT_BENCH_POINT[0], 52.5 + (((team === 'A') !== !!sw) ? -1 : 1) * (4 + 3 * n)];
+// Home's bench sits below halfway; Away's sits above it in the full-pitch view.
+export const benchFor = (team, sw, n = 0) => [RIGHT_BENCH_POINT[0], 52.5 + (team === 'A' ? 1 : -1) * (4 + 3 * n)];
 export const subField = (team) => (team === 'A' ? 'home' : 'away'); // camera on the half where that team plays (also correct after the HT swap)
 export const mirrorPitch = ([x,y]) => [PITCH.width-x,PITCH.length-y];
 
@@ -415,7 +415,7 @@ export function eventStats(D) {
 // Repairs substitution keyframes saved by the old importer: ON = bench -> spot, OFF = spot -> bench, camera on the substituting team's half.
 export function repairSubs(D) {
   ensureRoles(D);
-  if (D.subFix === 2) return D;
+  if (D.subFix === 3) return D;
   D.kfs.forEach((kf, i) => {
     if (!kf.subs?.length || kf.htSubs) return;
     const prv = D.kfs[i - 1], nxt = D.kfs[i + 1];
@@ -429,8 +429,8 @@ export function repairSubs(D) {
       kf.movements[s.o] = { start: [...spot], end: [...bench], duration: d, type: 'benchExit', benchPoint: [...bench] };
       kf.movements[s.i] = { start: [...bench], end: [...spot], duration: d, type: 'benchEntry', benchPoint: [...bench] };
     });
-    kf.field = new Set(kf.subs.map((s) => s.o[0])).size > 1 ? 'full' : subField(kf.subs[0].o[0]);
+    kf.field = 'full';
   });
-  D.subFix = 2;
+  D.subFix = 3;
   return D;
 }

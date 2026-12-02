@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { W, H, cl, draw, bAt, isVisibleAt, view, proj, unproj } from './engine.js';
+import { W, H, cl, draw, bAt, depthScale, inView, insideField, isVisibleAt, renderBallPosition, renderPlayerPosition, view, proj, unproj } from './engine.js';
 
 // Canvas + animation loop + click logic. `pb` is the playback ref owned by App.
 export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, cv, onEnd, onSelect, onMove, onPlaced, onAttach, onMsg }) {
@@ -28,16 +28,19 @@ export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, 
     if (pb.current.on) return;
     if (mode === 'scrub') return onMsg('Pick a numbered keyframe on the timeline to edit.');
     const r = cv.current.getBoundingClientRect(), x = ((e.clientX - r.left) * W) / r.width, y = ((e.clientY - r.top) * H) / r.height, k = D.kfs[sel], v = view(k.field, D.meta.fit, k.sw);
-    const near = (q, rad) => { const p = proj(v, q); return Math.hypot(p[0] - x, p[1] - y) < rad * v.k; };
-    const onBall = near(bAt(D, k), 26), players = [];
-    ['A', 'B'].forEach((t) => D.teams[t].players.forEach((p, i) => { if (isVisibleAt(D, t + i, k.t, k) && near(k[t][i], 27 * (p.size || 1) + 8)) players.push(t + i); }));
+    const near = (q, rad) => { const p = proj(v, q); return Math.hypot(p[0] - x, p[1] - y) < rad * depthScale(v, q); };
+    const ball = renderBallPosition(v, bAt(D, k));
+    const onBall = inView(v, ball, 2.5) && near(ball, 26), players = [];
+    ['A', 'B'].forEach((t) => D.teams[t].players.forEach((p, i) => {
+      const id = t + i, position = k[t][i];
+      if (isVisibleAt(D, id, k.t, k) && inView(v, position, 2.5) &&
+          near(renderPlayerPosition(v, position, p), 27 * (p.size || 1) + 8)) players.push(id);
+    }));
     if (placeOnClick) {
       if (onBall || players.length) return onMsg('Choose an empty space on the pitch to place the player.');
+      if (!insideField(v, x, y)) return onMsg('Choose an empty space inside the pitch.');
       const position = unproj(v, x, y);
-      if (position[0] < 0 || position[0] > 68 || position[1] < 0 || position[1] > 105) {
-        return onMsg('Choose an empty space inside the pitch.');
-      }
-      onMove(placeOnClick, [+position[0].toFixed(1), +position[1].toFixed(1)]);
+      onMove(placeOnClick, [+cl(position[0], 0, 68).toFixed(1), +cl(position[1], v.y0, v.y1).toFixed(1)]);
       onPlaced?.();
       return;
     }
@@ -49,8 +52,13 @@ export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, 
       if (players.length) return onSelect(players[0]);
     }
     if (!se) return onMsg('Nothing is selected. Click a player or the ball first (right-click deselects).');
+    const isBall = se === 'ball';
+    if (!insideField(v, x, y)) return onMsg('Choose a point inside the pitch.');
     const w = unproj(v, x, y);
-    onMove(se, [+cl(w[0], -6, 74).toFixed(1), +cl(w[1], -6, 111).toFixed(1)]);
+    const point = isBall
+      ? renderBallPosition(v, [cl(w[0], 0, 68), cl(w[1], v.y0, v.y1)])
+      : [cl(w[0], 0, 68), cl(w[1], v.y0, v.y1)];
+    onMove(se, point.map((value) => +value.toFixed(1)));
   };
 
   return <canvas ref={cv} id="c" width={W} height={H} onClick={click} onContextMenu={(e) => { e.preventDefault(); onSelect(null); }} />;

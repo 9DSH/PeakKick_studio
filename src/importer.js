@@ -3,8 +3,7 @@ import { cl } from './engine.js';
 import {
   benchFor,
   enforceProjectFormations,
-  ensureFormationResetKeyframes,
-  subField
+  ensureFormationResetKeyframes
 } from './simulation.js';
 import { GOALKEEPER_DEPTH_M } from './presetUtils.js';
 import { buildPreset } from './presets.js';
@@ -1762,12 +1761,10 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
         text: txt
       });
 
-      const oneTeam = new Set(made.map((s) => s.k)).size === 1;
-
       const kf = K(
         1.8,
         e.m,
-        oneTeam ? subField(made[0].k) : 'full',
+        'full',
         pos,
         {
           ev: 'sub',
