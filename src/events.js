@@ -16,8 +16,38 @@ export function setEvents(D, kind, on) {
   D.evOn = D.evOn || { sub: true, card: true };
   const label = kind === 'sub' ? 'Substitutions' : 'Cards';
   if (!on) {
+    if (kind === 'sub') {
+      D.meta = D.meta || {};
+      D.meta.disabledHalfTimeSubs = D.meta.disabledHalfTimeSubs || [];
+    }
     for (let i = D.kfs.length - 1; i > 0; i--) {
-      const kf = D.kfs[i]; if (kf.ev !== kind) continue;
+      const kf = D.kfs[i];
+      if (kind === 'sub' && kf.htSubs?.length) {
+        D.meta.disabledHalfTimeSubs.push({
+          frameId: kf.id,
+          htSubs: structuredClone(kf.htSubs),
+          actor: kf.actor,
+          comment: structuredClone(kf.comment)
+        });
+        kf.htSubs.forEach((s) => {
+          for (let j = i; j < D.kfs.length; j++) {
+            const frame = D.kfs[j], team = s.k, outgoing = num(s.o), incoming = num(s.i);
+            frame[team][outgoing] = [...frame[team][incoming]];
+            frame[team][incoming] = [34, -6];
+            if (frame.actor === s.i) frame.actor = s.o;
+            if (frame.hold === s.i) frame.hold = s.o;
+          }
+          const players = D.teams[s.k].players;
+          delete players[num(s.o)].leave;
+          players[num(s.i)].join = 'never';
+        });
+        delete kf.htSubs;
+        if (kf.comment?.type === 'sub') {
+          kf.comment = { type: 'info', text: 'Second half kick-off: teams swap ends' };
+        }
+        continue;
+      }
+      if (kf.ev !== kind) continue;
       const dur = kf.t - D.kfs[i - 1].t;
       (kf.subs || []).forEach((s) => { // the substitute never came on: the player who was meant to go off stays where the substitute stood
         for (let j = i + 1; j < D.kfs.length; j++) { const f = D.kfs[j], T = s.o[0]; f[T][num(s.o)] = [...f[T][num(s.i)]]; f[T][num(s.i)] = [34, -6]; if (f.actor === s.i) f.actor = s.o; if (f.hold === s.i) f.hold = s.o; }
@@ -26,6 +56,33 @@ export function setEvents(D, kind, on) {
       D.kfs.splice(i, 1); for (let j = i; j < D.kfs.length; j++) D.kfs[j].t = +(D.kfs[j].t - dur).toFixed(1);
     }
     D.evOn[kind] = false; return `${label} are off: their keyframes were removed.${lengthWarning(D)}`;
+  }
+  if (kind === 'sub' && D.meta?.disabledHalfTimeSubs?.length) {
+    const records = D.meta.disabledHalfTimeSubs;
+    const frames = records.map((record) => D.kfs.findIndex((frame) => frame.id === record.frameId));
+    if (frames.some((index) => index < 0)) {
+      return 'Cannot restore half-time substitutions because a second-half restart keyframe is missing.';
+    }
+    records.forEach((record, recordIndex) => {
+      const start = frames[recordIndex], restart = D.kfs[start];
+      record.htSubs.forEach((s) => {
+        for (let j = start; j < D.kfs.length; j++) {
+          const frame = D.kfs[j], team = s.k, outgoing = num(s.o), incoming = num(s.i);
+          frame[team][incoming] = [...frame[team][outgoing]];
+          frame[team][outgoing] = [34, -6];
+          if (frame.actor === s.o) frame.actor = s.i;
+          if (frame.hold === s.o) frame.hold = s.i;
+        }
+        const players = D.teams[s.k].players;
+        const halfTime = [...D.kfs].slice(0, start).reverse().find((frame) => frame.ph === 'HT');
+        if (halfTime) players[num(s.o)].leave = halfTime.id;
+        players[num(s.i)].join = restart.id;
+      });
+      restart.htSubs = structuredClone(record.htSubs);
+      restart.actor = record.actor;
+      restart.comment = structuredClone(record.comment);
+    });
+    delete D.meta.disabledHalfTimeSubs;
   }
   let added = 0;
   for (const e of D.events.filter((x) => x.kind === kind).sort((a, b) => a.m - b.m)) {

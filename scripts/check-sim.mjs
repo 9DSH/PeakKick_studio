@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { buildMatch, toLineup, MAX_SECONDS, MAX_PLAYER_SPEED } from '../src/importer.js';
 import { presence } from '../src/engine.js';
+import { setEvents } from '../src/events.js';
+import { allocateReplayBudget } from '../src/narrationMerge.js';
 
 const makeLineup = (id, name) => {
   const starters = [
@@ -34,7 +36,7 @@ add(38, 'Goal', 'Missed Penalty', 2);
 add(50, 'Card', 'Yellow Card', 1);
 add(55, 'Card', 'Red Card', 2);
 for (let i = 0; i < 2; i++) events.push({
-  time: { elapsed: 20 + i * 10, extra: 0 }, team: { id: i % 2 ? 2 : 1 },
+  time: { elapsed: i ? 45 : 20, extra: 0 }, team: { id: i % 2 ? 2 : 1 },
   player: { id: i % 2 ? `2-${i % 11}` : `1-${i % 11}` },
   assist: { id: i % 2 ? '2-sub-def' : '1-sub-def' }, type: 'subst'
 });
@@ -45,6 +47,12 @@ const match = buildMatch({
   league: { name: 'Fixture League' },
   teams: { home: { id: 1, name: 'Home' }, away: { id: 2, name: 'Away' } }
 }, lineups, events, []);
+assert.deepEqual(match.meta.simulationFrameVisibility, {
+  firstHalfOpening: true,
+  secondHalfOpening: true,
+  goals: true,
+  fittingIdle: true
+}, 'generated timeline categories are enabled by default');
 
 for (const frame of match.kfs) {
   for (const team of ['A', 'B']) {
@@ -62,7 +70,10 @@ for (let i = 1; i < match.kfs.length; i++) {
 assert.ok(match.kfs.at(-1).t <= 58.8, `final replay ${match.kfs.at(-1).t} <= 58.8`);
 for (const half of [1, 2]) {
   const opening = match.kfs.filter((frame) => frame.initial && frame.half === half);
-  assert.equal(opening.length, 4, `half ${half} has one formation frame plus three movement frames`);
+  assert.equal(opening.length, half === 1 ? 4 : 3,
+    `half ${half} has the expected number of movement frames`);
+  assert.ok(opening.every((frame) => frame.field === 'full'), `half ${half} opening movement stays in full view`);
+  assert.ok(opening.every((frame) => !frame.htSubs), `half ${half} opening movements are separate from substitutions`);
   for (const frame of opening) {
     for (const team of ['A', 'B']) {
       const visible = match.teams[team].players.filter((player, index) =>
@@ -71,6 +82,32 @@ for (const half of [1, 2]) {
       assert.equal(visible.length, 11, `half ${half} opening frame keeps all 11 ${team} starters visible`);
     }
   }
+  const firstKickoff = match.kfs.find((frame) => frame.minute === 0 && frame.initial && frame.half === 1);
+  assert.equal(firstKickoff.field, 'full');
+  assert.equal(firstKickoff.hold[0], 'A');
+  assert.equal(match.teams.A.players[+firstKickoff.hold.slice(1)].role, 'FWD',
+    'first-half kickoff carrier is a Home forward');
+  assert.deepEqual(firstKickoff.A[+firstKickoff.hold.slice(1)], [34, 52.5],
+    'Home forward starts at the center circle with the ball attached');
+  assert.deepEqual(firstKickoff.ball, [34, 52.5]);
+  const secondKickoff = match.kfs.find((frame) => frame.ph === 'H2');
+  assert.equal(secondKickoff.initial, undefined, 'half-time restart/substitutions are not tagged as opening movement');
+  assert.equal(secondKickoff.field, 'full');
+  assert.equal(secondKickoff.hold[0], 'B');
+  assert.equal(match.teams.B.players[+secondKickoff.hold.slice(1)].role, 'FWD',
+    'second-half kickoff carrier is an Away forward');
+  assert.deepEqual(secondKickoff.B[+secondKickoff.hold.slice(1)], [34, 52.5],
+    'Away forward starts at the center circle with the ball attached');
+  assert.ok(secondKickoff.htSubs?.length, 'half-time substitutions remain on the restart keyframe');
+  const secondHalfPasses = match.kfs.filter((frame) => frame.initial && frame.half === 2);
+  let previousCarrier = secondKickoff.hold;
+  secondHalfPasses.forEach((frame) => {
+    assert.notEqual(frame.hold, previousCarrier, 'second-half opening passes transfer possession');
+    previousCarrier = frame.hold;
+  });
+  assert.ok(match.kfs.filter((frame) => frame.initial && frame.half === 1).slice(1)
+    .every((frame, index, frames) => frame.hold !== (index ? frames[index - 1].hold : firstKickoff.hold)),
+  'opening pass keyframes transfer possession to a different player');
 }
 
 const redCardFrame = match.kfs.find((frame) => frame.ev === 'card' && frame.comment?.type === 'red');
@@ -98,4 +135,74 @@ for (const index of presetGroups.values()) {
     'every preset group is followed by an ungrouped formation reset keyframe');
   assert.equal(match.kfs[index + 1]?.preset, undefined);
 }
+
+const restart = {
+  id: 2, t: 1.8, ph: 'H2', A: [[34, -6], [12, 24]], B: [[34, 52.5]],
+  htSubs: [{ o: 'A0', i: 'A1', k: 'A' }], actor: 'A1', hold: null,
+  comment: { type: 'sub', text: 'Substitution' }
+};
+const halftimeSubMatch = {
+  meta: {}, evOn: { sub: true }, events: [],
+  teams: { A: { players: [{}, {}] }, B: { players: [{}] } },
+  kfs: [
+    { id: 1, t: 0, ph: 'HT', A: [[12, 24], [34, -6]], B: [[34, 52.5]] },
+    restart,
+    { id: 3, t: 3, A: [[34, -6], [13, 26]], B: [[34, 52.5]] }
+  ]
+};
+const beforeRestart = structuredClone(halftimeSubMatch.kfs);
+setEvents(halftimeSubMatch, 'sub', false);
+assert.equal(halftimeSubMatch.kfs[1].htSubs, undefined, 'disabled half-time substitution metadata is removed');
+assert.deepEqual(halftimeSubMatch.kfs[1].A, [[12, 24], [34, -6]], 'disabled half-time substitution restores the outgoing player');
+assert.equal(halftimeSubMatch.kfs[1].comment.type, 'info', 'disabled half-time substitution restores kick-off commentary');
+setEvents(halftimeSubMatch, 'sub', true);
+assert.deepEqual(halftimeSubMatch.kfs, beforeRestart, 're-enabling half-time substitutions restores their keyframe data');
+
+const toggledMatch = structuredClone(match);
+const originalSubCount = toggledMatch.kfs.filter((frame) => frame.ev === 'sub').length;
+assert.ok(originalSubCount > 0, 'simulation fixture includes API substitutions');
+setEvents(toggledMatch, 'sub', false);
+assert.equal(toggledMatch.kfs.some((frame) => frame.ev === 'sub'), false, 'disabling substitutions removes their timeline keyframes');
+setEvents(toggledMatch, 'sub', true);
+assert.equal(toggledMatch.kfs.filter((frame) => frame.ev === 'sub').length, originalSubCount,
+  're-enabling substitutions restores their timeline keyframes');
+
+const longReplay = {
+  kfs: Array.from({ length: 620 }, (_, index) => ({
+    id: index + 1,
+    t: index * 0.12,
+    ...(index < 4 ? { initial: true } : { generated: { source: 'time-filler' } }),
+    comment: { type: 'pass', text: 'pass' }
+  }))
+};
+const initialIds = longReplay.kfs.filter((frame) => frame.initial).map((frame) => frame.id);
+allocateReplayBudget(longReplay);
+assert.ok(initialIds.every((id) => longReplay.kfs.some((frame) => frame.id === id)),
+  'fitting removes idle frames before any initial opening keyframe');
+assert.ok(longReplay.kfs.at(-1).t <= 58.8, 'idle removal makes the replay fit the time limit');
+
+const unfitReplay = {
+  kfs: Array.from({ length: 600 }, (_, index) => ({
+    id: index + 1,
+    t: index * 0.12,
+    ev: 'goal',
+    comment: { type: 'goal', text: 'Goal' }
+  }))
+};
+const unfitEnd = unfitReplay.kfs.at(-1).t;
+const fitWarnings = allocateReplayBudget(unfitReplay);
+assert.equal(unfitReplay.kfs.length, 600, 'unfit event-heavy replay retains all protected frames');
+assert.equal(unfitReplay.kfs.at(-1).t, unfitEnd, 'unfit replay timing remains available for manual editing');
+assert.ok(fitWarnings.some((warning) => warning.includes('edit the timeline')),
+  'unfit replay clearly reports that manual timeline editing is required');
+
+const fiveSecondOpening = buildMatch({
+  fixture: { id: 101, date: '2026-11-30' },
+  league: { name: 'Fixture League' },
+  teams: { home: { id: 1, name: 'Home' }, away: { id: 2, name: 'Away' } }
+}, lineups, events, [], {}, { initialSequenceSeconds: 5 });
+assert.equal(fiveSecondOpening.kfs.filter((frame) => frame.initial && frame.half === 1).length, 6,
+  'five-second opening contains five pass keyframes plus the lineup kickoff frame');
+assert.equal(fiveSecondOpening.kfs.filter((frame) => frame.initial && frame.half === 2).length, 5,
+  'five-second second-half opening contains five pass keyframes');
 console.log(`Simulation fixture passed: ${match.kfs.length} frames, ${match.kfs.at(-1).t.toFixed(1)} s.`);

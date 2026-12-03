@@ -232,6 +232,15 @@ export default function Timeline({
   const firstInGroup = new Map([...presetGroups.entries()].map(([group, range]) => [range.first, { group, ...range }]));
 
   const inRange = (f) => f.t >= a - 0.01 && f.t <= b + 0.01;
+  const frameVisible = (f) => {
+    const visibility = D.meta?.simulationFrameVisibility || {};
+    const initialMovement = f.initial && f.t > 0 && !f.htSubs && f.ph !== 'H2';
+    const half = f.half || (Number(f.minute || 0) >= 45 ? 2 : 1);
+    if (initialMovement && visibility[half === 1 ? 'firstHalfOpening' : 'secondHalfOpening'] === false) return false;
+    if ((f.ev === 'goal' || f.goalFor || f.comment?.type === 'goal') && visibility.goals === false) return false;
+    if (['stat-filler', 'time-filler'].includes(f.generated?.source) && visibility.fittingIdle === false) return false;
+    return true;
+  };
   const selectHalf = (next) => {
     setFz(null);
     setZ(1);
@@ -388,6 +397,7 @@ export default function Timeline({
 
           {k.map((f, i) => {
             const n = k[i + 1];
+            const visible = frameVisible(f);
 
             if (!inRange(f)) return null;
 
@@ -414,7 +424,7 @@ export default function Timeline({
                   </>
                 )}
 
-                <div
+                {visible && <div
                   data-i={i}
                   className={
                     'mk' +
@@ -430,9 +440,9 @@ export default function Timeline({
                   }
                 >
                   {i + 1}
-                </div>
+                </div>}
 
-                {firstInGroup.has(i) && (() => {
+                {visible && firstInGroup.has(i) && (() => {
                   const range = firstInGroup.get(i);
                   return <div
                     className="preset-bracket"
@@ -441,13 +451,13 @@ export default function Timeline({
                   ><span>{PRESETS[range.id]?.label || range.id}</span></div>;
                 })()}
 
-                {(f.ev === 'sub' || f.htSubs) && (
+                {visible && D.evOn?.sub !== false && (f.ev === 'sub' || f.htSubs) && (
                   <span className="evmark sub" style={{ left: X(f.t) }}>
                     SUB
                   </span>
                 )}
 
-                {(f.ev === 'card' ||
+                {visible && (f.ev === 'card' ||
                   f.comment?.type === 'yellow' ||
                   f.comment?.type === 'red') && (
                   <span
@@ -460,7 +470,7 @@ export default function Timeline({
                   </span>
                 )}
 
-                {showLabel[i] && (
+                {visible && showLabel[i] && (
                   <span className="mt" style={{ left: X(f.t) }}>
                     {f.t.toFixed(1)}s · {f.field[0].toUpperCase()}{f.preset ? ` · ${PRESETS[f.preset.id]?.label || f.preset.id}` : ' '}
                     <b style={{ color: '#00e5ff' }}>{joins(f)}</b>

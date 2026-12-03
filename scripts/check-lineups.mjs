@@ -125,8 +125,8 @@ const match = buildMatch(fixture, lineups, events, []);
 const repeated = buildMatch(fixture, lineups, events, []);
 assert.deepEqual(match.kfs[0].A, repeated.kfs[0].A, 're-simulation preserves the home kickoff layout');
 assert.deepEqual(match.kfs[0].B, repeated.kfs[0].B, 're-simulation preserves the away kickoff layout');
-const h2Restart = match.kfs.find((frame) => frame.initial && frame.half === 2);
-const repeatedH2 = repeated.kfs.find((frame) => frame.initial && frame.half === 2);
+const h2Restart = match.kfs.find((frame) => frame.ph === 'H2');
+const repeatedH2 = repeated.kfs.find((frame) => frame.ph === 'H2');
 assert.deepEqual(h2Restart.A, repeatedH2.A, 're-simulation preserves the second-half home restart layout');
 assert.deepEqual(h2Restart.B, repeatedH2.B, 're-simulation preserves the second-half away restart layout');
 const h1Visible = ['A', 'B'].reduce((sum, team) => sum + match.teams[team].players.filter((player, index) =>
@@ -141,6 +141,10 @@ for (const team of ['A', 'B']) {
   assert.equal(kickoff.length, players.length);
   for (let i = 0; i < match.teams[team].starterCount; i++) {
     const [x, y] = kickoff[i];
+    if (team === 'A' && match.kfs[0].hold === `A${i}`) {
+      assert.deepEqual(kickoff[i], [34, 52.5], 'Home forward starts at the center circle');
+      continue;
+    }
     const ownDepth = team === 'A' ? y : 105 - y;
     assert.ok(ownDepth <= 47, `${team}${i} remains in its own half`);
     assert.notEqual(y, 52.5, `${team}${i} avoids the halfway fallback`);
@@ -151,8 +155,12 @@ for (const team of ['A', 'B']) {
   }
 }
 
-assert.ok(h2Restart, 'second-half restart is marked as an opening frame');
+assert.ok(h2Restart, 'second-half restart keyframe exists');
+assert.equal(h2Restart.initial, undefined, 'second-half restart is not tagged as opening movement');
 assert.equal(h2Restart.sw, true);
+assert.equal(match.teams.B.players[+h2Restart.hold.slice(1)].role, 'FWD');
+assert.deepEqual(h2Restart.B[+h2Restart.hold.slice(1)], [34, 52.5],
+  'Away forward starts the second half at the center circle');
 const homeKeeper = match.teams.A.players.findIndex((player) => player.role === 'GK');
 assert.deepEqual(h2Restart.A[homeKeeper], [34, 99.5], 'second-half goalkeeper is the rotated starter-layout keeper');
 const awayKeeper = match.teams.B.players.findIndex((player) => player.role === 'GK');
@@ -166,7 +174,8 @@ assert.deepEqual(h2Restart.A[match.teams.A.players.findIndex((player) => player.
 for (const team of ['A', 'B']) {
   const outgoingIndex = team === 'A' ? 1 : -1;
   for (let index = 0; index < match.teams[team].starterCount; index++) {
-    if (index === outgoingIndex) continue;
+    if (index === outgoingIndex || h2Restart.hold === `${team}${index}` ||
+      match.kfs[0].hold === `${team}${index}`) continue;
     const h1 = match.kfs[0][team][index];
     assert.deepEqual(h2Restart[team][index], [68 - h1[0], 105 - h1[1]],
       `${team}${index} uses the 180-degree rotated kickoff layout`);

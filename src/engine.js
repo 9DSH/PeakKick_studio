@@ -534,7 +534,9 @@ function panel(ctx, x, y, w, h, accent = '#22d3ee') {
 }
 
 function commentatorAt(D, t, edit, sel) {
-  const substitutions = (frame) => frame?.htSubs?.length ? frame.htSubs : frame?.subs || [];
+  const substitutions = (frame) => D.evOn?.sub === false
+    ? []
+    : frame?.htSubs?.length ? frame.htSubs : frame?.subs || [];
   const selected = edit ? D.kfs[sel] : null;
   const subFrame = substitutions(selected).length
     ? selected
@@ -555,6 +557,13 @@ function commentatorAt(D, t, edit, sel) {
     const sub = subs[index];
     const incoming = D.teams[sub.i[0]]?.players?.[+sub.i.slice(1)] || {};
     const outgoing = D.teams[sub.o[0]]?.players?.[+sub.o.slice(1)] || {};
+    if (subFrame.comment?.displayText != null) {
+      return {
+        type: 'sub',
+        text: subFrame.comment.displayText,
+        substitution: null
+      };
+    }
     return {
       type: 'sub',
       substitution: {
@@ -564,7 +573,11 @@ function commentatorAt(D, t, edit, sel) {
     };
   }
 
-  return (selected || stAt(D, t)).comment || { type: 'info', text: '' };
+  const current = selected || stAt(D, t);
+  if (D.evOn?.sub === false && current.htSubs?.length && current.comment?.type === 'sub') {
+    return { type: 'info', text: 'Second half kick-off: teams swap ends' };
+  }
+  return current.comment || { type: 'info', text: '' };
 }
 
 function ui(ctx, D, t, edit, sel) {

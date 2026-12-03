@@ -213,6 +213,11 @@ for (const team of ['A', 'B']) {
 for (const team of ['A', 'B']) {
   const source = team === 'A' ? apiStarters : apiStarters.map((player) => ({ ...player, player_id: `away-${player.player_id}` }));
   source.forEach((player, index) => {
+    if (team === 'A' && apiMatch.kfs[0].hold === `A${index}`) {
+      assert.deepEqual(apiMatch.kfs[0].A[index], [34, 52.5],
+        'the Home forward starts at the center circle with the ball');
+      return;
+    }
     const expected = formationSlots('4-4-2')[index].ownHalfPos;
     const worldExpected = team === 'A' ? expected : [68 - expected[0], 105 - expected[1]];
     assert.ok(Math.abs(apiMatch.kfs[0][team][index][0] - worldExpected[0]) < 1e-6,
@@ -223,7 +228,8 @@ for (const team of ['A', 'B']) {
 }
 for (const half of [1, 2]) {
   const opening = apiMatch.kfs.filter((frame) => frame.initial && frame.half === half);
-  assert.equal(opening.length, 4, `half ${half} has one formation frame plus three movement frames`);
+  assert.equal(opening.length, half === 1 ? 4 : 3,
+    `half ${half} keeps its opening passes without classifying the restart as movement`);
   for (const frame of opening) {
     for (const team of ['A', 'B']) {
       const visible = apiMatch.teams[team].players.filter((player, index) =>

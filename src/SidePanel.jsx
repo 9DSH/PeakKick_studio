@@ -302,6 +302,26 @@ Return this shape (add your described narration events):
     </label>;
     return null;
   };
+  const setSimulationFrameVisibility = (key, visible) => upd((d) => {
+    d.meta = d.meta || {};
+    d.meta.simulationFrameVisibility = {
+      ...(d.meta.simulationFrameVisibility || {}),
+      [key]: visible
+    };
+  });
+  const editCommentary = (index, value, substitution) => upd((d) => {
+    const frame = d.kfs[index];
+    frame.comment = frame.comment || { type: 'info', text: '' };
+    if (substitution) {
+      if (value) frame.comment.displayText = value;
+      else delete frame.comment.displayText;
+    } else {
+      frame.comment.text = value;
+    }
+  });
+  const commentaryFrames = D.kfs
+    .map((frame, index) => ({ frame, index }))
+    .filter(({ frame }) => frame.comment);
   return (
     <aside className="side">
       <nav>{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</nav>
@@ -706,8 +726,91 @@ Return this shape (add your described narration events):
         </>}
       </>}
       {tab === 'ev' && <>
-        <SubTabs items={[['types','Event types'],['inventory','Event list']]} value={eventSub} onChange={setEventSub}/>
-        {eventSub==='types'?['sub','yellow','red'].map(kind=>{const list=(D.events||[]).filter(e=>kind==='sub'?e.kind==='sub':e.kind==='card'&&(kind==='red'?e.red:!e.red));const on=D.evOn?.[kind]!==false&&!(kind==='yellow'||kind==='red'&&D.evOn?.card===false);const key=kind==='sub'?'sub':'card';return <Section key={kind} title={kind==='sub'?'Substitutions':kind==='yellow'?'Yellow cards':'Red cards'}><label className="hint toggle-row"><input type="checkbox" checked={on} onChange={(e)=>{const m=setEvents(structuredClone(D),key,e.target.checked);upd(d=>setEvents(d,key,e.target.checked));setMsg(m)}}/>Enabled</label><small className="hint">{list.length} event(s) · {D.kfs.filter(f=>kind==='sub'?f.ev==='sub':kind==='yellow'?f.comment?.type==='yellow':f.comment?.type==='red').length} generated keyframes</small></Section>}):<Section title="Match events"><div className="mlist">{(D.events||[]).map((e,i)=>{const names=(e.swaps||[]).map(s=>{const p=D.teams[s.k]?.players[s.i];const o=D.teams[s.k]?.players[s.o];return `${p?.name||'#'+p?.n||'IN'} ↔ ${o?.name||'#'+o?.n||'OUT'}${s.m!=null?` (${s.m}')`:''}`}).join(', ')||e.text||'Card event';return <button className="mrow" key={e.id||i} onClick={()=>{const i=D.kfs.findIndex(k=>k.evId===e.id||(e.kind==='goal'&&k.comment?.type==='goal'&&k.minute===e.m));if(i>=0&&onSelectKeyframe)onSelectKeyframe(i);else setMsg(`Event at ${e.m}' has no matching keyframe`)}}><b>{e.m}'</b><small>{names}</small></button>})}</div></Section>}
+        <SubTabs items={ [['types','Event types'],['commentary','Commentary'],['inventory','Event list']] } value={eventSub} onChange={setEventSub}/>
+        {eventSub === 'types' ? <>
+          {['sub', 'yellow', 'red'].map((kind) => {
+            const list = (D.events || []).filter((event) =>
+              kind === 'sub' ? event.kind === 'sub' : event.kind === 'card' && (kind === 'red' ? event.red : !event.red)
+            );
+            const enabled = D.evOn?.[kind] !== false && !(kind === 'yellow' || kind === 'red' && D.evOn?.card === false);
+            const key = kind === 'sub' ? 'sub' : 'card';
+            const title = kind === 'sub' ? 'Substitutions' : kind === 'yellow' ? 'Yellow cards' : 'Red cards';
+            const count = D.kfs.filter((frame) =>
+              kind === 'sub' ? frame.ev === 'sub' || frame.htSubs?.length :
+                kind === 'yellow' ? frame.comment?.type === 'yellow' :
+                  frame.comment?.type === 'red'
+            ).length;
+            return <Section key={kind} title={title}>
+              <label className="hint toggle-row">
+                <input type="checkbox" checked={enabled} onChange={(event) => {
+                  const message = setEvents(structuredClone(D), key, event.target.checked);
+                  upd((d) => setEvents(d, key, event.target.checked));
+                  setMsg(message);
+                }} />
+                Enabled
+              </label>
+              <small className="hint">{list.length} event(s) · {count} keyframes</small>
+            </Section>;
+          })}
+          <Section title="Generated timeline keyframes">
+            {[
+              ['firstHalfOpening', '1st-half opening movements', (frame) => frame.initial && frame.half === 1 && frame.t > 0 && !frame.htSubs],
+              ['secondHalfOpening', '2nd-half opening movements', (frame) => frame.initial && frame.half === 2 && frame.t > 0 && !frame.htSubs && frame.ph !== 'H2'],
+              ['goals', 'Goals', (frame) => frame.ev === 'goal' || frame.goalFor || frame.comment?.type === 'goal'],
+              ['fittingIdle', 'Idle keyframes that fill the replay window', (frame) => ['stat-filler', 'time-filler'].includes(frame.generated?.source)]
+            ].map(([key, label, matches]) => {
+              const count = D.kfs.filter(matches).length;
+              return <div key={key}>
+                <label className="hint toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={D.meta?.simulationFrameVisibility?.[key] !== false}
+                    onChange={(event) => setSimulationFrameVisibility(key, event.target.checked)}
+                  />
+                  {label}
+                </label>
+                <small className="hint">{count} keyframe(s) · hidden from the timeline when disabled</small>
+              </div>;
+            })}
+          </Section>
+        </> : eventSub === 'commentary' ? <Section title="Commentary text">
+          <p className="hint">Edit the text shown in the commentator box for each keyframe. Substitutions keep their colored player layout unless you enter custom text.</p>
+          <div className="mlist">
+            {commentaryFrames.map(({ frame, index }) => {
+              const substitution = !!(frame.subs?.length || frame.htSubs?.length);
+              return <label className="mrow" key={index}>
+                <b>Keyframe {index + 1} · {frame.minute ?? 0}' · {frame.comment.type || 'info'}</b>
+                <input
+                  value={substitution ? frame.comment.displayText || '' : frame.comment.text || ''}
+                  placeholder={substitution ? 'Default: colored substitution names' : 'Commentary text'}
+                  onChange={(event) => editCommentary(index, event.target.value, substitution)}
+                />
+              </label>;
+            })}
+          </div>
+        </Section> : <Section title="Match events">
+          <div className="mlist">
+            {(D.events || []).map((event, index) => {
+              const names = (event.swaps || []).map((swap) => {
+                const incoming = D.teams[swap.k]?.players[swap.i];
+                const outgoing = D.teams[swap.k]?.players[swap.o];
+                const incomingName = incoming?.name || (incoming ? `#${incoming.n}` : 'IN');
+                const outgoingName = outgoing?.name || (outgoing ? `#${outgoing.n}` : 'OUT');
+                return `${incomingName} ↔ ${outgoingName}${swap.m != null ? ` (${swap.m}')` : ''}`;
+              }).join(', ') || event.text || 'Card event';
+              return <button className="mrow" key={event.id || index} onClick={() => {
+                const frameIndex = D.kfs.findIndex((frame) =>
+                  frame.evId === event.id || event.kind === 'goal' && frame.comment?.type === 'goal' && frame.minute === event.m
+                );
+                if (frameIndex >= 0 && onSelectKeyframe) onSelectKeyframe(frameIndex);
+                else setMsg(`Event at ${event.m}' has no matching keyframe`);
+              }}>
+                <b>{event.m}'</b>
+                <small>{names}</small>
+              </button>;
+            })}
+          </div>
+        </Section>}
       </>}
       {tab === 'ma' && <>
         <SubTabs items={[['teams','Teams'],['display','Display']]} value={matchSub} onChange={setMatchSub}/>

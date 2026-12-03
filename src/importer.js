@@ -929,6 +929,10 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       ? base.A[i][1]
       : 105 - base.B[i][1];
 
+  const forwardOf = (atk) => active[atk].find((i) => playerRole(atk, i) === 'FWD') ??
+    active[atk].filter((i) => i !== gk[atk]).sort((a, b) => fwd(atk, b) - fwd(atk, a))[0] ??
+    active[atk][0] ?? null;
+
   const pickChain = (atk, n, seed, last, avoid) => {
     // Select players from deeper midfield to the front.
     // Pass between different players.
@@ -998,7 +1002,10 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     dA0,
     dA1,
     first,
-    frameDuration = passPlan.dt
+    frameDuration = passPlan.dt,
+    generatedSource = null,
+    fieldOverride = null,
+    sourceCarrier = null
   ) => {
     // One keyframe per pass.
     // The ball changes owner with every pass.
@@ -1046,16 +1053,17 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       K(
         frameDuration,
         Math.max(curMin, mA + (mB - mA) * u),
-        fieldOf(atk),
+        fieldOverride || fieldOf(atk),
         pos,
         {
           actor: id,
           hold: id,
           movements,
+          ...(generatedSource ? { generated: { source: generatedSource } } : {}),
           comment: {
-            type: j ? 'pass' : 'info',
-            text: j
-              ? `Pass: ${nm(atk, ids[j - 1])} finds ${nm(atk, h)}`
+            type: j || sourceCarrier ? 'pass' : 'info',
+            text: j || sourceCarrier
+              ? `Pass: ${nm(atk, j ? ids[j - 1] : sourceCarrier)} finds ${nm(atk, h)}`
               : first
           }
         }
@@ -1093,7 +1101,9 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
         Math.max(m0, m1 - 1.6),
         6,
         16,
-        `${name[atk]} keep the ball and look for an opening`
+        `${name[atk]} keep the ball and look for an opening`,
+        passPlan.dt,
+        'time-filler'
       );
     }
 
@@ -1246,7 +1256,9 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       if (gk[sk] === oi) gk[sk] = ni;
     });
 
+    const awayForward = forwardOf('B');
     const restart = copy();
+    if (awayForward != null) restart.B[awayForward] = [34, 52.5];
 
     ['A', 'B'].forEach((k) => {
       restart[k].forEach((q) => {
@@ -1274,9 +1286,10 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
               i: P(s.k, s.i),
               k: s.k
             })),
-            actor: P(made[0].k, made[0].i)
           }
         : {}),
+      actor: awayForward == null ? null : P('B', awayForward),
+      hold: awayForward == null ? null : P('B', awayForward),
 
       comment: made.length
         ? {
@@ -1287,16 +1300,16 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
             type: 'info',
             text: 'Second half kick-off: teams swap ends'
           },
-      initial: true,
       half: 2
     });
 
     const h2Early = evs.find((e) => e.m >= 45 && e.m <= 48);
-    const h2InitialCount = 3;
-    const h2Chain = pickChain('B', h2InitialCount, 4500 + evs.length, null, gk.B);
-    if (h2Chain.length === h2InitialCount) {
+    const h2InitialCount = Math.max(1, Math.round(initialSequenceSeconds));
+    const h2Chain = pickChain('B', h2InitialCount, 4500 + evs.length, null, awayForward ?? gk.B);
+    if (awayForward != null && h2Chain.length === h2InitialCount) {
       emitChain('B', h2Chain, 45, h2Early ? h2Early.m : 45 + initialSequenceSeconds, 6, 14,
-        'Away keep the ball from the second-half kick-off', initialSequenceSeconds / h2InitialCount);
+        'Away keep the ball from the second-half kick-off', initialSequenceSeconds / h2InitialCount,
+        null, 'full', P('B', awayForward));
       kfs.slice(-h2InitialCount).forEach((frame) => {
         frame.initial = true;
         frame.half = 2;
@@ -1311,9 +1324,15 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
 
   // ---------- Match simulation ----------
 
+  const homeForward = forwardOf('A');
+  ball = [34, 52.5];
   const kickoff = copy();
+  if (homeForward != null) kickoff.A[homeForward] = [34, 52.5];
 
   K(0, 0, 'full', kickoff, {
+    actor: homeForward == null ? null : P('A', homeForward),
+    hold: homeForward == null ? null : P('A', homeForward),
+    ball: [34, 52.5],
     comment: {
       type: 'info',
       text: `Kick-off: ${name.A} (${L.A.formation}) v ${name.B} (${L.B.formation})`
@@ -1322,11 +1341,12 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     half: 1
   });
   const firstRealEvent = evs.find((e) => e.m <= 3 && ['Goal', 'Card', 'subst'].includes(e.type));
-  const initialCount = 3;
-  const homeKickoff = pickChain('A', initialCount, 17, null, gk.A);
-  if (homeKickoff.length === initialCount) {
+  const initialCount = Math.max(1, Math.round(initialSequenceSeconds));
+  const homeKickoff = pickChain('A', initialCount, 17, null, homeForward);
+  if (homeForward != null && homeKickoff.length === initialCount) {
     emitChain('A', homeKickoff, 0, firstRealEvent ? firstRealEvent.m : initialSequenceSeconds,
-      6, 14, 'Home keep the ball from kick-off', initialSequenceSeconds / initialCount);
+      6, 14, 'Home keep the ball from kick-off', initialSequenceSeconds / initialCount,
+      null, 'full', P('A', homeForward));
     kfs.slice(-initialCount).forEach((frame) => {
       frame.initial = true;
       frame.half = 1;
@@ -1928,6 +1948,12 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       showNames: true,
       fit: 'stretch',
       bigLabel: 'Corners',
+      simulationFrameVisibility: {
+        firstHalfOpening: true,
+        secondHalfOpening: true,
+        goals: true,
+        fittingIdle: true
+      },
       lineupWarnings,
       formationLayoutVersion: 1,
       lineupRepaired: {

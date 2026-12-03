@@ -472,16 +472,19 @@ export function allocateReplayBudget(D) {
   const maxFramesEnd = REPLAY_END;
   if (!D.kfs?.length || D.kfs.at(-1).t <= maxFramesEnd) return warnings;
   const idle = D.kfs.map((frame, index) => ({ frame, index }))
-    .filter(({ frame }) => !frame.manual?.modified && (!frame.preset || frame.generated?.source === 'stat-filler') && !isFixedFrame(frame) &&
+    .filter(({ frame }) => !frame.initial && !frame.manual?.modified &&
+      (!frame.preset || frame.generated?.source === 'stat-filler') && !isFixedFrame(frame) &&
       ['info', 'pass', 'run', 'shot'].includes(frame.comment?.type))
     .sort((a, b) => {
-      const priority = (frame) => frame.initial ? -2 : frame.generated?.source === 'stat-filler' ? -1 : frame.comment?.type === 'info' ? 0 : frame.comment?.type === 'pass' ? 1 : 2;
+      const priority = (frame) => frame.generated?.source === 'time-filler' ? -2 :
+        frame.generated?.source === 'stat-filler' ? -1 :
+          frame.comment?.type === 'info' ? 0 : frame.comment?.type === 'pass' ? 1 : 2;
       return priority(a.frame) - priority(b.frame);
     });
   const removed = new Set();
   let candidate = [...D.kfs];
   for (const item of idle) {
-    if (candidate.at(-1).t <= maxFramesEnd) break;
+    if ((candidate.length - 1) * 0.1 <= maxFramesEnd) break;
     removed.add(item.frame.id);
     candidate = candidate.filter((frame) => !removed.has(frame.id));
   }
@@ -492,7 +495,7 @@ export function allocateReplayBudget(D) {
   const gaps = D.kfs.slice(1).map((frame, index) => Math.max(0.1, frame.t - D.kfs[index].t));
   const minimum = gaps.length * 0.1;
   if (minimum > maxFramesEnd) {
-    warnings.push('Replay cannot fit within 60 seconds without removing protected goals, cards, or substitutions.');
+    warnings.push('Replay remains over 60 seconds after removing idle keyframes. Protected events and opening sequences were kept; edit the timeline to shorten it.');
     return warnings;
   }
   const start = Math.min(Math.max(0, Number(D.kfs[0].t) || 0), maxFramesEnd - minimum);

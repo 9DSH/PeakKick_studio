@@ -336,7 +336,7 @@ export default function App() {
     }
     const empty = {
       schemaVersion: 2,
-      meta: { showNames: true, fit: 'stretch', bigLabel: 'Corners' },
+      meta: { showNames: true, fit: 'stretch', bigLabel: 'Corners', simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true } },
       teams: {
         A: { name: 'HOME', color: '#00e5ff', players: [] },
         B: { name: 'AWAY', color: '#f5c542', players: [] }
