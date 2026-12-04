@@ -18,7 +18,16 @@ import {
 } from './simulation.js';
 import { MAX_SECONDS, buildMatch } from './importer.js';
 import { buildPreset } from './presets.js';
-import { yAtDepth } from './presetUtils.js';
+import {
+  cameraFieldFor,
+  frameSw,
+  goalBallPoint,
+  mirrorPoint,
+  normalizeSecondHalfFrames,
+  setFrameOrientation,
+  sideDefendingHalf,
+  yAtDepth
+} from './orientation.js';
 import { allocateReplayBudget, mergeNarration } from './narrationMerge.js';
 
 const LS = 'peakkick-studio-v3';
@@ -30,6 +39,7 @@ export default function App() {
       const s = JSON.parse(localStorage.getItem(LS));
       if (s?.kfs?.[0]?.field) {
         s.schemaVersion = s.schemaVersion || 2;
+        s.kfs = normalizeSecondHalfFrames(s.kfs);
         s.narration = s.narration || [];
         s.pendingNarration = s.pendingNarration || null;
         if (s.source?.lineups && s.meta?.formationLayoutVersion !== 1) {
@@ -59,6 +69,7 @@ export default function App() {
   const [presetPickSlot, setPresetPickSlot] = useState(null);
   const [presetPicked, setPresetPicked] = useState(null);
   const [pendingPlacement, setPendingPlacement] = useState(null);
+  const [swapOnlyThis, setSwapOnlyThis] = useState(false);
 
   const [msg, setMsg] = useState(
     'Click a dot, then click the pitch to move it. To give the ball to a player: click the ball, then click the player. Right-click or Esc deselects.'
@@ -466,7 +477,8 @@ export default function App() {
 
       upd((d) => {
         const p = d.teams[k].players[exactIndex], f = d.kfs[sel], b = bAt(d, f);
-        const half = f.field !== 'full', up = (f.field === 'away') !== !!f.sw;
+        const half = f.field !== 'full';
+        const up = sideDefendingHalf(f.field === 'away' ? 'B' : 'A', frameSw(f)) === 'top';
         let y = b[1] + (b[1] > 52.5 ? -6 : 6);
         if (half) y = up ? Math.max(y, 56) : Math.min(y, 49);   // inside the visible half
         const spot = [+cl(b[0] + 7, 6, 62).toFixed(1), +cl(y, 4, 101).toFixed(1)];
@@ -484,9 +496,9 @@ export default function App() {
           frame.hidden = (frame.hidden || []).filter((hiddenId) => hiddenId !== id);
           if (!frame.hidden.length) delete frame.hidden;
           if (placement === 'click') {
-            frame[k][exactIndex] = frame.sw === f.sw
+            frame[k][exactIndex] = frameSw(frame) === frameSw(f)
               ? [...spot]
-              : [68 - spot[0], 105 - spot[1]];
+              : mirrorPoint(spot);
             frame.manual = {
               ...(frame.manual || {}),
               modified: true,
@@ -494,7 +506,7 @@ export default function App() {
               players: [...new Set([...(frame.manual?.players || []), id])]
             };
           } else {
-            frame[k][exactIndex] = positionForFormationSlot(slot, k, !!frame.sw);
+            frame[k][exactIndex] = positionForFormationSlot(slot, k, frameSw(frame));
           }
         });
         if (placement === 'formation') {
@@ -544,7 +556,7 @@ export default function App() {
       });
 
       d.kfs.forEach((f) => f[k].push(
-        slot ? positionForFormationSlot(slot, k, !!f.sw) : [34, -6]
+        slot ? positionForFormationSlot(slot, k, frameSw(f)) : [34, -6]
       ));
     });
 
@@ -586,7 +598,7 @@ export default function App() {
           const ball = bAt(d, frame);
           let y = ball[1] + (ball[1] > 52.5 ? -6 : 6);
           if (frame.field !== 'full') {
-            const attacksUp = (frame.field === 'away') !== !!frame.sw;
+            const attacksUp = sideDefendingHalf('B', frameSw(frame)) === 'top';
             y = attacksUp ? Math.max(y, 56) : Math.min(y, 49);
           }
           frame[team][index] = [cl(ball[0] + 7, 6, 62), cl(y, 4, 101)];
@@ -618,7 +630,7 @@ export default function App() {
       if (!position || position[0] < 0 || position[0] > 68 || position[1] < 0 || position[1] > 105) return;
       const depth = role === 'GK' ? 5.5 : role === 'DEF' ? 28 : role === 'FWD' ? 76 : 52.5;
       if (role === 'GK') position[0] = 34;
-      position[1] = yAtDepth(team, depth, !!frame.sw);
+      position[1] = yAtDepth(team, depth, frameSw(frame));
     };
     upd((d) => {
       const player = d.teams[team].players[index];
@@ -689,8 +701,8 @@ export default function App() {
 
   const insertPreset = (presetId, side, params) => {
     const anchor = D.kfs[sel];
-    const sw = !!anchor.sw;
-    const field = side === 'A' ? 'away' : 'home';
+    const sw = frameSw(anchor);
+    const field = cameraFieldFor(side === 'A' ? 'B' : 'A');
     const group = `manual-${presetId}-${Date.now()}`;
     const built = buildPreset(presetId, {
       side, sw, field, minute: anchor.minute, startT: anchor.t, nextId: newId(D),
@@ -749,14 +761,19 @@ export default function App() {
     const firstIndex = D.kfs.findIndex((frame) => frame.preset?.group === group);
     const anchor = D.kfs[Math.max(0, firstIndex - 1)];
     const first = oldFrames[0];
+    const target = D.kfs[sel]?.preset?.group === group ? D.kfs[sel] : first;
     const side = first.goalFor || first.actor?.[0] || first.hold?.[0] || 'A';
     const apiGoal = oldFrames.find((frame) => frame.goalFor);
     const params = { ...(editedParams || first.preset.params || {}) };
     if (apiGoal) params.outcome = 'goal';
+    const targetSw = frameSw(target);
+    const sourcePositions = frameSw(anchor) === targetSw
+      ? { A: anchor.A, B: anchor.B }
+      : { A: anchor.A.map(mirrorPoint), B: anchor.B.map(mirrorPoint) };
     const built = buildPreset(first.preset.id, {
-      side, sw: !!first.sw, field: side === 'A' ? 'away' : 'home', minute: first.minute,
+      side, sw: targetSw, field: target.field || cameraFieldFor(side === 'A' ? 'B' : 'A'), minute: target.minute,
       startT: anchor.t, nextId: newId(D), group, teams: D.teams,
-      positions: { A: anchor.A, B: anchor.B },
+      positions: sourcePositions,
       score: anchor.score,
       stats: anchor.stats,
       manualPlayers: anchor.manual?.players || []
@@ -780,7 +797,8 @@ export default function App() {
       last.score = structuredClone(apiGoal.score);
       last.stats = structuredClone(apiGoal.stats);
       last.comment = structuredClone(apiGoal.comment);
-      last.ball = structuredClone(apiGoal.ball);
+      last.sw = targetSw;
+      last.ball = goalBallPoint(apiGoal.goalFor, targetSw, apiGoal.ball?.[0] ?? 34);
     }
     const next = structuredClone(D);
     const indexes = next.kfs.map((frame, index) => frame.preset?.group === group ? index : -1).filter((index) => index >= 0);
@@ -907,6 +925,39 @@ export default function App() {
     );
   };
 
+  const swapSides = (index, onlyThis = false) => {
+    const next = structuredClone(D);
+    if (!next.kfs[index]) return;
+    const start = index;
+    let secondHalfStart = next.kfs.findIndex((frame) =>
+      frame.ph === 'H2' || frame.half === 2 || frame.sl === '2H'
+    );
+    if (secondHalfStart < 0) {
+      secondHalfStart = next.kfs.findIndex((frame) =>
+        frame.ph !== 'HT' && Number(frame.minute) > 45
+      );
+    }
+    const inSecondHalf = secondHalfStart >= 0 && index >= secondHalfStart;
+    const isBoundary = (frame) => !inSecondHalf &&
+      (frame.ph === 'HT' || frame.ph === 'H2');
+    const end = onlyThis ? index + 1 : next.kfs.findIndex((frame, frameIndex) =>
+      frameIndex > start && isBoundary(frame)
+    );
+    const stop = end < 0 ? next.kfs.length : end;
+    const targetSw = !frameSw(next.kfs[index]);
+    for (let frameIndex = start; frameIndex < stop; frameIndex++) {
+      next.kfs[frameIndex] = setFrameOrientation(
+        next.kfs[frameIndex],
+        targetSw,
+        true,
+        onlyThis
+      );
+    }
+    setD(next);
+    const defending = sideDefendingHalf('A', targetSw);
+    setMsg(`Home now defends the ${defending} goal. Sides swapped from keyframe ${index + 1}.`);
+  };
+
   const attach = (id) => {
     upd((d) => {
       const k = d.kfs[sel];
@@ -992,6 +1043,9 @@ export default function App() {
         setMsg={setMsg}
         delPlayer={delPlayer}
         onField={setField}
+        onSwapSides={swapSides}
+        swapOnlyThis={swapOnlyThis}
+        onSwapOnlyThisChange={setSwapOnlyThis}
         onImport={importMatch}
         onNarration={(n) => {
           upd((d) => {
@@ -1028,6 +1082,9 @@ export default function App() {
         onSel={pick}
         onTime={setTime}
         onField={setField}
+        onSwapSides={swapSides}
+        swapOnlyThis={swapOnlyThis}
+        onSwapOnlyThisChange={setSwapOnlyThis}
         onScrub={(t) => {
           if (!pb.current.on) {
             setMode('scrub');

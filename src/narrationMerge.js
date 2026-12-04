@@ -2,6 +2,16 @@ import { MAX_SECONDS } from './importer.js';
 import { buildPreset, PRESETS } from './presets.js';
 import { normalizeNarration, resolvePlayer, validateNarration } from './narration.js';
 import { ensureFormationResetKeyframes } from './simulation.js';
+import { inView, view } from './engine.js';
+import {
+  cameraFieldAtY,
+  cameraFieldFor,
+  frameSw,
+  goalBallPoint,
+  mirrorPoint,
+  normalizeSecondHalfFrames,
+  sideDefendingHalf
+} from './orientation.js';
 
 const REPLAY_END = MAX_SECONDS - 1.2;
 const clone = (value) => structuredClone(value);
@@ -94,11 +104,17 @@ function seededCounterChoice(D, goal) {
   return idleGap <= 3 && scorePoss < 45 && random < 0.5;
 }
 
-function eventContext(D, event, index, anchorIndex, group) {
+function eventContext(D, event, index, anchorIndex, group, targetIndex = anchorIndex) {
   const anchor = D.kfs[anchorIndex] || D.kfs[0];
   const side = sideKey(event.side);
-  const sw = Boolean(anchor.sw);
-  const field = side === 'A' ? 'away' : 'home';
+  const target = D.kfs[targetIndex] || anchor;
+  const sw = frameSw(target);
+  const positions = { A: anchor.A, B: anchor.B };
+  if (frameSw(anchor) !== sw) {
+    positions.A = anchor.A.map(mirrorPoint);
+    positions.B = anchor.B.map(mirrorPoint);
+  }
+  const field = target.field || cameraFieldFor(side === 'A' ? 'B' : 'A');
   return {
     side,
     sw,
@@ -108,12 +124,39 @@ function eventContext(D, event, index, anchorIndex, group) {
     nextId: Math.max(0, ...D.kfs.map((frame) => Number(frame.id) || 0)) + index * 100,
     group,
     teams: D.teams,
-    positions: { A: anchor.A, B: anchor.B },
+    positions,
     score: anchor.score,
     stats: anchor.stats,
     manualPlayers: anchor.manual?.players || [],
     presetId: event.preset
   };
+}
+
+function hasCameraReadyGoalSequence(D, frames, team, sw) {
+  const sequence = frames.filter((frame) =>
+    ['pass', 'shot', 'goal'].includes(frame.comment?.type)
+  );
+  const passFrames = sequence.filter((frame) => frame.comment?.type === 'pass');
+  if (passFrames.length < 2 || !sequence.some((frame) => frame.comment?.type === 'shot')) return false;
+  const defender = team === 'A' ? 'B' : 'A';
+  const keeperIndex = D.teams[defender]?.players?.findIndex((player) =>
+    /gk|goalkeeper/i.test(`${player.role || ''} ${player.position || ''}`)
+  ) ?? -1;
+  if (keeperIndex < 0) return false;
+  return sequence.every((frame) => {
+    if (frameSw(frame) !== sw || !Array.isArray(frame.ball)) return false;
+    const field = cameraFieldAtY(frame.ball[1], sw);
+    if (frame.field !== field) return false;
+    const camera = view(field, 'stretch', sw);
+    const actor = frame.actor;
+    const actorTeam = actor?.[0];
+    const actorIndex = Number(actor?.slice(1));
+    const actorPosition = ['A', 'B'].includes(actorTeam) ? frame[actorTeam]?.[actorIndex] : null;
+    if (!Array.isArray(actorPosition) || !inView(camera, actorPosition, 2.5)) return false;
+    if (frame.comment?.type === 'goal') return inView(camera, frame[defender]?.[keeperIndex], 2.5);
+    return inView(camera, frame.ball, 2.5) &&
+      (frame.comment?.type !== 'shot' || inView(camera, frame[defender]?.[keeperIndex], 2.5));
+  });
 }
 
 function goalReplacement(D, apiEvent, narrationEvent, index, warnings) {
@@ -135,47 +178,34 @@ function goalReplacement(D, apiEvent, narrationEvent, index, warnings) {
       return;
     }
     const goalFrame = D.kfs[targetIndex];
-    const passCount = window.length > 1 ? Math.max(2, Math.min(4, window.length)) : 3;
+    const sw = frameSw(goalFrame);
     const team = apiEvent.team || side || 'A';
     const players = D.teams[team]?.players || [];
-    const scorerIndex = apiEvent.i != null ? apiEvent.i :
-      players.findIndex((player, playerIndex) => player.role !== 'GK' && playerIndex > 0);
-    const ids = Array.from({ length: passCount }, (_, passIndex) =>
-      `${team}${Math.max(0, (scorerIndex + passIndex) % Math.max(1, players.length))}`);
-    const uniqueIds = [...new Set(ids)].filter((id) => id !== `${team}${scorerIndex}`);
-    const chain = uniqueIds.length >= 2 ? uniqueIds.slice(0, 2) : [`${team}0`, `${team}${Math.max(1, scorerIndex)}`];
-    const carriers = [...chain, `${team}${Math.max(0, scorerIndex)}`];
-    let nextId = Math.max(0, ...D.kfs.map((frame) => Number(frame.id) || 0)) + 1;
-    const generated = carriers.map((carrier, carrierIndex) => {
-      const frame = clone(goalFrame);
-      frame.id = carrierIndex === carriers.length - 1 ? goalFrame.id : (D.kfs[anchorIndex + 1 + carrierIndex]?.id ?? nextId++);
-      const anchorTime = Number(D.kfs[anchorIndex]?.t || 0);
-      const goalTime = Number(goalFrame.t || anchorTime + 2);
-      frame.t = +(anchorTime + (goalTime - anchorTime) * (carrierIndex + 1) / carriers.length).toFixed(2);
-      frame.minute = Number(apiEvent.m);
-      frame.actor = carrier;
-      frame.hold = carrier;
-      frame.generated = { source: 'api', sequence: 'generic-goal' };
-      frame.comment = {
-        type: carrierIndex === carriers.length - 1 ? 'goal' : 'pass',
-        text: carrierIndex === carriers.length - 1 ? `GOAL! ${apiEvent.scorer || 'Scorer'}` :
-          `Pass: ${carriers[carrierIndex - 1] || 'midfield'} finds ${carrier}`
-      };
-      if (carrierIndex === carriers.length - 1) {
-        frame.goalFor = team;
-        frame.ev = 'goal';
-        frame.evId = apiEvent.id;
-        frame.ball = (team === 'A') !== !!goalFrame.sw ? [34, 106.2] : [34, -1.2];
-      }
-      return frame;
-    });
-    const start = anchorIndex + 1;
-    D.kfs.splice(start, targetIndex - start + 1, ...generated);
-    for (let i = start + generated.length; i < D.kfs.length; i++) {
-      if (D.kfs[i].t <= D.kfs[i - 1].t) D.kfs[i].t = +(D.kfs[i - 1].t + 0.1).toFixed(2);
+    const outfield = players.map((player, playerIndex) => ({ player, playerIndex }))
+      .filter(({ player }) => !/gk|goalkeeper/i.test(`${player.role || ''} ${player.position || ''}`))
+      .map(({ playerIndex }) => playerIndex);
+    if (!outfield.length) {
+      warnings.push(`No outfield player was available to build the API goal sequence at ${apiEvent.m}'.`);
+      return;
     }
-    warnings.push(`Expanded API goal at ${apiEvent.m}' with a generic pass/shot/goal sequence.`);
-    return;
+    const sequenceStart = window.findIndex((frame) =>
+      ['pass', 'shot'].includes(frame.comment?.type) &&
+      Math.abs(Number(frame.minute || 0) - Number(apiEvent.m)) <= 2
+    );
+    if (sequenceStart >= 0 &&
+      hasCameraReadyGoalSequence(D, window.slice(sequenceStart), team, sw)) return;
+    const scorerIndex = outfield.includes(apiEvent.i) ? apiEvent.i : outfield.at(-1);
+    narrationEvent = {
+      ...(narrationEvent || {}),
+      side: team,
+      preset: 'buildUp',
+      params: {
+        ...(narrationEvent?.params || {}),
+        outcome: 'goal',
+        scorer: `${team}${scorerIndex}`,
+        passes: 3
+      }
+    };
   }
   if (!apiEvent.missed && !apiEvent.penalty && !narrationEvent?.preset) return;
   const preset = apiEvent.missed || apiEvent.penalty ? 'penalty' : narrationEvent.preset;
@@ -205,10 +235,16 @@ function goalReplacement(D, apiEvent, narrationEvent, index, warnings) {
   const anchorIndex = D.kfs.slice(0, targetIndex).map((frame, frameIndex) =>
     isFixedFrame(frame) || frame.preset || frame.manual?.modified || frame.narrated ? frameIndex : -1
   ).filter((frameIndex) => frameIndex >= 0).at(-1) ?? 0;
-  const temp = eventContext(D, { ...apiEvent, ...narrationEvent, side }, index, anchorIndex, `narration-${index}`);
+  const temp = eventContext(D, { ...apiEvent, ...narrationEvent, side }, index, anchorIndex, `narration-${index}`, targetIndex);
   const generated = buildPreset(preset, temp, params);
   generated.warnings.forEach((warning) => warnings.push(`Event ${index + 1}: ${warning}`));
   if (!generated.length) return;
+  generated.forEach((frame) => {
+    if (frame.sw !== frameSw(D.kfs[targetIndex])) {
+      throw new Error(`Goal preset orientation mismatch at ${apiEvent.m}'.`);
+    }
+    frame.field = cameraFieldAtY(frame.ball[1], frame.sw);
+  });
 
   const startIndex = anchorIndex + 1;
   const window = D.kfs.slice(startIndex, targetIndex + 1);
@@ -235,17 +271,21 @@ function goalReplacement(D, apiEvent, narrationEvent, index, warnings) {
   final.score = clone(goalFrame.score);
   final.stats = clone(goalFrame.stats);
   final.minute = goalFrame.minute;
-  final.sw = goalFrame.sw;
-  final.field = goalFrame.field;
+  if (final.sw !== frameSw(goalFrame)) {
+    throw new Error(`Goal preset orientation mismatch at ${apiEvent.m}'.`);
+  }
   if (goalFrame.sl !== undefined) final.sl = goalFrame.sl;
   if (goalFrame.ph !== undefined) final.ph = goalFrame.ph;
   if (goalFrame.ev !== undefined) final.ev = goalFrame.ev;
   final.evId = apiEvent.id || goalFrame.evId;
   final.actor = goalFrame.actor || final.actor;
-  final.ball = clone(goalFrame.ball);
+  final.ball = goalFrame.goalFor || !apiEvent.missed
+    ? goalBallPoint(goalFrame.goalFor || side, final.sw, goalFrame.ball?.[0] ?? 34)
+    : clone(goalFrame.ball);
   final.pen = goalFrame.pen || apiEvent.penalty || final.pen;
   if (!apiEvent.missed) final.goalFor = goalFrame.goalFor || side;
   else delete final.goalFor;
+  final.field = final.goalFor ? cameraFieldAtY(final.ball[1], final.sw) : goalFrame.field;
   if (goalFrame.og !== undefined) final.og = goalFrame.og;
   if (goalFrame.comment?.type === 'goal' || apiEvent.missed) {
     final.comment = goalFrame.comment?.type === 'goal'
@@ -265,14 +305,20 @@ function insertNarratedEvent(D, event, index, warnings) {
     warnings.push(`Event ${index + 1}: invalid team side; event was not merged.`);
     return;
   }
-  const nearest = D.kfs.reduce((best, frame, frameIndex) =>
-    Math.abs(Number(frame.minute || 0) - minute) < Math.abs(Number(D.kfs[best]?.minute || 0) - minute) ? frameIndex : best, 0);
+  const nearest = D.kfs.reduce((best, frame, frameIndex) => {
+    if (minute >= 45 && frame.ph === 'HT') return best;
+    const delta = Math.abs(Number(frame.minute || 0) - minute);
+    const bestDelta = Math.abs(Number(D.kfs[best]?.minute || 0) - minute);
+    return delta <= bestDelta ? frameIndex : best;
+  }, 0);
   const fixedBefore = D.kfs.slice(0, nearest + 1).map((frame, i) => isFixedFrame(frame) ? i : -1).filter((i) => i >= 0).at(-1) ?? -1;
   const available = D.kfs.map((frame, frameIndex) => ({ frame, frameIndex }))
     .filter(({ frame, frameIndex }) => frameIndex > fixedBefore && !isFixedFrame(frame) && !frame.preset && !frame.narrated &&
       Math.abs(Number(frame.minute || 0) - minute) <= 2)
     .sort((a, b) => Math.abs(Number(a.frame.minute || 0) - minute) - Math.abs(Number(b.frame.minute || 0) - minute));
-  const preset = buildPreset(event.preset, eventContext(D, event, index, nearest, `narration-${index}`), event.params || {});
+  const targetIndex = available[0]?.frameIndex ?? nearest;
+  const anchorIndex = available.length ? Math.max(0, fixedBefore) : nearest;
+  const preset = buildPreset(event.preset, eventContext(D, event, index, anchorIndex, `narration-${index}`, targetIndex), event.params || {});
   preset.warnings.forEach((warning) => warnings.push(`Event ${index + 1}: ${warning}`));
   if (!preset.length) return;
   if ((event.params || {}).outcome === 'goal') {
@@ -280,8 +326,8 @@ function insertNarratedEvent(D, event, index, warnings) {
     preset.forEach((frame) => {
       if (frame.goalFor) {
         delete frame.goalFor;
-        frame.score = [...(D.kfs[nearest].score || [0, 0])];
-        frame.ball = [34, 98];
+        frame.score = [...(D.kfs[targetIndex].score || [0, 0])];
+        frame.ball = [34, sideDefendingHalf(side, frameSw(D.kfs[nearest])) === 'bottom' ? 98 : 7];
         frame.hold = frame.actor;
         frame.comment = { type: 'shot', text: 'Shot saved; no API goal recorded' };
         frame.outcome = 'saved';
@@ -307,9 +353,9 @@ function insertNarratedEvent(D, event, index, warnings) {
     });
     return;
   }
-  const anchorIndex = nearest;
-  const anchor = D.kfs[anchorIndex];
-  const insertionIndex = Number(anchor.minute || 0) <= minute ? anchorIndex + 1 : anchorIndex;
+  const insertionAnchorIndex = nearest;
+  const anchor = D.kfs[insertionAnchorIndex];
+  const insertionIndex = Number(anchor.minute || 0) <= minute ? insertionAnchorIndex + 1 : insertionAnchorIndex;
   const duration = Math.max(0, preset.at(-1).t - anchor.t);
   const inserted = preset.map((frame, frameIndex) => ({
     ...clone(frame),
@@ -444,9 +490,14 @@ function addStatFiller(D, warnings) {
     const group = `stat-filler-${team}-${selected.frame.minute}-${selected.index}`;
     const shooterIndex = D.teams[team].players.findIndex((player, index) => index > 0 && !/gk|goalkeeper/i.test(player.role || player.position || ''));
     const fill = buildPreset('longShot', {
-      side: team, sw: !!selected.frame.sw, field: selected.frame.field,
+      side: team, sw: frameSw(selected.frame), field: selected.frame.field,
       minute: selected.frame.minute, startT: selected.frame.t, group,
-      teams: D.teams, positions: { A: anchor.A, B: anchor.B }, score: selected.frame.score
+      teams: D.teams,
+      positions: {
+        A: frameSw(anchor) === frameSw(selected.frame) ? anchor.A : anchor.A.map(mirrorPoint),
+        B: frameSw(anchor) === frameSw(selected.frame) ? anchor.B : anchor.B.map(mirrorPoint)
+      },
+      score: selected.frame.score
     }, { outcome: 'saved', shooter: `${team}${Math.max(1, shooterIndex)}` });
     if (!fill.length) continue;
     const generated = fill.map((frame) => ({
@@ -559,6 +610,7 @@ export function mergeNarration(matchD, narration) {
 
   applyRawKeyframes(D, document.kfs, goals, warnings);
   addStatFiller(D, warnings);
+  D.kfs = normalizeSecondHalfFrames(D.kfs);
   ensureFormationResetKeyframes(D);
   if (D.meta?.autoFitOnSimulate !== false) {
     allocateReplayBudget(D).forEach((warning) => warnings.push(warning));

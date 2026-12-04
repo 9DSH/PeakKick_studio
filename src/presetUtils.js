@@ -1,3 +1,5 @@
+import { depthOf, yAtDepth } from './orientation.js';
+
 export const PITCH = Object.freeze({ width: 68, length: 105 });
 export const MAX_PLAYER_SPEED = 8;
 export const GOALKEEPER_DEPTH_M = 5.5;
@@ -6,11 +8,6 @@ export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const lerp = (a, b, amount) => a + (b - a) * amount;
 export const shift = (pos, amount, centerX = 34) =>
   pos.map((q) => [clamp(centerX + (q[0] - centerX) * amount, 0, 68), clamp(q[1], 0, 105)]);
-
-export const dir = (side, sw = false) => ((side === 'A') !== !!sw ? 1 : -1);
-export const depthOf = (side, q, sw = false) => dir(side, sw) > 0 ? q[1] : 105 - q[1];
-export const yAtDepth = (side, depth, sw = false) =>
-  dir(side, sw) > 0 ? clamp(depth, 0, 105) : 105 - clamp(depth, 0, 105);
 
 export function pressureMoves(pos, defendingSide, carrier, receiver, duration = 1, keeperIndex = 0, sw = false) {
   const moves = {};

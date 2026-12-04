@@ -94,6 +94,7 @@ body{display:block;min-width:0;min-height:0}
 .preset-bracket{position:absolute;top:27px;height:7px;border-top:2px solid #a78bfa;border-left:2px solid #a78bfa;border-right:2px solid #a78bfa;border-radius:4px 4px 0 0;z-index:1;pointer-events:none}
 .preset-bracket span{position:absolute;left:4px;top:-20px;color:#c4b5fd;font-size:10px;white-space:nowrap}
 .mk.bridge{border-color:#70888f;border-style:dotted;background:#1a252b;opacity:.75}
+.swap-mark{position:absolute;top:64px;transform:translateX(-50%);z-index:3;color:#00e5ff;font-size:12px;font-weight:800}
 .narration-warning{display:block;color:#ffad7a;font-size:11px;margin:3px 0}
 .side .editor-section .section-body>label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--m);margin:7px 0}
 .side .editor-section .section-body>label button{align-self:flex-start}

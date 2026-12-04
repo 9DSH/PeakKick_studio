@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { W, H, cl, draw, bAt, depthScale, inView, insideField, isVisibleAt, renderBallPosition, renderPlayerPosition, view, proj, unproj } from './engine.js';
+import { frameSw } from './orientation.js';
 
 // Canvas + animation loop + click logic. `pb` is the playback ref owned by App.
 export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, cv, onEnd, onSelect, onMove, onPlaced, onAttach, onMsg }) {
@@ -27,7 +28,7 @@ export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, 
     const { D, sel, se, mode, placeOnClick } = R.current;
     if (pb.current.on) return;
     if (mode === 'scrub') return onMsg('Pick a numbered keyframe on the timeline to edit.');
-    const r = cv.current.getBoundingClientRect(), x = ((e.clientX - r.left) * W) / r.width, y = ((e.clientY - r.top) * H) / r.height, k = D.kfs[sel], v = view(k.field, D.meta.fit, k.sw);
+    const r = cv.current.getBoundingClientRect(), x = ((e.clientX - r.left) * W) / r.width, y = ((e.clientY - r.top) * H) / r.height, k = D.kfs[sel], v = view(k.field, D.meta.fit, frameSw(k));
     const near = (q, rad) => { const p = proj(v, q); return Math.hypot(p[0] - x, p[1] - y) < rad * depthScale(v, q); };
     const ball = renderBallPosition(v, bAt(D, k));
     const onBall = inView(v, ball, 2.5) && near(ball, 26), players = [];

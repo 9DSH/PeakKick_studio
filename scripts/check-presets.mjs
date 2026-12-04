@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { PRESET_LIST, buildPreset } from '../src/presets.js';
-import { GOALKEEPER_DEPTH_M, MAX_PLAYER_SPEED, yAtDepth } from '../src/presetUtils.js';
+import { GOALKEEPER_DEPTH_M, MAX_PLAYER_SPEED } from '../src/presetUtils.js';
+import { yAtDepth } from '../src/orientation.js';
 import { isVisibleAt } from '../src/engine.js';
 
 const roster = (team) => Array.from({ length: 11 }, (_, index) => ({

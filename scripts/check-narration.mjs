@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { normalizeNarration, parseNarration, resolvePlayer, validateNarration } from '../src/narration.js';
 import { allocateReplayBudget, mergeNarration } from '../src/narrationMerge.js';
+import { cameraFieldAtY } from '../src/orientation.js';
 import { MAX_PLAYER_SPEED } from '../src/presetUtils.js';
 
 const players = (team) => Array.from({ length: 11 }, (_, i) => ({
@@ -129,10 +130,12 @@ const rawMerged = mergeNarration(fixture(), {
 });
 const rawFrame = rawMerged.kfs.find((frame) => frame.manual?.source === 'narration');
 assert.ok(rawFrame);
-assert.deepEqual(rawFrame.A[0], [30, 20]);
+assert.deepEqual(rawFrame.A[0], [38, 85],
+  'second-half raw coordinates are mirrored when the stale first-half flag is repaired');
 assert.ok(rawFrame.manual.players.includes('A0'));
-assert.deepEqual(rawFrame.A[7], [42, 84]);
-assert.deepEqual(rawFrame.ball, [35, 106]);
+assert.deepEqual(rawFrame.A[7], [26, 21]);
+assert.deepEqual(rawFrame.ball, [35, -1.2],
+  'second-half goal ball is placed behind the opponent goal after orientation repair');
 assert.equal(rawMerged.kfs.find((frame) => frame.evId === 'goal-1').score[0], 1);
 
 const defaulted = mergeNarration(fixture(), { version: 2, narration: [] });
@@ -155,8 +158,8 @@ const secondHalf = fixture();
 secondHalf.kfs = secondHalf.kfs.map((frame) => ({ ...frame, sw: true, sl: '2H', field: 'away' }));
 const swappedGoal = mergeNarration(secondHalf, { version: 2, narration: [] });
 assert.ok(swappedGoal.kfs.filter((frame) => frame.preset?.id === 'buildUp').every((frame) =>
-  frame.field === 'away' && frame.sw === true
-), 'goal replay retains the correct defending half after the sides swap');
+  frame.field === cameraFieldAtY(frame.ball[1], true) && frame.sw === true
+), 'goal replay follows the ball across camera halves after the sides swap');
 
 const missed = fixture();
 missed.kfs[7] = {

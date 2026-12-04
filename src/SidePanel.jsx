@@ -5,6 +5,7 @@ import { setEvents } from './events.js';
 import { FORMATIONS, firstVacantFormationSlot, positionForFormationSlot, setTeamFormation, mirrorPitch, movementStats, ensureMovementMeta, benchFor } from './simulation.js';
 import { parseNarration, validateNarration } from './narration.js';
 import { PRESET_LIST, PRESETS, presetPromptSchema } from './presets.js';
+import { frameSw, sideDefendingHalf } from './orientation.js';
 // Resize an uploaded photo to max 256px and return a small data URL.
 const readPhoto = (file, png) => new Promise((res) => {
   const im = new Image(), u = URL.createObjectURL(file);
@@ -37,7 +38,7 @@ function SubTabs({ items, value, onChange }) {
   return <div className="subtabs">{items.map(([key,label]) => <button key={key} className={value===key?'on':''} onClick={()=>onChange(key)}>{label}</button>)}</div>;
 }
 
-export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onImport, onNarration, onMergeNarration, onResimulate, onInsertPreset, onRegeneratePreset, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
+export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onResimulate, onInsertPreset, onRegeneratePreset, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
   const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
   const [presetInputError, setPresetInputError] = useState('');
@@ -99,7 +100,7 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
       };
       P.push(added);
       d.kfs.forEach((frame) => frame[k].push(
-        slot ? positionForFormationSlot(slot, k, !!frame.sw) : [34, -6]
+        slot ? positionForFormationSlot(slot, k, frameSw(frame)) : [34, -6]
       ));
       if (slot && Number.isInteger(T.starterCount)) T.starterCount++;
     }
@@ -168,14 +169,14 @@ FORMAT:
 "kfs":[{"t":0,"minute":10,"score":[0,0],"field":"away","actor":"A3","hold":"A3","ball":[34,60],"mv":{"A3":[36,70],"B2":[30,80]},"stats":{"poss":[55,45],"shots":[3,1],"sot":[1,0],"big":[0,0]},"comment":{"type":"pass","text":"Short commentary line"}}]}
 
 RULES:
-- In the second half the teams swap ends: from the second-half kick-off on set "sw":true on every keyframe. Then HOME attacks toward y=0 and AWAY toward y=105, and "away"/"home" still mean the Away/Home team's half, wherever it is.
+- Each keyframe's "sw" is the orientation source of truth. Normally set it to false in the first half and true from the second-half restart; a manually swapped keyframe may override that. Home and Away attack the opposite goal from the one they defend.
 - "sl" says which numbers the scoreboard shows: "1H" in the first half, "2H" in the second half (second-half numbers only), "FT" at full time.
 - t = seconds in the video, starting at 0. A pass takes 0.6-1.2 s, a shot 0.4-0.8 s, a run 0.8-2 s. One keyframe per moment.
 - The first keyframe must place everyone with full arrays "A":[[x,y],...] and "B":[[x,y],...]. In later keyframes list in "mv" only the players (and "ball") that moved; everyone else stays where they were.
 - "hold" = id of the player with the ball (the ball is glued to him), otherwise null and give "ball":[x,y]. A pass = a keyframe where hold changes to the receiver.
 - "actor" = the player this moment is about. For a goal, actor MUST be the scorer: the scoreboard lists scorers and minutes from the goal keyframes.
 - "minute" = match minute at that moment. "score" = [home, away] so far. "stats" are totals so far, each [home, away]: poss = possession %, shots, sot = shots on target, big = big chances.
-- comment.type is one of: ${EVENT_TYPES.join(', ')}. For a goal, use type "goal", the new score, and put the ball about 1 m behind the goal line (y about 106 for Home goals, y about -1 for Away goals).
+- comment.type is one of: ${EVENT_TYPES.join(', ')}. For a goal, use type "goal", the new score, and put the ball about 1.2 m behind the opponent's goal line, using the keyframe's "sw" orientation.
 - Every player has a "role": "GK", "DEF", "MID" or "FWD". Derive it from the formation row and keep it on the player object; use "MID" for a new manual player unless their position is known.
 - Keep realistic team shape around the ball. Lines move together; defending teams compact and shift toward the ball, while attacking teams stretch. In an attacking half view keep centre-backs around or behind halfway (at most one full-back joins); in a defended-half view keep the goalkeeper, defenders and deeper midfielders in that half, but keep forwards and the striker line at or beyond halfway.
 - Before every pass, move the nearest opposing player about 65% of the way toward the current carrier, send the second nearest to cover the receiver or passing lane, and compact the rest toward the ball side. Record these in "movements" with type "press" and "cover". Start the receiver's run one keyframe before the pass and send one or two teammates forward; start the scorer's run into the box early.
@@ -439,7 +440,10 @@ Return this shape (add your described narration events):
               : null}
         </div>
         <SubTabs items={[['moment','Moment'],['movements','Movements'],['players','Players'],['stats','Stats']]} value={kfSub} onChange={setKfSub}/>
-        {kfSub==='moment'&&<><Section title="Timing & view"><div className="f"><label>Match minute<input type="number" step="0.1" value={kf.minute??0} onChange={(e)=>K(f=>{f.minute=+e.target.value;f.manual.modified=true})}/></label><label>View<select value={kf.field} onChange={(e)=>onField(e.target.value)}><option value="full">Full pitch</option><option value="away">Away half</option><option value="home">Home half</option></select></label></div></Section>
+        {kfSub==='moment'&&<><Section title="Timing & view"><div className="f"><label>Match minute<input type="number" step="0.1" value={kf.minute??0} onChange={(e)=>K(f=>{f.minute=+e.target.value;f.manual.modified=true})}/></label><label>View<select value={kf.field} onChange={(e)=>onField(e.target.value)}><option value="full">Full pitch</option><option value="away">Away half</option><option value="home">Home half</option></select></label></div>
+          <p className="hint">Home defends: {sideDefendingHalf('A', frameSw(kf))} {sideDefendingHalf('A', frameSw(kf)) === 'bottom' ? '▼' : '▲'} / Away defends: {sideDefendingHalf('B', frameSw(kf))} {sideDefendingHalf('B', frameSw(kf)) === 'bottom' ? '▼' : '▲'}</p>
+          <div className="r"><button onClick={()=>onSwapSides?.(sel, swapOnlyThis)}>⇄ Swap sides</button><label className="hint toggle-row"><input type="checkbox" checked={swapOnlyThis} onChange={(e)=>onSwapOnlyThisChange(e.target.checked)}/>This keyframe only</label></div>
+        </Section>
         <Section title="Keyframe display">
           <label className="hint toggle-row">
             <input type="checkbox" checked={mustShowNames(D, kf) || (kf.showNames ?? D.meta.showNames ?? true)} disabled={mustShowNames(D, kf)}
@@ -518,7 +522,7 @@ Return this shape (add your described narration events):
           const out = subTeam + subOutIndex;
           const inPlayer = subTeam + subInIndex;
           const prev = D.kfs[sel - 1];
-          const bench = benchFor(subTeam, f.sw);
+          const bench = benchFor(subTeam, frameSw(f));
           const spot = [...(prev?.[subTeam]?.[subOutIndex] || f[subTeam][subOutIndex])];
 
           f.subs = [{ o: out, i: inPlayer, k: subTeam }];
@@ -663,7 +667,7 @@ Return this shape (add your described narration events):
       {tab === 'fo' && <>
         <SubTabs items={[['team','Team layout'],['halves','Half setup']]} value={formationSub} onChange={setFormationSub}/>
         <div className="r"><span className="seg2">{[['first','1st half'],['second','2nd half']].map(([h,l])=><button key={h} className={formationHalf===h?'pri':''} onClick={()=>setFormationHalf(h)}>{l}</button>)}</span></div>
-        {formationSub==='team'?['A','B'].map(k=> <Section key={k} title={`${k==='A'?'Home':'Away'} · ${D.teams[k].name}`}><label className="hint">Preset<select value={D.teams[k].formation||'4-3-3'} onChange={(e)=>upd(d=>setTeamFormation(d,k,formationHalf,e.target.value))}>{Object.keys(FORMATIONS).map(x=> <option key={x}>{x}</option>)}</select></label><div className="r"><button onClick={()=>upd(d=>setTeamFormation(d,k,formationHalf,D.teams[k].formation||'4-3-3'))}>Apply preset</button><button onClick={()=>upd(d=>d.kfs.forEach(kf=>{const isSecond=(kf.minute||0)>=45||!!kf.sw;if((formationHalf==='second')!==isSecond)return;(kf[k]||[]).forEach((q,i)=>kf[k][i]=mirrorPitch(q))}))}>Mirror</button><button onClick={()=>upd(d=>setTeamFormation(d,k,formationHalf,D.teams[k].formation||'4-3-3',true))}>Mirror & apply</button></div></Section>):<Section title="Copy & reset"><p className="hint">Choose a team and preset to update only the selected half. Dragging a player on the pitch edits the current keyframe without replacing unrelated positions.</p></Section>}
+        {formationSub==='team'?['A','B'].map(k=> <Section key={k} title={`${k==='A'?'Home':'Away'} · ${D.teams[k].name}`}><label className="hint">Preset<select value={D.teams[k].formation||'4-3-3'} onChange={(e)=>upd(d=>setTeamFormation(d,k,formationHalf,e.target.value))}>{Object.keys(FORMATIONS).map(x=> <option key={x}>{x}</option>)}</select></label><div className="r"><button onClick={()=>upd(d=>setTeamFormation(d,k,formationHalf,D.teams[k].formation||'4-3-3'))}>Apply preset</button><button onClick={()=>upd(d=>d.kfs.forEach(kf=>{if((formationHalf==='second')!==frameSw(kf))return;(kf[k]||[]).forEach((q,i)=>kf[k][i]=mirrorPitch(q))}))}>Mirror</button><button onClick={()=>upd(d=>setTeamFormation(d,k,formationHalf,D.teams[k].formation||'4-3-3',true))}>Mirror & apply</button></div></Section>):<Section title="Copy & reset"><p className="hint">Choose a team and preset to update only the selected half. Dragging a player on the pitch edits the current keyframe without replacing unrelated positions.</p></Section>}
       </>}
       {tab === 'pl' && <>
         <SubTabs items={[['check','Lineup check'],['active','Active / bench'],['roster','Full roster']]} value={playerSub} onChange={setPlayerSub}/>

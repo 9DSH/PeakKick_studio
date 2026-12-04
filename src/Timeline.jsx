@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { cl, isVisibleAt } from './engine.js';
 import { PRESETS } from './presets.js';
+import { frameSw } from './orientation.js';
 
 const PAD = 22;
 
@@ -24,7 +25,10 @@ export default function Timeline({
   onAttach,
   onJoin,
   onKeyframePlayerVisibility,
-  onField
+  onField,
+  onSwapSides,
+  swapOnlyThis,
+  onSwapOnlyThisChange
 }) {
   const sc = useRef();
   const inner = useRef();
@@ -340,6 +344,8 @@ export default function Timeline({
             </button>
           ))}
         </span>
+        <button onClick={() => onSwapSides?.(sel, swapOnlyThis)}>⇄ Swap sides</button>
+        <label className="hint toggle-row"><input type="checkbox" checked={swapOnlyThis} onChange={(e) => onSwapOnlyThisChange(e.target.checked)} />This keyframe only</label>
 
         <span className="hint">
           Ball: {cur.hold ? `with ${cur.hold}` : 'free'}
@@ -398,6 +404,7 @@ export default function Timeline({
           {k.map((f, i) => {
             const n = k[i + 1];
             const visible = frameVisible(f);
+            const orientationChanged = i > 0 && frameSw(k[i - 1]) !== frameSw(f);
 
             if (!inRange(f)) return null;
 
@@ -441,6 +448,7 @@ export default function Timeline({
                 >
                   {i + 1}
                 </div>}
+                {visible && orientationChanged && <span className="swap-mark" style={{ left: X(f.t) }} title="Sides changed">⇄</span>}
 
                 {visible && firstInGroup.has(i) && (() => {
                   const range = firstInGroup.get(i);

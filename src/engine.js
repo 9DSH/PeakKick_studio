@@ -2,6 +2,7 @@
 // WORLD COORDINATES (metres): x 0-68 across, y 0-105 along the pitch. HOME goal is at y=0, AWAY goal is at y=105. Home attacks up (y=105), Away attacks down (y=0).
 // Team keys: A = Home, B = Away.
 import { VIEW_CALIBRATION } from './viewCalibration.js';
+import { attackDir, frameSw, mirrorPoint, sideDefendingHalf } from './orientation.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -17,11 +18,15 @@ const benchPosition = (team, n = 0) =>
   [RIGHT_BENCH_POINT[0], RIGHT_BENCH_POINT[1] + (team === 'A' ? 1 : -1) * (4 + 3 * n)];
 export const cl = (v, a, b) => Math.max(a, Math.min(b, v));
 export function copyKeyframeState(source, destination) {
+  const mirror = frameSw(source) !== frameSw(destination);
+  const copyPositions = (team) => structuredClone(source[team]).map((q) =>
+    mirror ? mirrorPoint(q) : q
+  );
   const copied = {
     ...destination,
-    A: structuredClone(source.A),
-    B: structuredClone(source.B),
-    ball: structuredClone(source.ball),
+    A: copyPositions('A'),
+    B: copyPositions('B'),
+    ball: mirror ? mirrorPoint(source.ball) : structuredClone(source.ball),
     hold: source.hold ?? null,
     movements: {},
     manual: {
@@ -116,12 +121,14 @@ export const view = (field, fit = 'stretch', sw = false) => {
   const { image: [iw, ih] } = VIEW_CALIBRATION[mode];
   const scale = fit === 'crop' ? Math.max(W / iw, H / ih) : null;
   const sx = scale || W / iw, sy = scale || H / ih;
-  const up = (field === 'away') !== !!sw;
   const isFull = field === 'full';
-  const visibleY = isFull ? [0, 105] : up ? [52.5, 105] : [0, 52.5];
+  const cameraTeam = field === 'away' ? 'B' : 'A';
+  const visibleY = isFull ? [0, 105] :
+    sideDefendingHalf(cameraTeam, sw) === 'top' ? [52.5, 105] : [0, 52.5];
+  const up = visibleY[0] === 52.5;
   const matrix = homography(mode);
   const v = {
-    field: mode, sw: !!sw, up, top: 0, bot: H,
+    field: mode, sw: !!sw, rotate: !isFull && !!sw, up, top: 0, bot: H,
     y0: visibleY[0], y1: visibleY[1], k: isFull ? 0.8 : 1,
     matrix, inverse: inverse3(matrix), sx, sy,
     offsetX: (W - iw * sx) / 2, offsetY: (H - ih * sy) / 2,
@@ -133,7 +140,7 @@ export const view = (field, fit = 'stretch', sw = false) => {
 };
 
 export const proj = (v, q) => {
-  const y = v.sw ? 105 - q[1] : q[1];
+  const y = v.rotate ? 105 - q[1] : q[1];
   let [x, py] = transformPoint(v.matrix, q[0], y);
   x = x * v.sx + v.offsetX;
   py = py * v.sy + v.offsetY;
@@ -142,11 +149,11 @@ export const proj = (v, q) => {
 
 export const unproj = (v, x, y) => {
   const world = transformPoint(v.inverse, (x - v.offsetX) / v.sx, (y - v.offsetY) / v.sy);
-  return v.sw ? [world[0], 105 - world[1]] : world;
+  return v.rotate ? [world[0], 105 - world[1]] : world;
 };
 
 function localPixelScale(v, q) {
-  const x = q[0], y = v.sw ? 105 - q[1] : q[1];
+  const x = q[0], y = v.rotate ? 105 - q[1] : q[1];
   const [a, b, c, d, e, f, g, h, i] = v.matrix;
   const den = g * x + h * y + i, den2 = den * den;
   if (Math.abs(den) < 1e-10) return 1;
@@ -956,14 +963,14 @@ export function draw(ctx, D, t, edit, sel, se) {
   const s0 = edit ? cur : stAt(D, t);
   const substitutionFrame = !!(s0.subs?.length || s0.htSubs?.length || s0.isolation === 'substitution');
   const field = substitutionFrame ? 'full' : s0.field;
-  const v = view(field, D.meta.fit, s0.sw);
+  const v = view(field, D.meta.fit, frameSw(s0));
   const m = D.meta, TA = D.teams.A, TB = D.teams.B;
   const prev = edit && sel > 0 ? D.kfs[sel - 1] : null;
   const celebration = edit ? null : [...D.kfs].reverse().find((k) =>
     k.comment?.type === 'goal' && t >= k.t && t < k.t + 2.4
   );
   const scoringTeam = celebration && (celebration.goalFor || celebration.actor?.[0]);
-  const attacksUp = !!scoringTeam && ((scoringTeam === 'A') !== !!celebration.sw);
+  const attacksUp = !!scoringTeam && attackDir(scoringTeam, frameSw(celebration)) > 0;
   const celebrationPosition = (id) => {
     const player = D.teams[id[0]]?.players[+id.slice(1)];
     if (!celebration || !player || presence(D, player, celebration.t, false) <= 0) return pos(D, id, t);

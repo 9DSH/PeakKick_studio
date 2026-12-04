@@ -27,6 +27,19 @@ Your work is saved automatically in the browser (localStorage). Recording gives 
 - Deselect: right-click the board or press Esc.
 - Faces: click a player row in the Players tab, then Upload photo. Size, Zoom and Move sliders adjust it.
 
+## Orientation rules
+
+The `sw` value on each keyframe determines which goal each team defends and attacks:
+
+| Team | Half | Defending goal y | Attack direction |
+| --- | --- | ---: | --- |
+| Home | 1st | 0 | toward y=105 |
+| Away | 1st | 105 | toward y=0 |
+| Home | 2nd | 105 | toward y=0 |
+| Away | 2nd | 0 | toward y=105 |
+
+Use **⇄ Swap sides** in the selected keyframe's Timing & view section or in the Timeline to mirror the on-pitch positions and toggle orientation. By default it applies from that keyframe until the next half-time boundary; **This keyframe only** limits it to the selected frame.
+
 
 ## Real match import (PitchAPI, free)
 1. Get a free key at https://pitchapi.dev/get-api-key (no card, no request limit).

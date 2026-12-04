@@ -1,3 +1,5 @@
+import { frameSw, mirrorPoint } from './orientation.js';
+
 export const PITCH = Object.freeze({ width: 68, length: 105, centerX: 34, centerY: 52.5 });
 
 export const FORMATIONS = {
@@ -55,8 +57,8 @@ export function formationSlots(formationName) {
 
 export function positionForFormationSlot(slot, team, swapped = false) {
   let position = [...slot.ownHalfPos];
-  if (team === 'B') position = [PITCH.width - position[0], PITCH.length - position[1]];
-  if (swapped) position = mirrorPitch(position);
+  if (team === 'B') position = mirrorPoint(position);
+  if (swapped) position = mirrorPoint(position);
   return position;
 }
 
@@ -141,17 +143,14 @@ export const benchPoint = () => [...RIGHT_BENCH_POINT];
 // Home's bench sits below halfway; Away's sits above it in the full-pitch view.
 export const benchFor = (team, sw, n = 0) => [RIGHT_BENCH_POINT[0], 52.5 + (team === 'A' ? 1 : -1) * (4 + 3 * n)];
 export const subField = (team) => (team === 'A' ? 'home' : 'away'); // camera on the half where that team plays (also correct after the HT swap)
-export const mirrorPitch = ([x,y]) => [PITCH.width-x,PITCH.length-y];
+export const mirrorPitch = mirrorPoint;
 
 export function halfKey(t, minute) {
   return minute >= 45 || t >= 45 ? 'second' : 'first';
 }
 
 function isSecondHalfFrame(frame) {
-  if (frame.ph === 'HT') return false;
-  if (frame.ph === 'H2' || frame.sl === '2H' || frame.sw) return true;
-  if (frame.sl === '1H' || frame.ph === '1H') return false;
-  return (frame.minute || 0) >= 45;
+  return frameSw(frame);
 }
 
 function preservedFormationPlayer(kf, teamKey, index, options) {
@@ -168,7 +167,6 @@ export function setTeamFormation(D, teamKey, half, formationName, mirror = false
   const slots = formationSlots(formationName);
   if (!slots.length) return false;
   const players = D.teams[teamKey].players;
-  const isSecond = half === 'second';
   const roleSlots = Object.fromEntries(['GK', 'DEF', 'MID', 'FWD'].map((role) => [
     role,
     slots.filter((slot) => slot.role === role)
@@ -231,7 +229,7 @@ export function setTeamFormation(D, teamKey, half, formationName, mirror = false
       orderedPlayers.forEach((playerIndex, index) => {
         const id = `${teamKey}${playerIndex}`;
         if (preservedFormationPlayer(kf, teamKey, playerIndex, options)) return;
-        let position = positionForFormationSlot(orderedSlots[index], teamKey, isSecond);
+        let position = positionForFormationSlot(orderedSlots[index], teamKey, kfSecond);
         if (mirror) position = mirrorPitch(position);
         kf[teamKey][playerIndex] = clampPitch(position);
         if (kf.movements?.[id]) delete kf.movements[id];
@@ -398,7 +396,7 @@ export function ensureMovementMeta(kf, prev, D) {
     kf.subs.forEach((sub) => {
       if (kf.movements[sub.o]?.type === 'benchExit' && kf.movements[sub.i]?.type === 'benchEntry') return; // keep what exists
       const team = sub.o[0], oi = +sub.o.slice(1);
-      const bench = benchFor(team, kf.sw), spot = [...(prev[team]?.[oi] || kf[team]?.[oi] || [34, 52.5])], d = +(kf.subDuration || 1.8);
+      const bench = benchFor(team, frameSw(kf)), spot = [...(prev[team]?.[oi] || kf[team]?.[oi] || [34, 52.5])], d = +(kf.subDuration || 1.8);
       kf.movements[sub.o] = { start: spot, end: bench, duration: d, type: 'benchExit', benchPoint: bench };
       kf.movements[sub.i] = { start: [...bench], end: [...spot], duration: d, type: 'benchEntry', benchPoint: [...bench] };
     });
@@ -422,7 +420,7 @@ export function repairSubs(D) {
     kf.movements = kf.movements || {};
     kf.subs.forEach((s, n) => {
       const T = s.o[0], oi = +s.o.slice(1), ni = +s.i.slice(1);
-      const bench = benchFor(T, kf.sw, kf.subs.slice(0, n).filter((x) => x.o[0] === T).length);
+      const bench = benchFor(T, frameSw(kf), kf.subs.slice(0, n).filter((x) => x.o[0] === T).length);
       const spot = [...(prv?.[T]?.[oi] || nxt?.[T]?.[ni] || [34, 52.5])]; // where the player going off really stood
       kf[T][oi] = [...bench]; kf[T][ni] = [...spot];
       const d = +(kf.subDuration || 1.8);
