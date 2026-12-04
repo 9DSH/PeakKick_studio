@@ -1,6 +1,20 @@
 import { useEffect, useRef } from 'react';
 import { W, H, cl, draw, bAt, depthScale, inView, insideField, isVisibleAt, renderBallPosition, renderPlayerPosition, view, proj, unproj } from './engine.js';
 import { frameSw } from './orientation.js';
+import { getHalfTimeTransition } from './sound.js';
+
+function drawHalfTimeTransition(ctx, D, t) {
+  const transition = getHalfTimeTransition(D);
+  if (!transition || t < transition.start || t > transition.end) return;
+  const progress = (t - transition.start) / (transition.end - transition.start);
+  const opacity = Math.min(1, progress / 0.22, (1 - progress) / 0.22) * 0.88;
+  if (opacity <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
 
 // Canvas + animation loop + click logic. `pb` is the playback ref owned by App.
 export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, cv, onEnd, onSelect, onMove, onPlaced, onAttach, onMsg }) {
@@ -16,7 +30,9 @@ export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, 
       else if (now < p.hold) t = tot;
       else if (mode === 'scrub') t = scrubT;
       else { t = D.kfs[sel].t; edit = true; }
+      if (p.on) p.sfx?.tick(t);
       draw(ctx, D, t, edit, sel, se);
+      if (p.on) drawHalfTimeTransition(ctx, D, t);
       if (ph.current) ph.current(t, p.on);
       id = requestAnimationFrame(loop);
     };

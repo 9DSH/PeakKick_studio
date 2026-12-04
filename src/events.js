@@ -1,7 +1,7 @@
 // Switch substitutions / cards on or off: removes or re-inserts their keyframes and fixes the players and times around them.
 import { benchFor } from './simulation.js';
 import { MAX_SECONDS } from './importer.js';
-import { frameSw, sideDefendingHalf } from './orientation.js';
+import { fieldForAttacker, frameSw } from './orientation.js';
 
 const newId = (D) => Math.max(0, ...D.kfs.map((k) => k.id ?? 0)) + 1;
 const num = (id) => +id.slice(1);
@@ -109,9 +109,8 @@ export function setEvents(D, kind, on) {
       });
       kf.actor=kf.subs[0].i;kf.comment={type:'sub',text:e.text};
     } else {
-      kf.field = prev.field === 'full' ? 'away' : prev.field;
-      const cameraTeam = kf.field === 'away' ? 'B' : 'A';
-      const up = sideDefendingHalf(cameraTeam, frameSw(kf)) === 'top';
+      kf.field = fieldForAttacker(e.k, frameSw(kf));
+      const up = kf.field === 'away';
       kf[e.k][e.i] = [34 + ((e.i % 5) - 2) * 7, up ? 58 : 47]; kf.actor = e.k + e.i; kf.comment = { type: e.red ? 'red' : 'yellow', text: e.text };
     }
     k.splice(at, 0, kf); for (let j = at + 1; j < k.length; j++) k[j].t = +(k[j].t + dur).toFixed(1); added++;

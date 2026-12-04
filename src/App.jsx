@@ -19,7 +19,7 @@ import {
 import { MAX_SECONDS, buildMatch } from './importer.js';
 import { buildPreset } from './presets.js';
 import {
-  cameraFieldFor,
+  fieldForAttacker,
   frameSw,
   goalBallPoint,
   mirrorPoint,
@@ -29,6 +29,7 @@ import {
   yAtDepth
 } from './orientation.js';
 import { allocateReplayBudget, mergeNarration } from './narrationMerge.js';
+import { createCuePlayer, getAudio, normalizeSoundSettings } from './sound.js';
 
 const LS = 'peakkick-studio-v3';
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
@@ -39,9 +40,18 @@ export default function App() {
       const s = JSON.parse(localStorage.getItem(LS));
       if (s?.kfs?.[0]?.field) {
         s.schemaVersion = s.schemaVersion || 2;
+        if (s.meta?.fieldSemantics !== 2) {
+          s.kfs = s.kfs.map((frame) => {
+            if (frame.sw !== true || !['home', 'away'].includes(frame.field)) return frame;
+            return { ...frame, field: frame.field === 'home' ? 'away' : 'home' };
+          });
+          s.meta = { ...(s.meta || {}), fieldSemantics: 2 };
+        }
         s.kfs = normalizeSecondHalfFrames(s.kfs);
         s.narration = s.narration || [];
         s.pendingNarration = s.pendingNarration || null;
+        s.meta = s.meta || {};
+        s.meta.sound = normalizeSoundSettings(s.meta);
         if (s.source?.lineups && s.meta?.formationLayoutVersion !== 1) {
           enforceProjectFormations(s, {
             markManual: false,
@@ -53,11 +63,16 @@ export default function App() {
       }
       const d = ensureRoles(demo());
       d.schemaVersion = 2;
+      d.meta.fieldSemantics = 2;
       d.narration = [];
       d.pendingNarration = null;
+      d.meta.sound = normalizeSoundSettings(d.meta);
       return d;
     } catch {
-      return demo();
+      const d = ensureRoles(demo());
+      d.meta.fieldSemantics = 2;
+      d.meta.sound = normalizeSoundSettings(d.meta);
+      return d;
     }
   });
 
@@ -78,6 +93,7 @@ export default function App() {
   const cv = useRef();
   const ph = useRef();
   const pb = useRef({ on: false, t0: 0, hold: 0, cb: null });
+  const playGeneration = useRef(0);
 
   const tot = D.kfs.at(-1).t + 1.2;
 
@@ -128,24 +144,43 @@ export default function App() {
       return n;
     });
 
-  const play = (cb) => {
+  const play = async (cb) => {
+    const generation = ++playGeneration.current;
+    pb.current.sfx?.stop();
+    const sfx = D.meta.sound.enabled
+      ? createCuePlayer(D, D.meta.sound)
+      : null;
+    pb.current = { on: false, t0: 0, hold: 0, cb: cb || null, sfx };
+    try {
+      if (sfx) await sfx.start();
+    } catch (error) {
+      setMsg(`Sound could not start: ${error.message}`);
+    }
+    if (generation !== playGeneration.current) {
+      sfx?.stop();
+      return;
+    }
     pb.current = {
       on: true,
       t0: performance.now(),
       hold: 0,
-      cb: cb || null
+      cb: cb || null,
+      sfx
     };
 
     setPlaying(true);
   };
 
   const stop = () => {
+    playGeneration.current++;
+    pb.current.sfx?.stop();
     pb.current.on = false;
     pb.current.cb = null;
     setPlaying(false);
   };
 
   const onEnd = () => {
+    pb.current.sfx?.stop();
     setPlaying(false);
 
     const f = pb.current.cb;
@@ -160,6 +195,8 @@ export default function App() {
     }
 
     const mt = [
+      'video/webm;codecs=vp9,opus',
+      'video/webm;codecs=vp8,opus',
       'video/webm;codecs=vp9',
       'video/webm;codecs=vp8',
       'video/webm'
@@ -174,6 +211,13 @@ export default function App() {
     }
 
     const stream = canvas.captureStream(30);
+    if (D.meta.sound.enabled) {
+      try {
+        getAudio().recDest.stream.getAudioTracks().forEach((audioTrack) => stream.addTrack(audioTrack));
+      } catch (error) {
+        setMsg(`Recording video only; audio unavailable: ${error.message}`);
+      }
+    }
     const track = stream.getVideoTracks()[0];
     const settings = track?.getSettings();
     if (!track || settings?.width !== W || settings?.height !== H) {
@@ -340,14 +384,16 @@ export default function App() {
   const reset = () => {
     if (
       !confirm(
-        'Reset all? This will permanently clear both teams and all players, team names and colors, badges and photos, every keyframe, events, match and narration data, preset groups, imported stats, and the saved local project.'
+        'Reset all? This will permanently clear both teams and all players, team names and colors, badges and photos, every keyframe, events, match and narration data, preset groups, imported stats, and the saved local project. Sound settings and uploaded sound files will be kept.'
       )
     ) {
       return;
     }
+    const resetMeta = { showNames: true, fit: 'stretch', bigLabel: 'Corners', fieldSemantics: 2, simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true } };
+    resetMeta.sound = structuredClone(D.meta.sound || normalizeSoundSettings(resetMeta));
     const empty = {
       schemaVersion: 2,
-      meta: { showNames: true, fit: 'stretch', bigLabel: 'Corners', simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true } },
+      meta: resetMeta,
       teams: {
         A: { name: 'HOME', color: '#00e5ff', players: [] },
         B: { name: 'AWAY', color: '#f5c542', players: [] }
@@ -478,7 +524,7 @@ export default function App() {
       upd((d) => {
         const p = d.teams[k].players[exactIndex], f = d.kfs[sel], b = bAt(d, f);
         const half = f.field !== 'full';
-        const up = sideDefendingHalf(f.field === 'away' ? 'B' : 'A', frameSw(f)) === 'top';
+        const up = f.field === 'away';
         let y = b[1] + (b[1] > 52.5 ? -6 : 6);
         if (half) y = up ? Math.max(y, 56) : Math.min(y, 49);   // inside the visible half
         const spot = [+cl(b[0] + 7, 6, 62).toFixed(1), +cl(y, 4, 101).toFixed(1)];
@@ -598,7 +644,7 @@ export default function App() {
           const ball = bAt(d, frame);
           let y = ball[1] + (ball[1] > 52.5 ? -6 : 6);
           if (frame.field !== 'full') {
-            const attacksUp = sideDefendingHalf('B', frameSw(frame)) === 'top';
+            const attacksUp = frame.field === 'away';
             y = attacksUp ? Math.max(y, 56) : Math.min(y, 49);
           }
           frame[team][index] = [cl(ball[0] + 7, 6, 62), cl(y, 4, 101)];
@@ -677,6 +723,8 @@ export default function App() {
 
     nd.subFix = 2;
     nd.schemaVersion = 2;
+    nd.meta = nd.meta || {};
+    nd.meta.sound = normalizeSoundSettings(D.meta);
     const narration = D.pendingNarration;
     const merged = mergeNarration(nd, narration || { version: 2, narration: [] });
     merged.pendingNarration = null;
@@ -702,7 +750,7 @@ export default function App() {
   const insertPreset = (presetId, side, params) => {
     const anchor = D.kfs[sel];
     const sw = frameSw(anchor);
-    const field = cameraFieldFor(side === 'A' ? 'B' : 'A');
+    const field = fieldForAttacker(side, sw);
     const group = `manual-${presetId}-${Date.now()}`;
     const built = buildPreset(presetId, {
       side, sw, field, minute: anchor.minute, startT: anchor.t, nextId: newId(D),
@@ -771,7 +819,7 @@ export default function App() {
       ? { A: anchor.A, B: anchor.B }
       : { A: anchor.A.map(mirrorPoint), B: anchor.B.map(mirrorPoint) };
     const built = buildPreset(first.preset.id, {
-      side, sw: targetSw, field: target.field || cameraFieldFor(side === 'A' ? 'B' : 'A'), minute: target.minute,
+      side, sw: targetSw, field: fieldForAttacker(side, targetSw), minute: target.minute,
       startT: anchor.t, nextId: newId(D), group, teams: D.teams,
       positions: sourcePositions,
       score: anchor.score,
@@ -918,9 +966,9 @@ export default function App() {
 
     setMsg(
       f === 'home'
-        ? 'Home field = the half where the Home team defends. Players standing in the other half are hidden: move them into view.'
+        ? 'Home field shows the physical bottom half of the pitch (Home background). It does not depend on which team defends there.'
         : f === 'away'
-          ? 'Away field = the half where the Away team defends. Players standing in the other half are hidden: move them into view.'
+          ? 'Away field shows the physical top half of the pitch (Away background). It does not depend on which team defends there.'
           : 'Full pitch shown.'
     );
   };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { normalizeNarration, parseNarration, resolvePlayer, validateNarration } from '../src/narration.js';
 import { allocateReplayBudget, mergeNarration } from '../src/narrationMerge.js';
-import { cameraFieldAtY } from '../src/orientation.js';
+import { fieldForAttacker } from '../src/orientation.js';
 import { MAX_PLAYER_SPEED } from '../src/presetUtils.js';
 
 const players = (team) => Array.from({ length: 11 }, (_, i) => ({
@@ -158,8 +158,8 @@ const secondHalf = fixture();
 secondHalf.kfs = secondHalf.kfs.map((frame) => ({ ...frame, sw: true, sl: '2H', field: 'away' }));
 const swappedGoal = mergeNarration(secondHalf, { version: 2, narration: [] });
 assert.ok(swappedGoal.kfs.filter((frame) => frame.preset?.id === 'buildUp').every((frame) =>
-  frame.field === cameraFieldAtY(frame.ball[1], true) && frame.sw === true
-), 'goal replay follows the ball across camera halves after the sides swap');
+  frame.field === fieldForAttacker('A', true) && frame.sw === true
+), 'second-half goal replay keeps one physical defending half for the whole attack');
 
 const missed = fixture();
 missed.kfs[7] = {

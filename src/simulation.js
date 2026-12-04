@@ -1,4 +1,4 @@
-import { frameSw, mirrorPoint } from './orientation.js';
+import { fieldForDefender, frameSw, mirrorPoint } from './orientation.js';
 
 export const PITCH = Object.freeze({ width: 68, length: 105, centerX: 34, centerY: 52.5 });
 
@@ -142,7 +142,7 @@ export const RIGHT_BENCH_POINT = Object.freeze([65.5,52.5]);
 export const benchPoint = () => [...RIGHT_BENCH_POINT];
 // Home's bench sits below halfway; Away's sits above it in the full-pitch view.
 export const benchFor = (team, sw, n = 0) => [RIGHT_BENCH_POINT[0], 52.5 + (team === 'A' ? 1 : -1) * (4 + 3 * n)];
-export const subField = (team) => (team === 'A' ? 'home' : 'away'); // camera on the half where that team plays (also correct after the HT swap)
+export const subField = (team, sw) => fieldForDefender(team, sw);
 export const mirrorPitch = mirrorPoint;
 
 export function halfKey(t, minute) {

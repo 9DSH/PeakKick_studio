@@ -330,15 +330,15 @@ export default function Timeline({
 
         <span className="seg2">
           {[
-            ['home', 'Home field'],
-            ['away', 'Away field'],
-            ['full', 'Full']
-          ].map(([f, l]) => (
+            ['home', 'Home bg (bottom)', 'Shows the physical bottom half; does not depend on which team defends it.'],
+            ['away', 'Away bg (top)', 'Shows the physical top half; does not depend on which team defends it.'],
+            ['full', 'Full', 'Shows the whole pitch.']
+          ].map(([f, l, tip]) => (
             <button
               key={f}
               className={cur.field === f ? 'pri' : ''}
               onClick={() => onField(f)}
-              title="Which field is shown from this keyframe"
+              title={tip}
             >
               {l}
             </button>

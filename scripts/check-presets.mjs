@@ -165,8 +165,8 @@ const counterHalf = buildPreset('counter', { ...ctx, sw: true, field: 'away' }, 
   attackers: 3, defenders: 3,
   sequence: ['A7', 'A8', 'A9'], finisher: 'A9', outcome: 'saved'
 });
-assert.ok(counterHalf.every((frame) => frame.sw === true && frame.field === 'away'),
-  'preset field remains tied to the attacking team through the half-time side swap');
+assert.ok(counterHalf.every((frame) => frame.sw === true && frame.field === 'home'),
+  'preset field follows the defender physical half after the half-time side swap');
 const manuallyMovedKeeper = buildPreset('counter', {
   ...ctx,
   manualPlayers: ['B0'],

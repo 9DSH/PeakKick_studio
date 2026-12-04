@@ -2,7 +2,8 @@
 // WORLD COORDINATES (metres): x 0-68 across, y 0-105 along the pitch. HOME goal is at y=0, AWAY goal is at y=105. Home attacks up (y=105), Away attacks down (y=0).
 // Team keys: A = Home, B = Away.
 import { VIEW_CALIBRATION } from './viewCalibration.js';
-import { attackDir, frameSw, mirrorPoint, sideDefendingHalf } from './orientation.js';
+import { attackDir, frameSw, mirrorPoint } from './orientation.js';
+import { normalizeSoundSettings } from './sound.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -121,14 +122,12 @@ export const view = (field, fit = 'stretch', sw = false) => {
   const { image: [iw, ih] } = VIEW_CALIBRATION[mode];
   const scale = fit === 'crop' ? Math.max(W / iw, H / ih) : null;
   const sx = scale || W / iw, sy = scale || H / ih;
-  const isFull = field === 'full';
-  const cameraTeam = field === 'away' ? 'B' : 'A';
-  const visibleY = isFull ? [0, 105] :
-    sideDefendingHalf(cameraTeam, sw) === 'top' ? [52.5, 105] : [0, 52.5];
-  const up = visibleY[0] === 52.5;
+  const isFull = mode === 'full';
+  const visibleY = isFull ? [0, 105] : mode === 'home' ? [0, 52.5] : [52.5, 105];
+  const up = mode === 'away';
   const matrix = homography(mode);
   const v = {
-    field: mode, sw: !!sw, rotate: !isFull && !!sw, up, top: 0, bot: H,
+    field: mode, sw: !!sw, rotate: false, up, top: 0, bot: H,
     y0: visibleY[0], y1: visibleY[1], k: isFull ? 0.8 : 1,
     matrix, inverse: inverse3(matrix), sx, sy,
     offsetX: (W - iw * sx) / 2, offsetY: (H - ih * sy) / 2,
@@ -140,20 +139,18 @@ export const view = (field, fit = 'stretch', sw = false) => {
 };
 
 export const proj = (v, q) => {
-  const y = v.rotate ? 105 - q[1] : q[1];
-  let [x, py] = transformPoint(v.matrix, q[0], y);
+  let [x, py] = transformPoint(v.matrix, q[0], q[1]);
   x = x * v.sx + v.offsetX;
   py = py * v.sy + v.offsetY;
   return [x, py];
 };
 
 export const unproj = (v, x, y) => {
-  const world = transformPoint(v.inverse, (x - v.offsetX) / v.sx, (y - v.offsetY) / v.sy);
-  return v.rotate ? [world[0], 105 - world[1]] : world;
+  return transformPoint(v.inverse, (x - v.offsetX) / v.sx, (y - v.offsetY) / v.sy);
 };
 
 function localPixelScale(v, q) {
-  const x = q[0], y = v.rotate ? 105 - q[1] : q[1];
+  const x = q[0], y = q[1];
   const [a, b, c, d, e, f, g, h, i] = v.matrix;
   const den = g * x + h * y + i, den2 = den * den;
   if (Math.abs(den) < 1e-10) return 1;
@@ -263,6 +260,7 @@ export const demo = () => ({
 // and `mv` lets a keyframe list only the entities that moved.
 export function normalize(n) {
   n.meta = n.meta || { showNames: true };
+  n.meta.sound = normalizeSoundSettings(n.meta);
   n.schemaVersion = n.schemaVersion || 2;
   n.narration = n.narration || [];
   n.pendingNarration = n.pendingNarration || null;

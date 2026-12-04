@@ -3,7 +3,7 @@
   "private": true,
   "version": "2.0.0",
   "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview", "check:presets": "node scripts/check-presets.mjs", "check:narration": "node scripts/check-narration.mjs", "check:importer": "node scripts/check-importer.mjs", "check:timeline": "node scripts/check-timeline.mjs", "check:lineups": "node scripts/check-lineups.mjs", "check:sim": "node scripts/check-sim.mjs", "check:orientation": "node scripts/check-orientation.mjs" },
+  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview", "check:presets": "node scripts/check-presets.mjs", "check:narration": "node scripts/check-narration.mjs", "check:importer": "node scripts/check-importer.mjs", "check:timeline": "node scripts/check-timeline.mjs", "check:lineups": "node scripts/check-lineups.mjs", "check:sim": "node scripts/check-sim.mjs", "check:orientation": "node scripts/check-orientation.mjs", "check:sound": "node scripts/check-sound.mjs" },
   "dependencies": { "react": "^18.3.1", "react-dom": "^18.3.1" },
   "devDependencies": { "@vitejs/plugin-react": "^4.3.1", "vite": "^5.4.8" }
 }

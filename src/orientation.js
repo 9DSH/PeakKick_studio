@@ -44,6 +44,8 @@ function orientFrameGeometry(frame, sw) {
     return oriented;
   }
   oriented.sw = !!sw;
+  if (oriented.field === 'home') oriented.field = 'away';
+  else if (oriented.field === 'away') oriented.field = 'home';
   ['A', 'B'].forEach((team) => {
     oriented[team] = (oriented[team] || []).map(mirrorPoint);
   });
@@ -116,14 +118,24 @@ export function sideDefendingHalf(team, sw = false) {
   return ownGoalY(team, sw) === 0 ? 'bottom' : 'top';
 }
 
-export function cameraFieldFor(team) {
-  return team === 'A' ? 'home' : 'away';
+export const otherTeam = (team) => (team === 'A' ? 'B' : 'A');
+
+export function fieldForDefender(defTeam, sw = false) {
+  return ownGoalY(defTeam, sw) === 0 ? 'home' : 'away';
 }
 
-export function cameraFieldAtY(y, sw = false) {
-  const half = Number(y) < PITCH_LENGTH / 2 ? 'bottom' : 'top';
-  const team = sideDefendingHalf('A', sw) === half ? 'A' : 'B';
-  return cameraFieldFor(team);
+export function fieldForAttacker(atkTeam, sw = false) {
+  return fieldForDefender(otherTeam(atkTeam), sw);
+}
+
+export function attackerForField(field, sw = false) {
+  const wantedGoalY = field === 'home' ? 0 : PITCH_LENGTH;
+  const defender = ['A', 'B'].find((team) => ownGoalY(team, sw) === wantedGoalY);
+  return otherTeam(defender);
+}
+
+export function cameraFieldAtY(y, _sw = false) {
+  return Number(y) < PITCH_LENGTH / 2 ? 'home' : 'away';
 }
 
 export function frameSw(kf) {

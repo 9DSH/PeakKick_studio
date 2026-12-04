@@ -4,8 +4,7 @@ import { normalizeNarration, resolvePlayer, validateNarration } from './narratio
 import { ensureFormationResetKeyframes } from './simulation.js';
 import { inView, view } from './engine.js';
 import {
-  cameraFieldAtY,
-  cameraFieldFor,
+  fieldForAttacker,
   frameSw,
   goalBallPoint,
   mirrorPoint,
@@ -114,7 +113,7 @@ function eventContext(D, event, index, anchorIndex, group, targetIndex = anchorI
     positions.A = anchor.A.map(mirrorPoint);
     positions.B = anchor.B.map(mirrorPoint);
   }
-  const field = target.field || cameraFieldFor(side === 'A' ? 'B' : 'A');
+  const field = fieldForAttacker(side, sw);
   return {
     side,
     sw,
@@ -145,7 +144,7 @@ function hasCameraReadyGoalSequence(D, frames, team, sw) {
   if (keeperIndex < 0) return false;
   return sequence.every((frame) => {
     if (frameSw(frame) !== sw || !Array.isArray(frame.ball)) return false;
-    const field = cameraFieldAtY(frame.ball[1], sw);
+    const field = fieldForAttacker(team, sw);
     if (frame.field !== field) return false;
     const camera = view(field, 'stretch', sw);
     const actor = frame.actor;
@@ -153,9 +152,9 @@ function hasCameraReadyGoalSequence(D, frames, team, sw) {
     const actorIndex = Number(actor?.slice(1));
     const actorPosition = ['A', 'B'].includes(actorTeam) ? frame[actorTeam]?.[actorIndex] : null;
     if (!Array.isArray(actorPosition) || !inView(camera, actorPosition, 2.5)) return false;
+    if (!inView(camera, frame.ball, 2.5)) return false;
     if (frame.comment?.type === 'goal') return inView(camera, frame[defender]?.[keeperIndex], 2.5);
-    return inView(camera, frame.ball, 2.5) &&
-      (frame.comment?.type !== 'shot' || inView(camera, frame[defender]?.[keeperIndex], 2.5));
+    return frame.comment?.type !== 'shot' || inView(camera, frame[defender]?.[keeperIndex], 2.5);
   });
 }
 
@@ -165,7 +164,8 @@ function goalReplacement(D, apiEvent, narrationEvent, index, warnings) {
     warnings.push(`Could not find a keyframe for API goal at ${apiEvent.m}'.`);
     return;
   }
-  const side = apiEvent.team || narrationEvent?.side;
+  const side = sideKey(apiEvent.team || narrationEvent?.side) || 'A';
+  const team = side;
   if (apiEvent.ownGoal) return;
   if (!apiEvent.missed && !apiEvent.penalty && !narrationEvent?.preset) {
     const anchorIndex = D.kfs.slice(0, targetIndex).map((frame, frameIndex) =>
@@ -179,7 +179,6 @@ function goalReplacement(D, apiEvent, narrationEvent, index, warnings) {
     }
     const goalFrame = D.kfs[targetIndex];
     const sw = frameSw(goalFrame);
-    const team = apiEvent.team || side || 'A';
     const players = D.teams[team]?.players || [];
     const outfield = players.map((player, playerIndex) => ({ player, playerIndex }))
       .filter(({ player }) => !/gk|goalkeeper/i.test(`${player.role || ''} ${player.position || ''}`))
@@ -243,7 +242,7 @@ function goalReplacement(D, apiEvent, narrationEvent, index, warnings) {
     if (frame.sw !== frameSw(D.kfs[targetIndex])) {
       throw new Error(`Goal preset orientation mismatch at ${apiEvent.m}'.`);
     }
-    frame.field = cameraFieldAtY(frame.ball[1], frame.sw);
+    frame.field = fieldForAttacker(team, frame.sw);
   });
 
   const startIndex = anchorIndex + 1;
@@ -285,7 +284,7 @@ function goalReplacement(D, apiEvent, narrationEvent, index, warnings) {
   final.pen = goalFrame.pen || apiEvent.penalty || final.pen;
   if (!apiEvent.missed) final.goalFor = goalFrame.goalFor || side;
   else delete final.goalFor;
-  final.field = final.goalFor ? cameraFieldAtY(final.ball[1], final.sw) : goalFrame.field;
+  final.field = fieldForAttacker(team, final.sw);
   if (goalFrame.og !== undefined) final.og = goalFrame.og;
   if (goalFrame.comment?.type === 'goal' || apiEvent.missed) {
     final.comment = goalFrame.comment?.type === 'goal'

@@ -8,12 +8,12 @@ import {
 import { GOALKEEPER_DEPTH_M } from './presetUtils.js';
 import {
   attackDir,
-  cameraFieldFor,
+  attackerForField,
   depthOf,
+  fieldForAttacker,
   frameSw,
   goalBallPoint,
   mirrorPoint,
-  sideDefendingHalf,
   yAtDepth
 } from './orientation.js';
 import { buildPreset } from './presets.js';
@@ -41,15 +41,16 @@ function replayBudget(evs, htEvs, lastM) {
     if (!enabled) return 0;
     let prev = 0, count = 0, cost = 0;
     matchEvents.forEach((e) => {
-      if (e.m - prev >= plan.idleGap) {
-        count = Math.min(plan.idlePasses, Math.max(3, Math.round((e.m - prev) / 4) + 2));
+      const eventM = e.half === 1 ? Math.min(e.m, 45) : e.m;
+      if (eventM - prev >= plan.idleGap) {
+        count = Math.min(plan.idlePasses, Math.max(3, Math.round((eventM - prev) / 4) + 2));
         cost += 1.4 + count * dt;
       }
-      if (e.m > 45 && prev < 45) {
+      if (e.half === 2 && prev < 45) {
         if (45 - prev >= plan.idleGap) cost += 1.4 + Math.min(plan.idlePasses, Math.max(3, Math.round((45 - prev) / 4) + 2)) * dt;
         prev = 45;
       }
-      prev = Math.max(prev, e.m);
+      prev = Math.max(prev, eventM);
     });
     const tail = Math.max(0, lastM - 1 - prev);
     if (tail >= plan.idleGap) cost += 1.4 + Math.min(plan.idlePasses, Math.max(3, Math.round(tail / 4) + 2)) * dt;
@@ -57,14 +58,16 @@ function replayBudget(evs, htEvs, lastM) {
   };
 
   const groupedSubs = (gap) => {
-    let groups = 0, prev = null;
+    let groups = 0, prev = null, prevHalf = null;
     matchEvents.forEach((e) => {
       if (e.type !== 'subst') {
         prev = null;
+        prevHalf = null;
         return;
       }
-      if (prev == null || e.m - prev > gap) groups++;
+      if (prev == null || e.half !== prevHalf || e.m - prev > gap) groups++;
       prev = e.m;
+      prevHalf = e.half;
     });
     return groups;
   };
@@ -626,9 +629,10 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
   const evs = events
     .map((e) => ({
       ...e,
-      m: e.time.elapsed + (e.time.extra || 0)
+      half: Number(e.time.elapsed) <= 45 ? 1 : 2,
+      m: Number(e.time.elapsed) + Number(e.time.extra || 0)
     }))
-    .sort((a, b) => a.m - b.m);
+    .sort((a, b) => a.half - b.half || a.m - b.m);
 
   // Half-time substitutions are silent:
   // no bench walk, only a notification at the second-half kick-off.
@@ -639,7 +643,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       (e.time.elapsed === 45 || e.time.elapsed === 46)
   );
 
-  const lastM = Math.max(90, ...evs.map((e) => e.m));
+  const lastM = Math.max(90, ...evs.filter((e) => e.half === 2).map((e) => e.m));
   const passPlan = replayBudget(evs, htEvs, lastM);
 
   const score = [0, 0];
@@ -669,7 +673,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       p === 'FT'
         ? 1
         : p === '1H'
-          ? cl(m / 45, 0, 1)
+          ? cl(Math.min(m, 45) / 45, 0, 1)
           : cl((m - 45) / Math.max(1, lastM - 45), 0, 1);
 
     const src =
@@ -876,8 +880,8 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     return moves;
   };
 
-  const atkOf = (f) => (f === 'away' ? 'A' : 'B');
-  const fieldOf = (atk) => cameraFieldFor(atk === 'A' ? 'B' : 'A');
+  const atkOf = (field) => attackerForField(field, swapped);
+  const fieldOf = (atk) => fieldForAttacker(atk, swapped);
 
   const midOf = (k) => {
     let best = 1;
@@ -1078,7 +1082,8 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
   const idleTo = (m1) => {
     // During quiet periods, the team in possession keeps passing.
 
-    const gap = m1 - prevM;
+    const targetM = per === '1H' ? Math.min(m1, 45) : m1;
+    const gap = targetM - prevM;
 
     if (gap >= passPlan.idleGap && passPlan.idlePasses > 0) {
       const m0 = prevM + 0.6;
@@ -1102,7 +1107,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
           Math.floor(m0 * 7)
         ),
         m0,
-        Math.max(m0, m1 - 1.6),
+        Math.max(m0, targetM - 1.6),
         6,
         16,
         `${name[atk]} keep the ball and look for an opening`,
@@ -1111,7 +1116,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       );
     }
 
-    prevM = Math.max(prevM, m1);
+    prevM = Math.max(prevM, targetM);
   };
 
   // ---------- goal build-up: several passes, runners join in the opponent half ----------
@@ -1305,7 +1310,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       half: 2
     });
 
-    const h2Early = evs.find((e) => e.m >= 45 && e.m <= 48);
+    const h2Early = evs.find((e) => e.half === 2 && e.m >= 45 && e.m <= 48);
     const h2InitialCount = Math.max(1, Math.round(initialSequenceSeconds));
     const h2Chain = pickChain('B', h2InitialCount, 4500 + evs.length, null, awayForward ?? gk.B);
     if (awayForward != null && h2Chain.length === h2InitialCount) {
@@ -1360,7 +1365,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
 
     if (htEvs.includes(e)) continue;
 
-    if (!htDone && e.m > 45) {
+    if (!htDone && e.half === 2) {
       idleTo(45);
       halfTime();
     }
@@ -1671,10 +1676,10 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     // ---------- CARDS ----------
 
     } else if (e.type === 'Card') {
-      if (!curField) go('away', e.m);
+      go(fieldOf(k), e.m);
 
       const red = /red/i.test(e.detail || '');
-      const up = sideDefendingHalf(curField === 'away' ? 'B' : 'A', swapped) === 'top';
+      const up = curField === 'away';
 
       const pos = shift(
         copy(),
@@ -1949,6 +1954,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       showNames: true,
       fit: 'stretch',
       bigLabel: 'Corners',
+      fieldSemantics: 2,
       simulationFrameVisibility: {
         firstHalfOpening: true,
         secondHalfOpening: true,

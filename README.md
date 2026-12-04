@@ -29,14 +29,33 @@ Your work is saved automatically in the browser (localStorage). Recording gives 
 
 ## Orientation rules
 
-The `sw` value on each keyframe determines which goal each team defends and attacks:
+Team A is Home and Team B is Away. The `home` background always shows the physical bottom half (world y 0–52.5, goal at y=0); the `away` background always shows the physical top half (world y 52.5–105, goal at y=105). These background names do not identify the defending team. `sw=false` in the first half and `sw=true` in the second half; the swap changes which team defends the bottom.
 
-| Team | Half | Defending goal y | Attack direction |
-| --- | --- | ---: | --- |
-| Home | 1st | 0 | toward y=105 |
-| Away | 1st | 105 | toward y=0 |
-| Home | 2nd | 105 | toward y=0 |
-| Away | 2nd | 0 | toward y=105 |
+For an attacking event, keep the camera on the defending team's half for the entire event. A defender whose goal is at y=0 uses `home`; a defender whose goal is at y=105 uses `away`. The field view is never rotated or flipped.
+
+| Half | `sw` | Attacker | Defender | Defender goal | `field` | Attack direction on screen |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1st | `false` | A | B | top (y=105) | `away` | up |
+| 1st | `false` | B | A | bottom (y=0) | `home` | down |
+| 2nd | `true` | A | B | bottom (y=0) | `home` | down |
+| 2nd | `true` | B | A | top (y=105) | `away` | up |
+
+Use the shared mapping:
+
+```js
+export const otherTeam = (team) => (team === 'A' ? 'B' : 'A');
+export function fieldForDefender(defTeam, sw = false) {
+  return ownGoalY(defTeam, sw) === 0 ? 'home' : 'away';
+}
+export function fieldForAttacker(atkTeam, sw = false) {
+  return fieldForDefender(otherTeam(atkTeam), sw);
+}
+export function attackerForField(field, sw = false) {
+  const wantedGoalY = field === 'home' ? 0 : 105;
+  const defender = ['A', 'B'].find((team) => ownGoalY(team, sw) === wantedGoalY);
+  return otherTeam(defender);
+}
+```
 
 Use **⇄ Swap sides** in the selected keyframe's Timing & view section or in the Timeline to mirror the on-pitch positions and toggle orientation. By default it applies from that keyframe until the next half-time boundary; **This keyframe only** limits it to the selected frame.
 
@@ -138,3 +157,15 @@ fit the replay; initial and idle keyframes shrink first. The replay target is 58
 Run the focused checks with `npm run check:importer`, `npm run check:presets`,
 `npm run check:narration`, `npm run check:timeline`, `npm run check:lineups`, and
 `npm run check:sim`.
+
+## Sound effects
+
+Match > **Sound** includes the sound effects controls. Sounds use lightweight Web Audio synthesis by default, so no sound assets are bundled. Enable or disable the whole system, adjust the master and crowd levels, set the pass gap, and preview or customize individual cues. The event blend control adjusts the fade/overlap time between cue sounds and how quickly ambient levels transition.
+
+Before the first upload, use **Choose project folder** and select the PeakKick project root. Browsers with File System Access support write directly to a `sound` directory there. In Brave or other browsers without that API, the Vite development server writes files into the current project’s `sound` directory; this server-side option is available while running `npm run dev`. The browser remembers the selected storage mode.
+
+For a cue, press **Add sounds** and choose one or more WAV, MP3, OGG, or M4A files. When a cue has custom samples, playback randomly chooses one (avoiding the same sample twice in a row where possible); each uploaded item has its own preview/pause controls, volume, and remove action. Cues without uploaded samples use the synth. One-shot custom sounds may be 1.5 MB and 12 seconds; ambient samples may be 4 MB and 60 seconds. Files are decoded before saving. Project JSON keeps only sample metadata; audio files are excluded from exported JSON and AI prompts. Resetting the app or sound controls keeps uploaded files; remove them individually from the Sound panel when you want to delete them.
+
+Playback uses a text-free black fade between halves. At the second-half restart, lingering first-half cues are stopped and stadium ambience fades back in. Substitutions trigger both a referee whistle and a standalone stadium PA-style player announcement; the PA cue is not cross-faded with the next event. Configure or replace it under **Stadium PA**.
+
+**Play** starts the mixed Web Audio output. Editing and timeline scrubbing remain silent. **Record .webm** adds the same mixed audio track to the video capture, where supported. The final replay tail leaves time for whistle and crowd decay. Reset sound controls or the full project without deleting uploaded files; use a sample’s **Remove** button in Match > Sound to delete it from disk.

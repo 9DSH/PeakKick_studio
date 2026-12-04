@@ -6,6 +6,7 @@ import { FORMATIONS, firstVacantFormationSlot, positionForFormationSlot, setTeam
 import { parseNarration, validateNarration } from './narration.js';
 import { PRESET_LIST, PRESETS, presetPromptSchema } from './presets.js';
 import { frameSw, sideDefendingHalf } from './orientation.js';
+import SoundPanel from './SoundPanel.jsx';
 // Resize an uploaded photo to max 256px and return a small data URL.
 const readPhoto = (file, png) => new Promise((res) => {
   const im = new Image(), u = URL.createObjectURL(file);
@@ -120,7 +121,7 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
     fn(frame);
     frame.manual = { ...(frame.manual || {}), modified: true, source: 'manual' };
   });
-  const noPhotos = (d) => JSON.stringify(d, (key, v) => (key === 'photo' || key === 'badge' ? undefined : v));
+  const noPhotos = (d) => JSON.stringify(d, (key, v) => (key === 'photo' || key === 'badge' || key === 'sample' || key === 'samples' ? undefined : v));
   const pendingCheck = D.pendingNarration
     ? validateNarration(D, D.pendingNarration)
     : null;
@@ -161,8 +162,15 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
   } catch (e) { alert(`Could not apply JSON: ${e?.message || 'invalid JSON'}`); } };
   const prompt = () => `You are building a football match replay for PeakKick Replay Studio. I will describe a match. Return ONLY valid JSON in the format below.
 
-PITCH: world coordinates in metres, x 0-68 (left to right), y 0-105. The HOME team (key A) defends the goal at y=0 and attacks toward y=105. The AWAY team (key B) defends y=105 and attacks toward y=0. Players are numbered by their position in each list: A0 = first home player, B3 = fourth away player.
-FIELD: "field" is which half the camera shows: "away" = camera on the Away half, Away goal at the TOP (use while Home attack upward), "home" = camera on the Home half, Home goal at the BOTTOM (use while Away attack downward), "full" = whole pitch, use it ONLY at kick-off, half-time, the second-half restart, full time and substitutions. During play always use "away" or "home" (whichever half the ball is in) and switch when the ball crosses halfway, with a short keyframe showing the ball at the halfway line.
+PITCH: world coordinates in metres, x 0-68 (left to right), y 0-105. Team A = Home and Team B = Away. The physical bottom half is y 0-52.5 with the goal at y=0 and uses the "home" background. The physical top half is y 52.5-105 with the goal at y=105 and uses the "away" background. Players are numbered by their position in each list: A0 = first home player, B3 = fourth away player.
+FIELD: "field" names a physical half, not a team. For every attacking event, show the defender's half for the whole event, even if the ball crosses halfway: defender goal at y=0 -> "home"; defender goal at y=105 -> "away". Never rotate or flip the field view. "full" is for whole-pitch moments such as kick-off, half-time, restart, full time and substitutions.
+HALF-TIME CAMERA TABLE:
+Half | sw | Attacker | Defender | Defender goal | field | Attack direction on screen
+1st | false | A | B | top (y=105) | away | up
+1st | false | B | A | bottom (y=0) | home | down
+2nd | true | A | B | bottom (y=0) | home | down
+2nd | true | B | A | top (y=105) | away | up
+Mapping: otherTeam(t) = t === "A" ? "B" : "A"; fieldForDefender(defTeam, sw) = ownGoalY(defTeam, sw) === 0 ? "home" : "away"; fieldForAttacker(atkTeam, sw) = fieldForDefender(otherTeam(atkTeam), sw); attackerForField(field, sw) returns the attacker whose defender's goal is at y=0 for "home", or y=105 for "away".
 
 FORMAT:
 {"teams":{"A":{"name":"","color":"#00e5ff","players":[{"n":9,"name":"Name","role":"FWD"}]},"B":{"name":"","color":"#f5c542","players":[{"n":1,"name":"Name","role":"GK"}]}},
@@ -440,7 +448,7 @@ Return this shape (add your described narration events):
               : null}
         </div>
         <SubTabs items={[['moment','Moment'],['movements','Movements'],['players','Players'],['stats','Stats']]} value={kfSub} onChange={setKfSub}/>
-        {kfSub==='moment'&&<><Section title="Timing & view"><div className="f"><label>Match minute<input type="number" step="0.1" value={kf.minute??0} onChange={(e)=>K(f=>{f.minute=+e.target.value;f.manual.modified=true})}/></label><label>View<select value={kf.field} onChange={(e)=>onField(e.target.value)}><option value="full">Full pitch</option><option value="away">Away half</option><option value="home">Home half</option></select></label></div>
+        {kfSub==='moment'&&<><Section title="Timing & view"><div className="f"><label>Match minute<input type="number" step="0.1" value={kf.minute??0} onChange={(e)=>K(f=>{f.minute=+e.target.value;f.manual.modified=true})}/></label><label>View<select title="Home bg shows the physical bottom half; Away bg shows the physical top half." value={kf.field} onChange={(e)=>onField(e.target.value)}><option value="full">Full pitch</option><option value="away">Away bg (top)</option><option value="home">Home bg (bottom)</option></select></label></div>
           <p className="hint">Home defends: {sideDefendingHalf('A', frameSw(kf))} {sideDefendingHalf('A', frameSw(kf)) === 'bottom' ? '▼' : '▲'} / Away defends: {sideDefendingHalf('B', frameSw(kf))} {sideDefendingHalf('B', frameSw(kf)) === 'bottom' ? '▼' : '▲'}</p>
           <div className="r"><button onClick={()=>onSwapSides?.(sel, swapOnlyThis)}>⇄ Swap sides</button><label className="hint toggle-row"><input type="checkbox" checked={swapOnlyThis} onChange={(e)=>onSwapOnlyThisChange(e.target.checked)}/>This keyframe only</label></div>
         </Section>
@@ -817,7 +825,7 @@ Return this shape (add your described narration events):
         </Section>}
       </>}
       {tab === 'ma' && <>
-        <SubTabs items={[['teams','Teams'],['display','Display']]} value={matchSub} onChange={setMatchSub}/>
+        <SubTabs items={[['teams','Teams'],['display','Display'],['sound','Sound']]} value={matchSub} onChange={setMatchSub}/>
         {matchSub==='teams'
           ? <>
               <Section title="Team names">
@@ -844,7 +852,7 @@ Return this shape (add your described narration events):
                 </Section>;
               })}
             </>
-          : <>
+          : matchSub === 'display' ? <>
               <Section title="Pitch display">
                 <label className="hint">Pitch fit<select value={D.meta.fit||'stretch'} onChange={(e)=>upd(d=>{d.meta.fit=e.target.value})}><option value="stretch">Stretch to fill the board</option><option value="crop">Keep proportions</option></select></label>
                 <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showNames} onChange={(e)=>upd(d=>{d.meta.showNames=e.target.checked})}/>Show player names</label>
@@ -861,7 +869,7 @@ Return this shape (add your described narration events):
                 <label className="hint toggle-row"><input type="checkbox" checked={D.meta.autoFitOnSimulate!==false} onChange={(e)=>upd(d=>{d.meta.autoFitOnSimulate=e.target.checked})}/>Auto-fit after match simulation</label>
                 <p className="hint">Preset insertion never removes existing keyframes. Use the Timeline’s Fit to 60 s button when you want to fit manually.</p>
               </Section>
-            </>}
+            </> : <SoundPanel D={D} upd={upd} setMsg={setMsg}/>}
       </>}
     </aside>
   );

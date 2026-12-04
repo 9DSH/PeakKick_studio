@@ -7,7 +7,7 @@ import {
   MAX_PLAYER_SPEED,
   pressureMoves
 } from './presetUtils.js';
-import { attackDir, cameraFieldFor, depthOf, goalBallPoint, yAtDepth } from './orientation.js';
+import { attackDir, depthOf, fieldForAttacker, goalBallPoint, yAtDepth } from './orientation.js';
 
 const p = (type, defaultValue, extra = {}) => ({ type, default: defaultValue, ...extra });
 const schemas = {
@@ -216,7 +216,7 @@ function initialContext(ctx, attackSide, warnings) {
     minute: Number.isFinite(Number(ctx?.minute)) ? Number(ctx.minute) : 0,
     startT: Number.isFinite(Number(ctx?.startT)) ? Number(ctx.startT) : 0,
     score: Array.isArray(ctx?.score) ? [...ctx.score] : [0, 0],
-    field: ctx?.field || cameraFieldFor(other),
+    field: ctx?.field === 'full' ? 'full' : fieldForAttacker(side, sw),
     stats: structuredClone(ctx?.stats || { poss: [50, 50], shots: [0, 0], sot: [0, 0], big: [0, 0] }),
     group: ctx?.group || `${ctx?.presetId || 'preset'}-${ctx?.minute || 0}-${ctx?.startT || 0}`
   };
@@ -227,6 +227,25 @@ function builder(definition, ctx, input, createStages) {
   const params = paramsWithDefaults(definition, input, warnings);
   const state = initialContext(ctx, ctx?.side, warnings);
   const stages = createStages(state, params, warnings);
+  if (state.field !== 'full') {
+    const visibleY = state.field === 'away' ? [52.5, 105] : [0, 52.5];
+    stages.forEach((stage) => {
+      const positions = stage.pos;
+      ['A', 'B'].forEach((team) => positions[team].forEach((position, index) => {
+        const id = `${team}${index}`;
+        if (stage.hidden?.includes(id)) return;
+        if (team === state.side) {
+          const depth = Math.max(54, depthOf(team, position, state.sw));
+          position[1] = yAtDepth(team, depth, state.sw);
+        } else {
+          position[1] = clamp(position[1], visibleY[0], visibleY[1]);
+        }
+      }));
+      if (Array.isArray(stage.ball) && depthOf(state.side, stage.ball, state.sw) < 54) {
+        stage.ball = [stage.ball[0], yAtDepth(state.side, 54, state.sw)];
+      }
+    });
+  }
   let time = state.startT;
   let previous = state.sourcePositions;
   const frames = stages.map((stage, index) => {
@@ -507,7 +526,7 @@ function buildCounter(ctx, params) {
       sequence.push(finisher);
     }
     const pos = { A: state.positions.A.map((q) => [...q]), B: state.positions.B.map((q) => [...q]) };
-    const startDepth = p.startZone === 'own-half' ? 34 : p.startZone === 'midfield' ? 52 : 67;
+    const startDepth = Math.max(54, p.startZone === 'own-half' ? 34 : p.startZone === 'midfield' ? 52 : 67);
     attackIds.forEach((i, order) => {
       const player = state.rosters[attack].find((item) => item.index === i);
       const lane = laneFor(p, player, attack, order);
@@ -631,7 +650,7 @@ function buildBuildUp(ctx, params) {
     const pos = { A: state.positions.A.map((q) => [...q]), B: state.positions.B.map((q) => [...q]) };
     attackers.forEach((i, order) => {
       const lane = laneFor(p, state.rosters[attack][i], attack, order);
-      setAtDepth(state, pos, attack, i, lane === 'left' ? 14 : lane === 'right' ? 54 : 34, 47 + order * 2);
+      setAtDepth(state, pos, attack, i, lane === 'left' ? 14 : lane === 'right' ? 54 : 34, Math.max(54, 47 + order * 2));
     });
     defenders.forEach((i, order) => setAtDepth(state, pos, defense, i, 10 + (order % 5) * 12, 38 + Math.floor(order / 5) * 7 + (order % 2) * 2));
     const destinations = {};
