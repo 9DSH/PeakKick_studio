@@ -4,6 +4,7 @@
 import { VIEW_CALIBRATION } from './viewCalibration.js';
 import { attackDir, frameSw, mirrorPoint } from './orientation.js';
 import { normalizeSoundSettings } from './sound.js';
+import { drawStadiumFlashes, drawVisualDebugZones, normalizeVisualSettings } from './visualEffects.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -175,6 +176,8 @@ export const insideField = (v, x, y) => {
     q[0] >= 0 && q[0] <= 68 && q[1] >= v.y0 && q[1] <= v.y1;
 };
 
+const visualDrawHelpers = Object.freeze({ W, H, insideField });
+
 export const renderPlayerPosition = (v, q, player) => {
   const scale = localPixelScale(v, q);
   const radius = 27 * (player.size || 1) * depthScale(v, q);
@@ -234,7 +237,7 @@ const MOM = [
 ];
 
 export const demo = () => ({
-  meta: { showNames: true },
+  meta: { showNames: true, visual: normalizeVisualSettings({}) },
   teams: {
     A: { name: 'HOME', color: '#00e5ff', players: [8, 10, 7, 9, 11].map((n, i) => ({ n, name: ['Midfielder', 'Playmaker', 'Winger', 'Striker', ''][i], role: ['MID', 'MID', 'FWD', 'FWD', 'MID'][i] })) },
     B: { name: 'AWAY', color: '#f5c542', players: [4, 5, 3, 2, 1].map((n) => ({ n, name: n === 1 ? 'Keeper' : '', role: n === 1 ? 'GK' : 'DEF' })) }
@@ -261,6 +264,7 @@ export const demo = () => ({
 export function normalize(n) {
   n.meta = n.meta || { showNames: true };
   n.meta.sound = normalizeSoundSettings(n.meta);
+  n.meta.visual = normalizeVisualSettings(n.meta);
   n.schemaVersion = n.schemaVersion || 2;
   n.narration = n.narration || [];
   n.pendingNarration = n.pendingNarration || null;
@@ -992,6 +996,8 @@ export function draw(ctx, D, t, edit, sel, se) {
 
   pitch(ctx, v, field);
   if (edit && m.showPitchDebug) pitchDebug(ctx, v);
+  drawStadiumFlashes(ctx, D, v, t, edit, visualDrawHelpers);
+  if (import.meta.env?.DEV && edit && m.showVisualDebug) drawVisualDebugZones(ctx, v);
   ui(ctx, D, t, edit, sel);
 
   ctx.save();

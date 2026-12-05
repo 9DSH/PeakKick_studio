@@ -30,6 +30,7 @@ import {
 } from './orientation.js';
 import { allocateReplayBudget, mergeNarration } from './narrationMerge.js';
 import { createCuePlayer, getAudio, normalizeSoundSettings } from './sound.js';
+import { normalizeVisualSettings } from './visualEffects.js';
 
 const LS = 'peakkick-studio-v3';
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
@@ -52,6 +53,7 @@ export default function App() {
         s.pendingNarration = s.pendingNarration || null;
         s.meta = s.meta || {};
         s.meta.sound = normalizeSoundSettings(s.meta);
+        s.meta.visual = normalizeVisualSettings(s.meta);
         if (s.source?.lineups && s.meta?.formationLayoutVersion !== 1) {
           enforceProjectFormations(s, {
             markManual: false,
@@ -67,11 +69,13 @@ export default function App() {
       d.narration = [];
       d.pendingNarration = null;
       d.meta.sound = normalizeSoundSettings(d.meta);
+      d.meta.visual = normalizeVisualSettings(d.meta);
       return d;
     } catch {
       const d = ensureRoles(demo());
       d.meta.fieldSemantics = 2;
       d.meta.sound = normalizeSoundSettings(d.meta);
+      d.meta.visual = normalizeVisualSettings(d.meta);
       return d;
     }
   });
@@ -384,13 +388,14 @@ export default function App() {
   const reset = () => {
     if (
       !confirm(
-        'Reset all? This will permanently clear both teams and all players, team names and colors, badges and photos, every keyframe, events, match and narration data, preset groups, imported stats, and the saved local project. Sound settings and uploaded sound files will be kept.'
+        'Reset all? This will permanently clear both teams and all players, team names and colors, badges and photos, every keyframe, events, match and narration data, preset groups, imported stats, and the saved local project. Sound and visual settings and uploaded sound files will be kept.'
       )
     ) {
       return;
     }
     const resetMeta = { showNames: true, fit: 'stretch', bigLabel: 'Corners', fieldSemantics: 2, simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true } };
     resetMeta.sound = structuredClone(D.meta.sound || normalizeSoundSettings(resetMeta));
+    resetMeta.visual = structuredClone(D.meta.visual || normalizeVisualSettings(resetMeta));
     const empty = {
       schemaVersion: 2,
       meta: resetMeta,
@@ -423,7 +428,9 @@ export default function App() {
 
   const loadDemo = () => {
     if (confirm('Replace everything with the demo goal?')) {
-      setD(demo());
+      const next = demo();
+      next.meta.visual = structuredClone(D.meta.visual || normalizeVisualSettings(next.meta));
+      setD(next);
       setSel(0);
       setSe('ball');
       setMode('kf');
@@ -725,6 +732,7 @@ export default function App() {
     nd.schemaVersion = 2;
     nd.meta = nd.meta || {};
     nd.meta.sound = normalizeSoundSettings(D.meta);
+    nd.meta.visual = normalizeVisualSettings(D.meta);
     const narration = D.pendingNarration;
     const merged = mergeNarration(nd, narration || { version: 2, narration: [] });
     merged.pendingNarration = null;

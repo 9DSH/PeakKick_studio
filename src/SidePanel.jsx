@@ -7,6 +7,8 @@ import { parseNarration, validateNarration } from './narration.js';
 import { PRESET_LIST, PRESETS, presetPromptSchema } from './presets.js';
 import { frameSw, sideDefendingHalf } from './orientation.js';
 import SoundPanel from './SoundPanel.jsx';
+import VisualPanel from './VisualPanel.jsx';
+import { normalizeVisualSettings } from './visualEffects.js';
 // Resize an uploaded photo to max 256px and return a small data URL.
 const readPhoto = (file, png) => new Promise((res) => {
   const im = new Image(), u = URL.createObjectURL(file);
@@ -147,7 +149,12 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
     }
     if (!n.kfs?.length) throw 0;
     n.teams = n.teams || {}; ['A', 'B'].forEach((k) => { if (!n.teams[k]?.players?.length) n.teams[k] = { ...(n.teams[k] || {}), players: D.teams[k].players, name: n.teams[k]?.name || D.teams[k].name, color: n.teams[k]?.color || D.teams[k].color }; });
-    normalize(n); ['A', 'B'].forEach((k) => { if (!n.teams[k].badge) n.teams[k].badge = D.teams[k].badge; });
+    const visualSettings = n.meta?.visual && typeof n.meta.visual === 'object'
+      ? normalizeVisualSettings(n.meta)
+      : normalizeVisualSettings(D.meta);
+    normalize(n);
+    n.meta.visual = visualSettings;
+    ['A', 'B'].forEach((k) => { if (!n.teams[k].badge) n.teams[k].badge = D.teams[k].badge; });
     ['A', 'B'].forEach((k) => n.teams[k].players.forEach((p, i) => { const o = D.teams[k].players[i]; if (o && !p.photo) { p.photo = o.photo; p.size = o.size; p.zoom = o.zoom; p.x = o.x; p.y = o.y; } })); // keep faces
     upd((d) => {
       d.meta = { ...(d.meta || {}), ...(n.meta || {}) };
@@ -825,7 +832,7 @@ Return this shape (add your described narration events):
         </Section>}
       </>}
       {tab === 'ma' && <>
-        <SubTabs items={[['teams','Teams'],['display','Display'],['sound','Sound']]} value={matchSub} onChange={setMatchSub}/>
+        <SubTabs items={[['teams','Teams'],['display','Display'],['sound','Sound'],['visual','Visual']]} value={matchSub} onChange={setMatchSub}/>
         {matchSub==='teams'
           ? <>
               <Section title="Team names">
@@ -858,6 +865,7 @@ Return this shape (add your described narration events):
                 <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showNames} onChange={(e)=>upd(d=>{d.meta.showNames=e.target.checked})}/>Show player names</label>
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showLineupDebug} onChange={(e)=>upd(d=>{d.meta.showLineupDebug=e.target.checked})}/>Show lineup debug</label>}
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showPitchDebug} onChange={(e)=>upd(d=>{d.meta.showPitchDebug=e.target.checked})}/>Show pitch boundary + calibration</label>}
+                {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showVisualDebug} onChange={(e)=>upd(d=>{d.meta.showVisualDebug=e.target.checked})}/>Show visual flash zones</label>}
               </Section>
               <Section title="Opening sequences">
                 <label>Kick-off sequence duration (seconds)
@@ -869,7 +877,9 @@ Return this shape (add your described narration events):
                 <label className="hint toggle-row"><input type="checkbox" checked={D.meta.autoFitOnSimulate!==false} onChange={(e)=>upd(d=>{d.meta.autoFitOnSimulate=e.target.checked})}/>Auto-fit after match simulation</label>
                 <p className="hint">Preset insertion never removes existing keyframes. Use the Timeline’s Fit to 60 s button when you want to fit manually.</p>
               </Section>
-            </> : <SoundPanel D={D} upd={upd} setMsg={setMsg}/>}
+            </> : matchSub === 'sound'
+              ? <SoundPanel D={D} upd={upd} setMsg={setMsg}/>
+              : <VisualPanel D={D} upd={upd} setMsg={setMsg}/>}
       </>}
     </aside>
   );

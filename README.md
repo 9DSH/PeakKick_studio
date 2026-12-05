@@ -156,7 +156,14 @@ fit the replay; initial and idle keyframes shrink first. The replay target is 58
 
 Run the focused checks with `npm run check:importer`, `npm run check:presets`,
 `npm run check:narration`, `npm run check:timeline`, `npm run check:lineups`, and
-`npm run check:sim`.
+`npm run check:sim`, `npm run check:orientation`, `npm run check:sound`, and
+`npm run check:visual`.
+
+## Stadium flash effects
+
+Match > **Visual** controls photographer flashes and crowd flashes independently, including frequency, brightness, and size. Frequency `0` disables that source. The goal reaction multiplier briefly increases both flash rates after either team scores, then smoothly returns them to baseline. Scrubbing and recordings use the same deterministic schedule; **Preview flashes while editing** enables a live preview without changing project state. Settings are stored in project metadata and kept through reset, demo loading, match import, and re-simulation.
+
+Flash locations are source-image pixel coordinates in [`src/visualZones.js`](./src/visualZones.js), separated for the full, home, and away backgrounds. When artwork changes, adjust the photographer anchors and crowd polygons against the matching `public/bg-*.png`; points follow stretch/crop automatically. The away-half artwork has usable crowd only in narrow side strips below the header overlay, so flashes are restricted to those edges. In development, Match > Display > **Show visual flash zones** outlines the configured areas and anchors.
 
 ## Sound effects
 
