@@ -675,6 +675,23 @@ Return this shape (add your described narration events):
       </p>
     </Section>
   )}
+  {se === 'ball' && (
+    <Section title="Ball position">
+      <div className="f">
+        <label>
+          X
+          <input type="number" step="0.5" value={kf.ball?.[0] ?? 34}
+            onChange={(e) => K(f => { f.ball[0] = +e.target.value; f.hold = null; })}/>
+        </label>
+        <label>
+          Y
+          <input type="number" step="0.5" value={kf.ball?.[1] ?? 52.5}
+            onChange={(e) => K(f => { f.ball[1] = +e.target.value; f.hold = null; })}/>
+        </label>
+      </div>
+      <p className="hint">Ball coordinates may leave the pitch. Projection-safe limits are applied automatically.</p>
+    </Section>
+  )}
 </>}
 
         {kfSub==='stats'&&<Section title="Score, possession & match statistics"><div className="g4"><span/><span>{D.teams.A.name}</span><span>{D.teams.B.name}</span>{STATS.map(([key,label])=>[<span key={key}>{key==='big'?D.meta.bigLabel||label:label}</span>,<input key={key+'a'} type="number" value={kf.stats?.[key]?.[0]??0} onChange={(e)=>K(f=>{f.stats[key][0]=+e.target.value})}/>,<input key={key+'b'} type="number" value={kf.stats?.[key]?.[1]??0} onChange={(e)=>K(f=>{f.stats[key][1]=+e.target.value})}/>])}</div></Section>}

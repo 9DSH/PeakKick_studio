@@ -26,6 +26,11 @@ export function goalBallPoint(team, sw = false, x = 34) {
   return [x, opponentGoalY(team, sw) + attackDir(team, sw) * 1.2];
 }
 
+export function mirrorBallPoint(q) {
+  if (!Array.isArray(q) || q.length < 2) return q;
+  return [PITCH_WIDTH - q[0], PITCH_LENGTH - q[1]];
+}
+
 export function isOffPitch(q) {
   if (!Array.isArray(q) || !Number.isFinite(q[0]) || !Number.isFinite(q[1])) return true;
   return q[0] < 0 || q[0] > PITCH_WIDTH || q[1] < 0 || q[1] > PITCH_LENGTH ||
@@ -52,18 +57,18 @@ function orientFrameGeometry(frame, sw) {
   if (Array.isArray(oriented.ball)) {
     oriented.ball = frame.goalFor
       ? goalBallPoint(frame.goalFor, sw, oriented.ball[0])
-      : mirrorPoint(oriented.ball);
+      : mirrorBallPoint(oriented.ball);
   }
   Object.values(oriented.movements || {}).forEach((movement) => {
     if (Array.isArray(movement.start)) movement.start = mirrorPoint(movement.start);
     if (Array.isArray(movement.end)) movement.end = mirrorPoint(movement.end);
   });
   if (oriented.ballMovement) {
-    if (Array.isArray(oriented.ballMovement.start)) oriented.ballMovement.start = mirrorPoint(oriented.ballMovement.start);
+    if (Array.isArray(oriented.ballMovement.start)) oriented.ballMovement.start = mirrorBallPoint(oriented.ballMovement.start);
     if (Array.isArray(oriented.ballMovement.end)) {
       oriented.ballMovement.end = frame.goalFor
         ? goalBallPoint(frame.goalFor, sw, oriented.ballMovement.end[0])
-        : mirrorPoint(oriented.ballMovement.end);
+        : mirrorBallPoint(oriented.ballMovement.end);
     }
   }
   return oriented;

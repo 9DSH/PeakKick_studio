@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { W, H, cl, draw, bAt, depthScale, inView, insideField, isVisibleAt, renderBallPosition, renderPlayerPosition, view, proj, unproj } from './engine.js';
+import { W, H, cl, draw, bAt, depthScale, inView, insideField, insideCanvas, insideBallWorldLimits, isVisibleAt, renderBallPosition, renderPlayerPosition, view, proj, unproj } from './engine.js';
 import { frameSw } from './orientation.js';
 import { getHalfTimeTransition } from './sound.js';
 
@@ -47,7 +47,8 @@ export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, 
     const r = cv.current.getBoundingClientRect(), x = ((e.clientX - r.left) * W) / r.width, y = ((e.clientY - r.top) * H) / r.height, k = D.kfs[sel], v = view(k.field, D.meta.fit, frameSw(k));
     const near = (q, rad) => { const p = proj(v, q); return Math.hypot(p[0] - x, p[1] - y) < rad * depthScale(v, q); };
     const ball = renderBallPosition(v, bAt(D, k));
-    const onBall = inView(v, ball, 2.5) && near(ball, 26), players = [];
+    const ballInLimits = insideBallWorldLimits(v, bAt(D, k));
+    const onBall = ballInLimits && proj(v, ball).every(Number.isFinite) && near(ball, 26), players = [];
     ['A', 'B'].forEach((t) => D.teams[t].players.forEach((p, i) => {
       const id = t + i, position = k[t][i];
       if (isVisibleAt(D, id, k.t, k) && inView(v, position, 2.5) &&
@@ -70,10 +71,12 @@ export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, 
     }
     if (!se) return onMsg('Nothing is selected. Click a player or the ball first (right-click deselects).');
     const isBall = se === 'ball';
-    if (!insideField(v, x, y)) return onMsg('Choose a point inside the pitch.');
+    if (isBall ? !insideCanvas(v, x, y) : !insideField(v, x, y)) {
+      return onMsg(isBall ? 'Choose a point inside the canvas and ball-safe window.' : 'Choose a point inside the pitch.');
+    }
     const w = unproj(v, x, y);
     const point = isBall
-      ? renderBallPosition(v, [cl(w[0], 0, 68), cl(w[1], v.y0, v.y1)])
+      ? renderBallPosition(v, w)
       : [cl(w[0], 0, 68), cl(w[1], v.y0, v.y1)];
     onMove(se, point.map((value) => +value.toFixed(1)));
   };

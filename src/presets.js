@@ -7,7 +7,7 @@ import {
   MAX_PLAYER_SPEED,
   pressureMoves
 } from './presetUtils.js';
-import { attackDir, depthOf, fieldForAttacker, goalBallPoint, yAtDepth } from './orientation.js';
+import { attackDir, depthOf, fieldForAttacker, goalBallPoint, opponentGoalY, yAtDepth } from './orientation.js';
 
 const p = (type, defaultValue, extra = {}) => ({ type, default: defaultValue, ...extra });
 const schemas = {
@@ -39,7 +39,7 @@ const schemas = {
     taker: p('player', ''),
     keeper: p('player', ''),
     side: p('enum', 'center', { enum: ['left', 'center', 'right'] }),
-    outcome: p('enum', 'goal', { enum: ['goal', 'saved', 'post', 'missed'] })
+    outcome: p('enum', 'goal', { enum: ['goal', 'saved', 'post', 'missed', 'wide', 'over'] })
   },
   buildUp: {
     defenders: p('number', 3, { min: 1, max: 10 }),
@@ -241,9 +241,6 @@ function builder(definition, ctx, input, createStages) {
           position[1] = clamp(position[1], visibleY[0], visibleY[1]);
         }
       }));
-      if (Array.isArray(stage.ball) && depthOf(state.side, stage.ball, state.sw) < 54) {
-        stage.ball = [stage.ball[0], yAtDepth(state.side, 54, state.sw)];
-      }
     });
   }
   let time = state.startT;
@@ -306,9 +303,27 @@ function aimPoint(state, target) {
   return goalBallPoint(state.side, state.sw, x);
 }
 
+export function outcomeBallPoint(state, outcome, target = 'right-low') {
+  const normalized = String(outcome || '').toLowerCase();
+  const opponentLine = opponentGoalY(state.side, state.sw);
+  const direction = attackDir(state.side, state.sw);
+  const [side] = String(target || 'right-low').split('-');
+  const goalX = side === 'left' ? 31 : side === 'right' ? 37 : 34;
+  if (normalized === 'goal') return goalBallPoint(state.side, state.sw, goalX);
+  if (normalized === 'wide' || normalized === 'missed') {
+    const x = side === 'left' ? 24 : 44;
+    return [x, opponentLine + direction * 2.5];
+  }
+  if (normalized === 'over') return [goalX, opponentLine + direction * 3];
+  if (normalized === 'post') return [side === 'left' ? 27 : 41, opponentLine + direction * 0.8];
+  if (normalized === 'saved') return [goalX, opponentLine - direction * 2];
+  if (normalized === 'cleared') return [side === 'left' ? 8 : 60, yAtDepth(state.side, 65, state.sw)];
+  return [goalX, opponentLine - direction * 2];
+}
+
 function finishStage(state, pos, params, scorer, outcome, role = 'finish', target = 'right-low') {
   const goal = outcome === 'goal';
-  const ball = goal ? aimPoint(state, target) : [34, shiftedDepth(state, 98)];
+  const ball = outcomeBallPoint(state, outcome, target);
   return {
     role,
     pos,
@@ -592,7 +607,7 @@ function buildPenalty(ctx, params) {
     end[attack][taker][1] = shiftedDepth(state, 98);
     const targetX = p.side === 'left' ? 31 : p.side === 'right' ? 37 : 34;
     const goal = p.outcome === 'goal';
-    const endBall = goal ? goalBallPoint(attack, state.sw, targetX) : [targetX, shiftedDepth(state, 102)];
+    const endBall = outcomeBallPoint(state, p.outcome, p.side === 'left' ? 'left-low' : p.side === 'right' ? 'right-low' : 'center-low');
     const stages = [setup, shotStage(state, end, `${attack}${taker}`, `${p.side}-low`, 'Penalty kick taken')];
     stages.push({
       role: 'finish', pos: end, ball: endBall, actor: `${attack}${taker}`,
@@ -710,7 +725,7 @@ function buildFreeKick(ctx, params) {
     const target = `${attack}${attackers.find((index) => index !== taker) ?? taker}`;
     if (p.kind === 'cross') setAtDepth(state, delivered, attack, Number(target.slice(1)), 34, 96);
     const isGoal = p.outcome === 'goal';
-    const ball = isGoal ? aimPoint(state, 'right-high') : [...delivered[attack][Number(target.slice(1))]];
+    const ball = outcomeBallPoint(state, p.outcome, 'right-high');
     const stages = [setup];
     if (p.kind === 'cross') stages.push({
       role: 'delivery', pos: delivered, ball: [...delivered[attack][Number(target.slice(1))]], hold: target,
@@ -748,7 +763,7 @@ function buildLongShot(ctx, params) {
     const setup = { role: 'setup', pos, ball: [...pos[attack][shooter]], hold: `${attack}${shooter}`, actor: `${attack}${shooter}`, type: 'info', text: `Long-range effort from ${p.distance} m` };
     const goal = p.outcome === 'goal';
     const target = aimPoint(state, p.shotTarget);
-    const ball = goal ? target : [clamp(target[0], 29, 39), shiftedDepth(state, 103)];
+    const ball = outcomeBallPoint(state, p.outcome, p.shotTarget);
     const keeper = goalkeeperIndex(state, defense);
     const shotPos = { A: pos.A.map((q) => [...q]), B: pos.B.map((q) => [...q]) };
     setAtDepth(state, shotPos, attack, shooter, x, Math.min(98, depth + 2));

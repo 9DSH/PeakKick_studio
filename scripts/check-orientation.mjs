@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyKeyframeState, H, inView, proj, view } from '../src/engine.js';
+import { copyKeyframeState, H, inView, insideBallWorldLimits, proj, view } from '../src/engine.js';
 import { buildMatch } from '../src/importer.js';
 import { mergeNarration } from '../src/narrationMerge.js';
 import { PRESET_LIST, buildPreset } from '../src/presets.js';
@@ -140,7 +140,7 @@ for (const sw of [false, true]) {
         assert.notEqual(frame.hold, `${side}0`,
           `${definition.id} ${side} sw=${sw}: attacking keeper is not a ball carrier`);
         const camera = view(frame.field, 'stretch', sw);
-        assert.ok(inView(camera, frame.ball, 2.5),
+        assert.ok(insideBallWorldLimits(camera, frame.ball) && proj(camera, frame.ball).every(Number.isFinite),
           `${definition.id} ${side} sw=${sw}: ball remains visible`);
         [frame.actor, frame.hold].filter(Boolean).forEach((id) => {
           assert.ok(inView(camera, frame[id[0]][Number(id.slice(1))], 2.5),

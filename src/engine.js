@@ -2,7 +2,7 @@
 // WORLD COORDINATES (metres): x 0-68 across, y 0-105 along the pitch. HOME goal is at y=0, AWAY goal is at y=105. Home attacks up (y=105), Away attacks down (y=0).
 // Team keys: A = Home, B = Away.
 import { VIEW_CALIBRATION } from './viewCalibration.js';
-import { attackDir, frameSw, mirrorPoint } from './orientation.js';
+import { attackDir, frameSw, mirrorBallPoint, mirrorPoint } from './orientation.js';
 import { normalizeSoundSettings } from './sound.js';
 import { drawStadiumFlashes, drawVisualDebugZones, normalizeVisualSettings } from './visualEffects.js';
 
@@ -28,7 +28,7 @@ export function copyKeyframeState(source, destination) {
     ...destination,
     A: copyPositions('A'),
     B: copyPositions('B'),
-    ball: mirror ? mirrorPoint(source.ball) : structuredClone(source.ball),
+    ball: mirror ? mirrorBallPoint(source.ball) : structuredClone(source.ball),
     hold: source.hold ?? null,
     movements: {},
     manual: {
@@ -135,6 +135,7 @@ export const view = (field, fit = 'stretch', sw = false) => {
     reference: isFull ? [34, 52.5] : [34, up ? 78.75 : 26.25]
   };
   v.referenceScale = localPixelScale(v, v.reference);
+  v.ballLimits = computeBallWorldLimits(v);
   viewCache.set(key, v);
   return v;
 };
@@ -176,6 +177,46 @@ export const insideField = (v, x, y) => {
     q[0] >= 0 && q[0] <= 68 && q[1] >= v.y0 && q[1] <= v.y1;
 };
 
+export const BALL_WORLD_LIMITS = Object.freeze({ x: [-25, 93], y: [-25, 130] });
+
+export function computeBallWorldLimits(v) {
+  if (!v?.matrix) return BALL_WORLD_LIMITS;
+  const eps = 1e-4;
+  const referenceScale = v.referenceScale || localPixelScale(v, v.reference || [34, 52.5]);
+  let minX = 68, maxX = 0, minY = 105, maxY = 0;
+  let found = false;
+  for (let x = -40; x <= 108; x += 0.5) {
+    for (let y = -40; y <= 145; y += 0.5) {
+      const d = v.matrix[6] * x + v.matrix[7] * y + v.matrix[8];
+      if (!Number.isFinite(d) || d <= eps) continue;
+      const scale = localPixelScale(v, [x, y]);
+      if (!Number.isFinite(scale) || scale > referenceScale * 3) continue;
+      const p = proj(v, [x, y]);
+      if (!p.every(Number.isFinite)) continue;
+      found = true;
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
+  }
+  return found
+    ? Object.freeze({ x: [Math.max(-25, minX), Math.min(93, maxX)], y: [Math.max(-25, minY), Math.min(130, maxY)] })
+    : BALL_WORLD_LIMITS;
+}
+
+export const insideBallWorldLimits = (v, q) => {
+  if (!Array.isArray(q) || q.length < 2) return false;
+  const limits = v?.ballLimits || BALL_WORLD_LIMITS;
+  return Number.isFinite(q[0]) && Number.isFinite(q[1]) &&
+    q[0] >= limits.x[0] && q[0] <= limits.x[1] &&
+    q[1] >= limits.y[0] && q[1] <= limits.y[1];
+};
+
+export const insideCanvas = (v, x, y) => {
+  if (x < 0 || x > W || y < 0 || y > H) return false;
+  const q = unproj(v, x, y);
+  return Number.isFinite(q[0]) && Number.isFinite(q[1]) && insideBallWorldLimits(v, q);
+};
+
 const visualDrawHelpers = Object.freeze({ W, H, insideField });
 
 export const renderPlayerPosition = (v, q, player) => {
@@ -189,12 +230,12 @@ export const renderPlayerPosition = (v, q, player) => {
 };
 
 export const renderBallPosition = (v, q) => {
-  const scale = localPixelScale(v, q);
-  const inset = (15 * depthScale(v, q) + 3 * scale) / Math.max(scale, 1e-6);
-  return [
-    cl(q[0], inset, 68 - inset),
-    cl(q[1], v.y0 + inset, v.y1 - inset)
-  ];
+  const limits = v?.ballLimits || BALL_WORLD_LIMITS;
+  if (!Array.isArray(q) || q.length < 2) return [34, 52.5];
+  const x = Number.isFinite(q[0]) ? cl(q[0], limits.x[0], limits.x[1]) : 34;
+  const y = Number.isFinite(q[1]) ? cl(q[1], limits.y[0], limits.y[1]) : 52.5;
+  const px = proj(v, [x, y]);
+  return px.every(Number.isFinite) ? [x, y] : [34, 52.5];
 };
 
 export const mustShowNames = (D, frame) => frame.field === 'full' &&
@@ -1041,7 +1082,7 @@ export function draw(ctx, D, t, edit, sel, se) {
     const trail = [];
     for (let s = 18; s >= 0; s--) {
       const world = pos(D, 'ball', Math.max(0, t - s * .05));
-      if (!inView(v, world)) {
+      if (!insideBallWorldLimits(v, world)) {
         trail.push(null);
         continue;
       }

@@ -16,7 +16,7 @@ import {
   mirrorPoint,
   yAtDepth
 } from './orientation.js';
-import { buildPreset } from './presets.js';
+import { buildPreset, outcomeBallPoint } from './presets.js';
 import { buildStarterLayout } from './lineupLayout.js';
 
 // Passing simulation tuning
@@ -1654,10 +1654,10 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
         ];
       }
 
-      ball = [
-        34,
-        d > 0 ? 94 : 11
-      ];
+      ball = outcomeBallPoint({
+        side: k,
+        sw: swapped
+      }, 'missed', 'center-low');
 
       K(2, e.m, fieldOf(k), pos, {
         actor: i != null ? P(k, i) : null,
