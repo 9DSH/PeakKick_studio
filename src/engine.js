@@ -5,7 +5,7 @@ import { VIEW_CALIBRATION } from './viewCalibration.js';
 import { attackDir, frameSw, mirrorBallPoint, mirrorPoint } from './orientation.js';
 import { normalizeSoundSettings } from './sound.js';
 import { drawStadiumFlashes, drawVisualDebugZones, normalizeVisualSettings } from './visualEffects.js';
-import { getBakedPosition } from './motion.js';
+import { getBakedSpecialAt, getBakedState } from './motion.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -472,8 +472,27 @@ export function pos(D, id, t) {
     }
   }
 
-  const baked = getBakedPosition(D, id, t);
-  if (baked) return baked;
+  const baked = getBakedState(D, id, t);
+  if (baked?.position) {
+    if (id !== 'ball') return baked.position;
+    if (baked.holder) {
+      const holderPosition = pos(D, baked.holder, t);
+      const offset = holdOff(D, baked.holder, baked.frame.field, baked.frame.sw, holderPosition);
+      const special = getBakedSpecialAt(D, t, baked.holder);
+      if (special) {
+        const v = view(baked.frame.field, D.meta?.fit, baked.frame.sw);
+        const screen = proj(v, holderPosition);
+        const scale = depthScale(v, holderPosition);
+        const player = D.teams[baked.holder[0]].players[+baked.holder.slice(1)] || {};
+        const orbit = (27 * (player.size || 1) + 15 + HOLD_GAP) * scale;
+        const angle = -Math.PI / 2 + ((t - special.t) / special.duration) * Math.PI * 2 * special.revolutions;
+        const world = unproj(v, screen[0] + Math.cos(angle) * orbit, screen[1] + Math.sin(angle) * orbit);
+        return world.every(Number.isFinite) ? world : [holderPosition[0] + offset[0], holderPosition[1] + offset[1]];
+      }
+      return [holderPosition[0] + offset[0], holderPosition[1] + offset[1]];
+    }
+    return baked.position;
+  }
 
   if (t >= L.t) return get(L);
   if (t <= 0) return get(k[0]);
@@ -908,30 +927,24 @@ function dot(ctx, v, q, p, color, hi, showName, alpha = 1, special = null, t = 0
   ctx.ellipse(x + 4 * scale, y + r * .9, r, r * .45, 0, 0, 7);
   ctx.fill();
 
+  const spinActive = special?.type === 'spin';
+  const rotation = spinActive
+    ? ((t - (special.startTime ?? t)) / Math.max(0.01, special.duration || 1)) * Math.PI * 2 * (special.revolutions || 2)
+    : 0;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rotation);
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(x, y, r, 0, 7);
+  ctx.arc(0, 0, r, 0, 7);
   ctx.fill();
 
-  if (special?.type === 'spin' && special.vfx !== false) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(t * 7);
-    ctx.strokeStyle = 'rgba(255,255,255,.9)';
-    ctx.lineWidth = 2 * scale;
-    ctx.setLineDash([5 * scale, 7 * scale]);
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 1.35, 0, Math.PI * 1.7);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  if (im) face(ctx, im, x, y, r, p.zoom || 1, p.x || 0, p.y || 0);
+  if (im) face(ctx, im, 0, 0, r, p.zoom || 1, p.x || 0, p.y || 0);
 
   ctx.strokeStyle = hi ? '#fff' : im ? color : 'rgba(0,0,0,.55)';
   ctx.lineWidth = (hi ? 8 : im ? 6 : 3) * scale;
   ctx.beginPath();
-  ctx.arc(x, y, r, 0, 7);
+  ctx.arc(0, 0, r, 0, 7);
   ctx.stroke();
 
   if (!im) {
@@ -947,8 +960,22 @@ function dot(ctx, v, q, p, color, hi, showName, alpha = 1, special = null, t = 0
     ctx.shadowOffsetY = 1 * scale;
     ctx.lineWidth = 1 * scale;
     ctx.strokeStyle = '#fff';
-    ctx.strokeText(number, x, y + 1);
-    ctx.fillText(number, x, y + 1);
+    ctx.strokeText(number, 0, 1);
+    ctx.fillText(number, 0, 1);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  if (spinActive && special.vfx !== false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(t * 7);
+    ctx.strokeStyle = 'rgba(255,255,255,.9)';
+    ctx.lineWidth = 2 * scale;
+    ctx.setLineDash([5 * scale, 7 * scale]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.35, 0, Math.PI * 1.7);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1140,12 +1167,20 @@ export function draw(ctx, D, t, edit, sel, se) {
       const nameOverride = s0.nameVisibility?.[id];
       const showNames = mustShowNames(D, s0) ||
         (nameOverride === true ? true : nameOverride === false ? false : (s0.showNames ?? m.showNames));
-      const special = s0.specials?.[id];
-      const specialStart = s0.t + (+special?.start || 0);
-      const specialActive = special?.type === 'spin' && t >= specialStart &&
-        t <= specialStart + (+special.duration || 1.2);
+      const configuredSpecial = s0.specials?.[id];
+      const specialStart = s0.t + (+configuredSpecial?.start || 0);
+      const special = edit
+        ? configuredSpecial?.type === 'spin' && t >= specialStart &&
+          t <= specialStart + (+configuredSpecial.duration || 1.2)
+          ? {
+            ...configuredSpecial,
+            startTime: specialStart,
+            revolutions: configuredSpecial.revolutions || 2
+          }
+          : null
+        : getBakedSpecialAt(D, t, id);
       dot(ctx, v, position, p, T.color, edit && se === id, showNames, al,
-        specialActive ? special : null, t);
+        special, t);
       if (edit && m.showLineupDebug) {
         const q = proj(v, position);
         const scale = depthScale(v, position);

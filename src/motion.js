@@ -66,7 +66,7 @@ export function seedFrom(matchId, keyframeId) {
   return hash >>> 0;
 }
 
-const cache = new Map();
+const cache = new WeakMap();
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -86,6 +86,7 @@ function roleOf(D, id) {
 function isPinned(D, a, b, id) {
   if (a.manual?.players?.includes(id) || b.manual?.players?.includes(id)) return true;
   if (a.actor === id || b.actor === id) return true;
+  if (a.hold === id || b.hold === id) return true;
   if (a.preset || b.preset) {
     const start = a.preset?.participants?.[id] != null;
     const end = b.preset?.participants?.[id] != null;
@@ -100,16 +101,27 @@ export function bakeSegment(D, startIndex, endIndex) {
   const kfs = D.kfs || [];
   const a = kfs[startIndex], b = kfs[endIndex];
   if (!a || !b) return null;
+  let projectCache = cache.get(D);
+  if (!projectCache) {
+    projectCache = { segments: new Map(), tracks: new Map() };
+    cache.set(D, projectCache);
+  }
+  const segmentKey = `${startIndex}:${endIndex}`;
+  const cachedHash = projectCache.segments.get(segmentKey);
+  if (cachedHash && projectCache.tracks.has(cachedHash)) return projectCache.tracks.get(cachedHash);
   const settings = normalizeMotionSettings(D.meta);
   const seed = seedFrom(D.match?.id || D.id || 'match', a.id ?? startIndex);
   const key = stableHash({
     segment: [startIndex, endIndex],
     start: [a.A, a.B, a.ball, a.hold],
     end: [b.A, b.B, b.ball, b.hold],
+    specials: [a.specials, b.specials],
+    players: ['A', 'B'].map((team) => D.teams?.[team]?.players?.map((player) => [player.role, player.grid])),
     settings,
     seed
   });
-  if (cache.has(key)) return cache.get(key);
+  const cacheKey = `${segmentKey}:${key}`;
+  if (projectCache.tracks.has(cacheKey)) return projectCache.tracks.get(cacheKey);
 
   const dt = 1 / 30;
   const duration = Math.max(dt, b.t - a.t);
@@ -118,31 +130,33 @@ export function bakeSegment(D, startIndex, endIndex) {
   const ids = ['A', 'B'].flatMap((team) => (D.teams[team]?.players || []).map((_, i) => `${team}${i}`));
   const rng = mulberry32(seed);
   const specialEvents = [];
-  let holder = a.hold || null;
-  let ball = holder ? [...(a[holder[0]]?.[+holder.slice(1)] || [34, 52.5])] : [...(a.ball || [34, 52.5])];
+  const initialHolder = a.hold || null;
+  const receiver = b.hold || null;
+  let holder = initialHolder;
+  let ball = [...(a.ball || [34, 52.5])];
 
   ids.forEach((id) => {
     const start = a[id[0]]?.[+id.slice(1)] || [34, 52.5];
-    const end = b[id[0]]?.[+id.slice(1)] || start;
     const pinned = isPinned(D, a, b, id);
     const samples = [];
     let position = [...start];
-    const wanderPhase = rng() * Math.PI * 2;
-    let threatStarted = -1;
-    let carryElapsed = 0;
+    const phaseRng = mulberry32(seedFrom(D.match?.id || D.id, `${a.id ?? startIndex}:${id}`));
+    const wanderPhase = phaseRng() * Math.PI * 2;
     const role = roleOf(D, id);
     const radius = settings.roamRadius[role] ?? settings.idleWanderRadius;
+    const anchor = roleAnchor(D, id, a, b, start);
     for (let n = 0; n < count; n++) {
       const t = n * dt;
-      const u = clamp(t / duration, 0, 1);
+      const absoluteTime = a.t + t;
       let next;
       if (pinned) {
+        const end = b[id[0]]?.[+id.slice(1)] || start;
+        const u = clamp(t / duration, 0, 1);
         next = [start[0] + (end[0] - start[0]) * u, start[1] + (end[1] - start[1]) * u];
       } else {
-        const anchor = start;
-        const waveX = Math.sin(wanderPhase + t * 0.55 + id.charCodeAt(0) * 0.1);
-        const waveY = Math.cos(wanderPhase * 0.7 + t * 0.43 + id.charCodeAt(1) * 0.1);
-        const wander = settings.idleWanderRadius + Math.min(radius, settings.idleWanderRadius);
+        const waveX = Math.sin(wanderPhase + absoluteTime * 0.55);
+        const waveY = Math.cos(wanderPhase * 0.7 + absoluteTime * 0.43);
+        const wander = Math.min(radius, settings.idleWanderRadius);
         next = [
           anchor[0] + waveX * wander,
           anchor[1] + waveY * wander
@@ -150,18 +164,21 @@ export function bakeSegment(D, startIndex, endIndex) {
 
         if (holder && holder[0] !== id[0]) {
           const carrier = holder;
-          const carrierPos = positionForCarrier(a, carrier, u);
-          if (dist(next, carrierPos) < settings.defenderAttractRadius && carrierPos) {
+          const carrierPos = a[carrier[0]]?.[+carrier.slice(1)];
+          if (carrierPos && dist(next, carrierPos) < settings.defenderAttractRadius) {
             const strength = 1 - dist(next, carrierPos) / settings.defenderAttractRadius;
-            threatStarted = threatStarted < 0 ? t : threatStarted;
-            if (t - threatStarted >= settings.attackerReactionSeconds) {
-              next[0] += (next[0] - carrierPos[0]) * 0.35 * strength;
-            } else {
-              next[0] += (carrierPos[0] - next[0]) * 0.25 * strength;
-            }
+            next[0] += (carrierPos[0] - next[0]) * 0.18 * strength;
+            next[1] += (carrierPos[1] - next[1]) * 0.18 * strength;
           }
         }
 
+        const fromAnchor = dist(next, anchor);
+        if (fromAnchor > radius && fromAnchor > 0) {
+          next = [
+            anchor[0] + (next[0] - anchor[0]) * radius / fromAnchor,
+            anchor[1] + (next[1] - anchor[1]) * radius / fromAnchor
+          ];
+        }
         const maxStep = settings.maxSpeed * dt;
         const dx = next[0] - position[0], dy = next[1] - position[1];
         const step = Math.hypot(dx, dy);
@@ -175,55 +192,83 @@ export function bakeSegment(D, startIndex, endIndex) {
   });
 
   const ballSamples = [];
-  const passAt = b.hold && holder && b.hold !== holder ? settings.attackerCarrySeconds : null;
-  const passStartIndex = passAt == null ? -1 : clamp(Math.floor(passAt * 30), 0, count - 1);
-  let receiver = b.hold || holder;
-  for (let n = 0; n < count; n++) {
-    const t = n * dt;
-    if (holder) {
-      const point = players[holder]?.samples[n] || ball;
-      if (n >= passStartIndex && passStartIndex >= 0 && receiver && receiver !== holder) {
-        const receiverPoint = players[receiver]?.samples[n] || point;
-        const flightU = clamp((n - passStartIndex) / Math.max(1, count - passStartIndex), 0, 1);
-        const start = players[holder]?.samples[passStartIndex] || point;
-        ball = [
-          start[0] + (receiverPoint[0] - start[0]) * flightU,
-          start[1] + (receiverPoint[1] - start[1]) * flightU
-        ];
-        if (flightU >= 1) holder = receiver;
-      } else {
-        ball = [...point];
-      }
-    } else if (!holder && ball) {
-      const eligible = ids
-        .map((id) => ({ id, point: players[id]?.samples[n] }))
-        .filter((item) => item.point)
-        .sort((left, right) => dist(left.point, ball) - dist(right.point, ball))[0];
-      if (eligible && dist(eligible.point, ball) <= 5) holder = eligible.id;
-    }
-    ballSamples.push([...ball]);
-
-    const carrierSpecial = b.specials?.[holder];
-    if (holder && carrierSpecial?.type === 'spin') {
-      const local = carrierSpecial.start ?? 0;
-      const end = local + (carrierSpecial.duration ?? 1.2);
-      if (t >= local && t <= end) {
-        specialEvents.push({ type: 'spin', playerId: holder, t: a.t + t, duration: end - local, dir: carrierSpecial.dir || 'forward', vfx: carrierSpecial.vfx !== false, sound: carrierSpecial.sound !== false });
-      }
-    } else if (holder && settings.spinEnabled && rng() < settings.spinProbability * dt) {
-      const duration = settings.spinMinDuration + rng() * Math.max(0, settings.spinMaxDuration - settings.spinMinDuration);
-      specialEvents.push({ type: 'spin', playerId: holder, t: a.t + t, duration, dir: 'forward', vfx: true, sound: settings.spinSound });
-    }
+  const possessionChanges = initialHolder !== receiver;
+  const flightStart = possessionChanges ? Math.max(0, Math.floor(count * 0.35)) : -1;
+  const flightEnd = possessionChanges ? count - 1 : -1;
+  const holderSamples = [];
+  const from = initialHolder ? (a[initialHolder[0]]?.[+initialHolder.slice(1)] || ball) : ball;
+  const to = receiver ? (b[receiver[0]]?.[+receiver.slice(1)] || from) : (b.ball || from);
+  const dx = to[0] - from[0], dy = to[1] - from[1], length = Math.hypot(dx, dy) || 1;
+  const flightStartPoint = initialHolder
+    ? [from[0] + dx / length * 0.8, from[1] + dy / length * 0.8]
+    : [...from];
+  const flightEndPoint = receiver
+    ? [to[0] - dx / length * 0.8, to[1] - dy / length * 0.8]
+    : [...to];
+  const forced = a.specials?.[initialHolder] || b.specials?.[initialHolder];
+  const forcedType = forced?.type;
+  if (initialHolder && forcedType === 'spin') {
+    const start = clamp(+forced.start || 0, 0, duration);
+    const spinDuration = clamp(+forced.duration || 1.2, 0.2, duration);
+    specialEvents.push({
+      type: 'spin',
+      playerId: initialHolder,
+      t: a.t + start,
+      duration: spinDuration,
+      revolutions: Math.max(1, +forced.revolutions || 2),
+      dir: forced.dir || 'forward',
+      vfx: forced.vfx !== false,
+      sound: forced.sound !== false
+    });
+  } else if (initialHolder && (forcedType === 'auto' || settings.spinEnabled && rng() < settings.spinProbability)) {
+    const spinDuration = settings.spinMinDuration + rng() * Math.max(0, settings.spinMaxDuration - settings.spinMinDuration);
+    const start = Math.min(duration - spinDuration, duration * 0.15);
+    specialEvents.push({
+      type: 'spin',
+      playerId: initialHolder,
+      t: a.t + Math.max(0, start),
+      duration: Math.min(duration, spinDuration),
+      revolutions: 2,
+      dir: 'forward',
+      vfx: true,
+      sound: settings.spinSound
+    });
   }
 
-  const result = { start: a.t, end: b.t, duration, players, ball: ballSamples, holder: receiver, possession: [], specialEvents };
-  cache.set(key, result);
+  for (let n = 0; n < count; n++) {
+    if (possessionChanges && n >= flightStart) {
+      const u = (n - flightStart) / Math.max(1, flightEnd - flightStart);
+      ball = [
+        flightStartPoint[0] + (flightEndPoint[0] - flightStartPoint[0]) * u,
+        flightStartPoint[1] + (flightEndPoint[1] - flightStartPoint[1]) * u
+      ];
+      holder = n >= flightEnd ? receiver : null;
+    } else if (initialHolder) {
+      ball = [...(players[initialHolder]?.samples[n] || from)];
+      holder = initialHolder;
+    } else {
+      const u = n / Math.max(1, count - 1);
+      ball = [from[0] + (to[0] - from[0]) * u, from[1] + (to[1] - from[1]) * u];
+      holder = receiver && n >= count - 1 ? receiver : null;
+    }
+    ballSamples.push([...ball]);
+    holderSamples.push(holder);
+  }
+
+  const result = { start: a.t, end: b.t, duration, players, ball: ballSamples, holder: receiver, holderSamples, possession: [], specialEvents };
+  projectCache.segments.set(segmentKey, cacheKey);
+  projectCache.tracks.set(cacheKey, result);
   return result;
 }
 
-function positionForCarrier(frame, holder, u) {
-  const point = frame[holder[0]]?.[+holder.slice(1)];
-  return point ? [...point] : [34, 52.5];
+function roleAnchor(D, id, a, b, fallback) {
+  const team = id[0], index = +id.slice(1);
+  const candidates = (D.kfs || []).filter((frame) =>
+    frame.sw === a.sw && !frame.preset && !frame.reset && !frame.subs?.length &&
+    !frame.htSubs?.length && frame[team]?.[index] && frame[team][index][1] >= 0
+  );
+  const point = candidates[0]?.[team]?.[index];
+  return point ? [...point] : [...fallback];
 }
 
 export function bakeAllTracks(D) {
@@ -233,6 +278,10 @@ export function bakeAllTracks(D) {
 }
 
 export function getBakedPosition(D, id, t) {
+  return getBakedState(D, id, t)?.position || null;
+}
+
+export function getBakedState(D, id, t) {
   const kfs = D.kfs || [];
   if (!kfs.length || t < kfs[0].t || t > kfs.at(-1).t) return null;
   let index = 0;
@@ -241,9 +290,33 @@ export function getBakedPosition(D, id, t) {
   const track = bakeSegment(D, index, index + 1);
   if (!track) return null;
   const u = Math.max(0, Math.min(1, (t - track.start) / track.duration));
-  const n = Math.round(u * (track.ball.length - 1));
-  if (id === 'ball') return track.ball[n] || null;
-  return track.players[id]?.samples[n] || null;
+  const samplePosition = u * (track.ball.length - 1);
+  const n = Math.floor(samplePosition);
+  const sampleFraction = samplePosition - n;
+  const samples = id === 'ball' ? track.ball : track.players[id]?.samples;
+  const current = samples?.[n];
+  const next = samples?.[Math.min(n + 1, samples.length - 1)] || current;
+  const position = current && next
+    ? [current[0] + (next[0] - current[0]) * sampleFraction, current[1] + (next[1] - current[1]) * sampleFraction]
+    : null;
+  return {
+    position,
+    holder: track.holderSamples[n] || null,
+    track,
+    sampleIndex: n,
+    frame: kfs[index]
+  };
+}
+
+export function getBakedSpecialAt(D, t, playerId = null) {
+  const kfs = D.kfs || [];
+  let index = 0;
+  while (index < kfs.length - 1 && t >= kfs[index + 1].t) index++;
+  const track = index < kfs.length - 1 ? bakeSegment(D, index, index + 1) : null;
+  return track?.specialEvents.find((event) =>
+    (!playerId || event.playerId === playerId) &&
+    t >= event.t && t <= event.t + event.duration
+  ) || null;
 }
 
 export function specialMovesInRange(D, start, end) {
