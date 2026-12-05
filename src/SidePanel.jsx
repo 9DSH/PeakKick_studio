@@ -6,6 +6,7 @@ import { FORMATIONS, firstVacantFormationSlot, positionForFormationSlot, setTeam
 import { parseNarration, validateNarration } from './narration.js';
 import { PRESET_LIST, PRESETS, presetPromptSchema } from './presets.js';
 import { frameSw, sideDefendingHalf } from './orientation.js';
+import { DEFAULT_MOTION_SETTINGS, normalizeMotionSettings } from './motion.js';
 import SoundPanel from './SoundPanel.jsx';
 import VisualPanel from './VisualPanel.jsx';
 import { normalizeVisualSettings } from './visualEffects.js';
@@ -42,7 +43,7 @@ function SubTabs({ items, value, onChange }) {
 }
 
 export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onResimulate, onInsertPreset, onRegeneratePreset, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
-  const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
+  const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [importSub, setImportSub] = useState('match'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
   const [presetInputError, setPresetInputError] = useState('');
   const [groupInputError, setGroupInputError] = useState('');
@@ -162,7 +163,7 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
       d.kfs = n.kfs;
       d.events = n.events || d.events;
       d.match = n.match || d.match;
-      d.schemaVersion = 2;
+      d.schemaVersion = 3;
       d.narration = n.narration || d.narration || [];
     });
     setJson(null); setMsg('JSON merged into the current project. Press Play to watch it.');
@@ -197,6 +198,7 @@ RULES:
 - Before every pass, move the nearest opposing player about 65% of the way toward the current carrier, send the second nearest to cover the receiver or passing lane, and compact the rest toward the ball side. Record these in "movements" with type "press" and "cover". Start the receiver's run one keyframe before the pass and send one or two teammates forward; start the scorer's run into the box early.
 - No player should travel faster than about 8 metres/second between keyframes (except a goalkeeper's dive, substitution path, half-time/restart instant, or manual edit). Passes take at least 0.6 seconds.
 - Keep the total replay length at 60 seconds or less (last keyframe t <= 58.8). A real goal must retain at least three completed passes, a shot and a goal keyframe; do not remove real goals, cards or substitutions to fit the limit.
+- Behaviour motion settings (read-only context): ${JSON.stringify(D.meta.motion || DEFAULT_MOTION_SETTINGS)}. Opening seconds: ${D.meta.initialSequenceSeconds ?? 3}; idle seconds: ${D.meta.idleSequenceSeconds ?? 3}.
 - Keep my player names and numbers unless I give new ones. If the JSON came from a real match import, KEEP every real fact (lineups, substitutions, goals, cards, minutes, score, stats) and keep each player's join, leave and bench fields, every keyframe id, and goalFor / og on goals. Only improve the movement: add extra keyframes between the real events for build-up play, passes (hold changes) and shots, following my description below.
 
 MY MATCH DESCRIPTION: [WRITE WHAT HAPPENED HERE: teams, lineups, then moment by moment with minutes]
@@ -343,6 +345,33 @@ Return this shape (add your described narration events):
       <nav>{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</nav>
       {tab === 'im' && <>
         <p className="hint">Needs a free PitchAPI key in the .env file (see README). No request limit. Importing replaces the current project.</p>
+        <SubTabs items={[['match','Match import'],['simulation','Simulation']]} value={importSub} onChange={setImportSub}/>
+        {importSub === 'simulation' && <>
+          <Section title="Opening and idle sequences">
+            <div className="f">
+              <label>Opening sequence seconds<input type="number" min="0" max="20" step="0.5" value={D.meta.initialSequenceSeconds ?? 3} onChange={(e)=>upd(d=>{d.meta.initialSequenceSeconds=+e.target.value})}/></label>
+              <label>Idle sequence seconds<input type="number" min="0" max="20" step="0.5" value={D.meta.idleSequenceSeconds ?? 3} onChange={(e)=>upd(d=>{d.meta.idleSequenceSeconds=+e.target.value})}/></label>
+            </div>
+          </Section>
+          <Section title="Behaviour timing">
+            {[
+              ['defenderFollowSeconds','Defender follow','seconds'],
+              ['attackerCarrySeconds','Attacker carry','seconds'],
+              ['attackerReactionSeconds','Attacker reaction','seconds'],
+              ['defenderAttractRadius','Defender attract radius','metres'],
+              ['attackerThreatRadius','Attacker threat radius','metres'],
+              ['passMaxDistance','Maximum pass distance','metres'],
+              ['maxSpeed','Maximum player speed','m/s'],
+              ['idleWanderRadius','Idle wander radius','metres']
+            ].map(([key,label,unit]) => <label key={key}>{label} ({unit})<input type="range" min={key.includes('Radius')||key==='passMaxDistance'?1:key==='attackerReactionSeconds'?0:0.1} max={key==='maxSpeed'?8:key==='passMaxDistance'?68:key.includes('Radius')?30:10} step="0.1" value={(D.meta.motion || DEFAULT_MOTION_SETTINGS)[key] ?? DEFAULT_MOTION_SETTINGS[key]} onChange={(e)=>upd(d=>{d.meta.motion=normalizeMotionSettings(d.meta);d.meta.motion[key]=+e.target.value})}/><small>{((D.meta.motion || DEFAULT_MOTION_SETTINGS)[key] ?? DEFAULT_MOTION_SETTINGS[key]).toFixed?.(1)}</small></label>)}
+            <p className="hint">World metres. Defender/attacker radii are pitch metres, approximately 9–11 pixels at the centre of the full view.</p>
+          </Section>
+          <Section title="Spin movement">
+            <label className="hint toggle-row"><input type="checkbox" checked={(D.meta.motion || DEFAULT_MOTION_SETTINGS).spinEnabled !== false} onChange={(e)=>upd(d=>{d.meta.motion=normalizeMotionSettings(d.meta);d.meta.motion.spinEnabled=e.target.checked})}/>Enable automatic spins</label>
+            <label className="hint toggle-row"><input type="checkbox" checked={(D.meta.motion || DEFAULT_MOTION_SETTINGS).spinSound !== false} onChange={(e)=>upd(d=>{d.meta.motion=normalizeMotionSettings(d.meta);d.meta.motion.spinSound=e.target.checked})}/>Spin sound</label>
+            <div className="r"><button onClick={()=>upd(d=>{d.meta.motion=normalizeMotionSettings({})})}>Reset to defaults</button><button className="pri" onClick={onResimulate} disabled={!D.source}>Re-simulate</button></div>
+          </Section>
+        </>}
         {D.pendingNarration && <Section title={`Pending narration · ${D.pendingNarration.narration?.length || 0} event(s)`}>
           <p className="hint">Narration is saved locally. Import a match to merge it, or use the current match.</p>
           {D.match && <button className="pri" onClick={() => onMergeNarration?.(D.pendingNarration)}>Merge narration into this match</button>}
@@ -465,6 +494,15 @@ Return this shape (add your described narration events):
               onChange={(e)=>K(f=>{f.showNames=e.target.checked;f.manual.modified=true})}/>
             Show player names{mustShowNames(D, kf) ? ' (required for opening full view)' : ''}
           </label>
+          {se && se !== 'ball' && !mustShowNames(D, kf) && (
+            <label>Selected player name
+              <select value={kf.nameVisibility?.[se] === true ? 'true' : kf.nameVisibility?.[se] === false ? 'false' : 'inherit'} onChange={(e)=>K(f=>{f.nameVisibility={...(f.nameVisibility||{})};if(e.target.value==='inherit')delete f.nameVisibility[se];else f.nameVisibility[se]=e.target.value==='true';f.manual={...(f.manual||{}),modified:true,source:'manual'}})}>
+                <option value="inherit">Inherit frame</option>
+                <option value="true">Show</option>
+                <option value="false">Hide</option>
+              </select>
+            </label>
+          )}
           <label className="hint toggle-row">
             <input type="checkbox" checked={kf.comment?.type === 'goal' || !!kf.showBallTrail} disabled={kf.comment?.type === 'goal'}
               onChange={(e)=>K(f=>{f.showBallTrail=e.target.checked;f.manual.modified=true})}/>
@@ -472,7 +510,13 @@ Return this shape (add your described narration events):
           </label>
         </Section>
         <Section title="Event"><label className="hint">Type<select value={kf.comment?.type||'info'} onChange={(e)=>K(f=>{f.comment={...f.comment,type:e.target.value};f.manual.modified=true})}>{EVENT_TYPES.map(t=> <option key={t}>{t}</option>)}</select></label><label className="hint">Description<textarea className="cm" value={kf.comment?.text||''} onChange={(e)=>K(f=>{f.comment={...f.comment,text:e.target.value};f.manual.modified=true})}/></label><label className="hint">Player involved<select value={kf.actor||''} onChange={(e)=>K(f=>{f.actor=e.target.value||null;f.manual.modified=true})}><option value="">None</option>{['A','B'].flatMap(k=>D.teams[k].players.map((p,i)=> <option key={k+i} value={k+i}>{D.teams[k].name} #{p.n} {p.name}</option>))}</select></label></Section></>}
-        {kfSub==='movements'&&<><Section title="Movement inspector"><small className="hint">{kf.generated?'API / generated':'Manual keyframe'}{kf.manual?.modified?' · manually modified':''}</small>{kf.movements?Object.entries(kf.movements).map(([id,m])=>{const p=D.teams[id[0]]?.players[+id.slice(1)];if(!p)return null;const s=movementStats(m.start,m.end,m.duration);return <button className={'mrow '+(se===id?'on':'')} key={id} onClick={()=>setSe(id)}><b>{p.name||`#${p.n}`}</b><small>{id} · {s.distance} m · {s.duration}s · {m.type}</small></button>}):<p className="hint">Movement metadata will appear after editing or playback.</p>}<div className="r"><button onClick={()=>upd(d=>d.kfs.forEach((f,i)=>ensureMovementMeta(f,i?d.kfs[i-1]:null,d)))}>Refresh</button><button onClick={()=>K(f=>{delete f.manual;f.generated={source:'api'}})}>Reset edits</button></div></Section></>}
+        {kfSub==='movements'&&<><Section title="Movement inspector"><small className="hint">{kf.generated?'API / generated':'Manual keyframe'}{kf.manual?.modified?' · manually modified':''}</small>{kf.movements?Object.entries(kf.movements).map(([id,m])=>{const p=D.teams[id[0]]?.players[+id.slice(1)];if(!p)return null;const s=movementStats(m.start,m.end,m.duration);return <button className={'mrow '+(se===id?'on':'')} key={id} onClick={()=>setSe(id)}><b>{p.name||`#${p.n}`}</b><small>{id} · {s.distance} m · {s.duration}s · {m.type}</small></button>}):<p className="hint">Movement metadata will appear after editing or playback.</p>}<div className="r"><button onClick={()=>upd(d=>d.kfs.forEach((f,i)=>ensureMovementMeta(f,i?d.kfs[i-1]:null,d)))}>Refresh</button><button onClick={()=>K(f=>{delete f.manual;f.generated={source:'api'}})}>Reset edits</button></div></Section>
+          {se && se !== 'ball' && <Section title="Special movements">
+            {!kf.hold || kf.hold !== se ? <p className="hint">Only the ball carrier can use a spin. {se} is not the holder.</p> : null}
+            <label>Type<select value={kf.specials?.[se]?.type || 'none'} disabled={kf.hold !== se} onChange={(e)=>K(f=>{f.specials={...(f.specials||{})};if(e.target.value==='none')delete f.specials[se];else f.specials[se]={type:e.target.value,start:0,duration:1.2,dir:'forward',vfx:true,sound:true};f.manual={...(f.manual||{}),modified:true,source:'manual',players:[...(f.manual?.players||[]),se]}})}><option value="none">None</option><option value="spin">Spin</option><option value="auto">Auto</option></select></label>
+            {kf.specials?.[se] && kf.hold === se && <><div className="f"><label>Start offset (s)<input type="number" min="0" step="0.1" value={kf.specials[se].start||0} onChange={(e)=>K(f=>{f.specials[se]={...f.specials[se],start:+e.target.value};f.manual={...(f.manual||{}),modified:true,source:'manual',players:[...(f.manual?.players||[]),se]}})}/></label><label>Duration (s)<input type="number" min="0.2" step="0.1" value={kf.specials[se].duration||1.2} onChange={(e)=>K(f=>{f.specials[se]={...f.specials[se],duration:+e.target.value};f.manual={...(f.manual||{}),modified:true,source:'manual',players:[...(f.manual?.players||[]),se]}})}/></label></div><label>Direction<input value={kf.specials[se].dir||'forward'} onChange={(e)=>K(f=>{f.specials[se]={...f.specials[se],dir:e.target.value};f.manual={...(f.manual||{}),modified:true,source:'manual',players:[...(f.manual?.players||[]),se]}})}/></label><label className="hint toggle-row"><input type="checkbox" checked={kf.specials[se].vfx!==false} onChange={(e)=>K(f=>{f.specials[se]={...f.specials[se],vfx:e.target.checked};f.manual={...(f.manual||{}),modified:true,source:'manual',players:[...(f.manual?.players||[]),se]}})}/>VFX</label><label className="hint toggle-row"><input type="checkbox" checked={kf.specials[se].sound!==false} onChange={(e)=>K(f=>{f.specials[se]={...f.specials[se],sound:e.target.checked};f.manual={...(f.manual||{}),modified:true,source:'manual',players:[...(f.manual?.players||[]),se]}})}/>Sound</label></>}
+          </Section>}
+        </>}
 
 {kfSub === 'players' && <>
   <Section title="Manual substitution">

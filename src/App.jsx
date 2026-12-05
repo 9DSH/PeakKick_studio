@@ -31,6 +31,7 @@ import {
 import { allocateReplayBudget, mergeNarration } from './narrationMerge.js';
 import { createCuePlayer, getAudio, normalizeSoundSettings } from './sound.js';
 import { normalizeVisualSettings } from './visualEffects.js';
+import { normalizeMotionSettings } from './motion.js';
 
 const LS = 'peakkick-studio-v3';
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
@@ -54,6 +55,10 @@ export default function App() {
         s.meta = s.meta || {};
         s.meta.sound = normalizeSoundSettings(s.meta);
         s.meta.visual = normalizeVisualSettings(s.meta);
+        s.schemaVersion = 3;
+        s.meta.motion = normalizeMotionSettings(s.meta);
+        s.meta.initialSequenceSeconds = Number.isFinite(+s.meta.initialSequenceSeconds) ? s.meta.initialSequenceSeconds : 3;
+        s.meta.idleSequenceSeconds = Number.isFinite(+s.meta.idleSequenceSeconds) ? s.meta.idleSequenceSeconds : 3;
         if (s.source?.lineups && s.meta?.formationLayoutVersion !== 1) {
           enforceProjectFormations(s, {
             markManual: false,
@@ -64,18 +69,25 @@ export default function App() {
         return repairSubs(s);
       }
       const d = ensureRoles(demo());
-      d.schemaVersion = 2;
+      d.schemaVersion = 3;
       d.meta.fieldSemantics = 2;
       d.narration = [];
       d.pendingNarration = null;
       d.meta.sound = normalizeSoundSettings(d.meta);
       d.meta.visual = normalizeVisualSettings(d.meta);
+      d.meta.motion = normalizeMotionSettings(d.meta);
+      d.meta.initialSequenceSeconds = d.meta.initialSequenceSeconds ?? 3;
+      d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
       return d;
     } catch {
       const d = ensureRoles(demo());
+      d.schemaVersion = 3;
       d.meta.fieldSemantics = 2;
       d.meta.sound = normalizeSoundSettings(d.meta);
       d.meta.visual = normalizeVisualSettings(d.meta);
+      d.meta.motion = normalizeMotionSettings(d.meta);
+      d.meta.initialSequenceSeconds = d.meta.initialSequenceSeconds ?? 3;
+      d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
       return d;
     }
   });
@@ -393,11 +405,12 @@ export default function App() {
     ) {
       return;
     }
-    const resetMeta = { showNames: true, fit: 'stretch', bigLabel: 'Corners', fieldSemantics: 2, simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true } };
+    const resetMeta = { showNames: true, fit: 'stretch', bigLabel: 'Corners', fieldSemantics: 2, initialSequenceSeconds: 3, idleSequenceSeconds: 3, simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true } };
     resetMeta.sound = structuredClone(D.meta.sound || normalizeSoundSettings(resetMeta));
     resetMeta.visual = structuredClone(D.meta.visual || normalizeVisualSettings(resetMeta));
+    resetMeta.motion = normalizeMotionSettings(resetMeta);
     const empty = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       meta: resetMeta,
       teams: {
         A: { name: 'HOME', color: '#00e5ff', players: [] },
@@ -729,10 +742,13 @@ export default function App() {
     }
 
     nd.subFix = 2;
-    nd.schemaVersion = 2;
+    nd.schemaVersion = 3;
     nd.meta = nd.meta || {};
     nd.meta.sound = normalizeSoundSettings(D.meta);
     nd.meta.visual = normalizeVisualSettings(D.meta);
+    nd.meta.motion = normalizeMotionSettings(D.meta);
+    nd.meta.initialSequenceSeconds = D.meta.initialSequenceSeconds ?? 3;
+    nd.meta.idleSequenceSeconds = D.meta.idleSequenceSeconds ?? 3;
     const narration = D.pendingNarration;
     const merged = mergeNarration(nd, narration || { version: 2, narration: [] });
     merged.pendingNarration = null;
@@ -1108,7 +1124,7 @@ export default function App() {
             d.pendingNarration = structuredClone(n);
             d.narration = n.narration || [];
             d.narrationDocument = structuredClone(n);
-            d.schemaVersion = 2;
+            d.schemaVersion = 3;
           });
         }}
         onMergeNarration={mergeCurrentNarration}

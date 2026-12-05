@@ -119,6 +119,10 @@ Notes: lineups, subs, goals, cards and the full-time stats are real. In-play sta
 
 Generated replays are kept to 60 seconds or less. The Match tab controls auto-fitting after simulation; inserting or regenerating a preset never removes existing keyframes. Manual edits and event switches can exceed the limit; the Timeline flags overlong projects and **Fit to 60 s** rescales keyframe times while preserving their order and half-time markers.
 
+### Behaviour motion
+
+Keyframe segments are simulated at 30 Hz with seeded deterministic player tracks. Motion settings live in `D.meta.motion`, with configurable defender/attacker timing and radius values in Import → Simulation. World-space radii are in metres; approximate on-screen size varies with the camera and pitch depth. Starting and idle keyframes remain editable, while manually edited players, preset actors and substitution movers stay pinned to their scripted targets.
+
 The Timeline's **Copy to next** action copies player positions, ball position/attachment, and frame-local visibility into the next keyframe while preserving its timing and event details.
 
 The Timeline can add an **Empty keyframe** (players off-pitch) or a **Reset lineup** keyframe (active players return to their formation). **Copy previous** optionally copies the prior frame's player and ball positions into the selected keyframe. Preset simulations automatically get an ungrouped formation reset after the preset; scored goals also receive a reset keyframe.

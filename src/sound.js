@@ -1,6 +1,7 @@
 import { bAt } from './engine.js';
 import { frameSw } from './orientation.js';
 import { getSample } from './soundStore.js';
+import { specialMovesInRange } from './motion.js';
 
 export const SOUND_DEFAULTS = Object.freeze({
   master: 0.8,
@@ -15,7 +16,7 @@ export const SOUND_DEFAULTS = Object.freeze({
 });
 
 const CUE_DEFS = [
-  ['pass', 'Pass', 'Ball'], ['shot', 'Shot', 'Ball'], ['penaltyKick', 'Penalty kick', 'Ball'],
+  ['pass', 'Pass', 'Ball'], ['shot', 'Shot', 'Ball'], ['dribbleSpin', 'Dribble spin', 'Ball'], ['penaltyKick', 'Penalty kick', 'Ball'],
   ['kickoff1', 'Kick-off whistle', 'Referee'], ['kickoff2', 'Second-half kick-off', 'Referee'],
   ['halftime', 'Half-time whistle', 'Referee'], ['fulltime', 'Full-time whistle', 'Referee'],
   ['goalWhistle', 'Goal whistle', 'Referee'], ['subWhistle', 'Substitution whistle', 'Referee'],
@@ -239,6 +240,14 @@ export function buildCues(D) {
   if (boxStart != null) boxStartCue.duration = Math.max(0.5, frames.at(-1).t - boxStart);
   if (attackingThirdStart != null) attackingThirdStartCue.duration = Math.max(0.5, frames.at(-1).t - attackingThirdStart);
 
+  let lastSpin = -Infinity;
+  specialMovesInRange(D, 0, frames.at(-1).t + 1.2).forEach((event) => {
+    if (!event.sound) return;
+    if (event.t - lastSpin < settings.passGap) return;
+    add(event.t, 'dribbleSpin', { duration: event.duration });
+    lastSpin = event.t;
+  });
+
   const sorted = cues.sort((a, b) => a.t - b.t || a.type.localeCompare(b.type));
   env.push({ t: frames.at(-1).t + 1.2, level: 0 });
   const envelope = env.sort((a, b) => a.t - b.t);
@@ -365,6 +374,24 @@ function synthKick(ctx, when, strength, level = 1, out = effectsBus || masterGai
   click.connect(clickFilter).connect(clickGain).connect(out);
   trackSource(click).start(when, Math.random() * 2);
   click.stop(when + 0.04);
+}
+
+function synthDribbleSpin(ctx, when, level = 1, out = effectsBus || masterGain) {
+  if (level <= 0) return;
+  const duration = 0.55;
+  const source = ctx.createBufferSource();
+  source.buffer = getNoiseBuffer(ctx);
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(900, when);
+  filter.frequency.exponentialRampToValueAtTime(2600, when + duration);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, when);
+  gain.gain.exponentialRampToValueAtTime(0.18 * level, when + 0.08);
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
+  source.connect(filter).connect(gain).connect(out);
+  trackSource(source).start(when, Math.random() * 2);
+  source.stop(when + duration);
 }
 
 function synthWhistle(ctx, when, dur = 0.55, pitch = SOUND_DEFAULTS.whistlePitch, level = 1, out = effectsBus || masterGain) {
@@ -709,6 +736,7 @@ export async function previewCue(id, seconds = SOUND_DEFAULTS.previewSeconds, se
     }
   } else if (id === 'pass') synthKick(ctx, now, 0.7, level, output);
   else if (id === 'shot') synthKick(ctx, now, 1.25, level, output);
+  else if (id === 'dribbleSpin') synthDribbleSpin(ctx, now, level, output);
   else if (id === 'penaltyKick') synthKick(ctx, now, 1.7, level, output);
   else if (id === 'crowdMiss') synthCrowdMiss(ctx, now, level, output);
   else if (id === 'crowdGoal') synthCrowdGoal(ctx, now, level, output);
@@ -812,6 +840,7 @@ export function createCuePlayer(D, settings = normalizeSoundSettings(D.meta)) {
     const output = cueOutput(ctx, when, duration, cueBlendSeconds);
     if (cue.type === 'pass') synthKick(ctx, when, 0.75, level, output);
     else if (cue.type === 'shot') synthKick(ctx, when, 1.25, level, output);
+    else if (cue.type === 'dribbleSpin') synthDribbleSpin(ctx, when, level, output);
     else if (cue.type === 'penaltyKick') synthKick(ctx, when, 1.7, level, output);
     else if (cue.type === 'crowdMiss') synthCrowdMiss(ctx, when, level, output);
     else if (cue.type === 'crowdGoal') synthCrowdGoal(ctx, when, level, output);

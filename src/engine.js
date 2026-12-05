@@ -5,6 +5,7 @@ import { VIEW_CALIBRATION } from './viewCalibration.js';
 import { attackDir, frameSw, mirrorBallPoint, mirrorPoint } from './orientation.js';
 import { normalizeSoundSettings } from './sound.js';
 import { drawStadiumFlashes, drawVisualDebugZones, normalizeVisualSettings } from './visualEffects.js';
+import { getBakedPosition } from './motion.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -471,6 +472,9 @@ export function pos(D, id, t) {
     }
   }
 
+  const baked = getBakedPosition(D, id, t);
+  if (baked) return baked;
+
   if (t >= L.t) return get(L);
   if (t <= 0) return get(k[0]);
 
@@ -894,7 +898,7 @@ function pitchDebug(ctx, v) {
   });
   ctx.restore();
 }
-function dot(ctx, v, q, p, color, hi, showName, alpha = 1) {
+function dot(ctx, v, q, p, color, hi, showName, alpha = 1, special = null, t = 0) {
   const [x, y] = proj(v, q);
   const scale = depthScale(v, q), r = 27 * (p.size || 1) * scale, im = img(p.photo);
   ctx.globalAlpha = alpha;
@@ -908,6 +912,19 @@ function dot(ctx, v, q, p, color, hi, showName, alpha = 1) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, 7);
   ctx.fill();
+
+  if (special?.type === 'spin' && special.vfx !== false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(t * 7);
+    ctx.strokeStyle = 'rgba(255,255,255,.9)';
+    ctx.lineWidth = 2 * scale;
+    ctx.setLineDash([5 * scale, 7 * scale]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.35, 0, Math.PI * 1.7);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   if (im) face(ctx, im, x, y, r, p.zoom || 1, p.x || 0, p.y || 0);
 
@@ -1120,8 +1137,15 @@ export function draw(ctx, D, t, edit, sel, se) {
       const original = celebrationPosition(id);
       if (!inView(v, original, 2.5)) return;
       const position = renderPlayerPosition(v, original, p);
-      const showNames = mustShowNames(D, s0) || (s0.showNames ?? m.showNames);
-      dot(ctx, v, position, p, T.color, edit && se === id, showNames, al);
+      const nameOverride = s0.nameVisibility?.[id];
+      const showNames = mustShowNames(D, s0) ||
+        (nameOverride === true ? true : nameOverride === false ? false : (s0.showNames ?? m.showNames));
+      const special = s0.specials?.[id];
+      const specialStart = s0.t + (+special?.start || 0);
+      const specialActive = special?.type === 'spin' && t >= specialStart &&
+        t <= specialStart + (+special.duration || 1.2);
+      dot(ctx, v, position, p, T.color, edit && se === id, showNames, al,
+        specialActive ? special : null, t);
       if (edit && m.showLineupDebug) {
         const q = proj(v, position);
         const scale = depthScale(v, position);
