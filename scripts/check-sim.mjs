@@ -3,6 +3,7 @@ import { buildMatch, toLineup, MAX_SECONDS, MAX_PLAYER_SPEED } from '../src/impo
 import { presence } from '../src/engine.js';
 import { setEvents } from '../src/events.js';
 import { allocateReplayBudget } from '../src/narrationMerge.js';
+import { attackerForField, depthOf } from '../src/orientation.js';
 
 const makeLineup = (id, name) => {
   const starters = [
@@ -125,6 +126,26 @@ goals.forEach((goal) => {
   const index = match.kfs.indexOf(goal);
   assert.equal(match.kfs[index + 1]?.reset, true,
     'every scored goal is followed by a formation reset keyframe');
+});
+const openPlayGoal = goals.find((goal) => goal.minute === 27 && !goal.pen);
+assert.ok(openPlayGoal, 'fixture includes an open-play goal sequence');
+const openPlayGoalIndex = match.kfs.indexOf(openPlayGoal);
+const goalPassFrames = match.kfs.slice(Math.max(0, openPlayGoalIndex - 14), openPlayGoalIndex)
+  .filter((frame) => frame.field === openPlayGoal.field &&
+    frame.minute >= openPlayGoal.minute - 4 &&
+    frame.comment?.type === 'pass');
+const finalGoalPasses = goalPassFrames.slice(-5);
+assert.ok(finalGoalPasses.length >= 4, 'open-play goal includes more than three completed passes');
+const attackingTeam = attackerForField(openPlayGoal.field, !!openPlayGoal.sw);
+assert.ok(new Set(finalGoalPasses.map((frame) => frame.hold).filter((id) => id?.[0] === attackingTeam)).size >= 3,
+  'open-play goal passes involve at least three attacking players');
+finalGoalPasses.slice(-3).forEach((frame) => {
+  const visibleAttackers = match.teams[attackingTeam].players.filter((player, index) =>
+    player.role !== 'GK' && presence(match, player, frame.t, true) > 0 &&
+    depthOf(attackingTeam, frame[attackingTeam][index], !!frame.sw) >= 54
+  );
+  assert.ok(visibleAttackers.length >= 3,
+    `attacking half-view keeps at least three outfield attackers in the defender half (t=${frame.t}, ${frame.comment.text}, visible=${visibleAttackers.length})`);
 });
 const presetGroups = new Map();
 match.kfs.forEach((frame, index) => {

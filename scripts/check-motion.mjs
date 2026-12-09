@@ -58,7 +58,10 @@ assert.deepEqual(pinnedTrack.players.A8.samples.at(-1), [61, 70], 'manual player
 
 const spinFrame = makeFrame(0, 'A8');
 spinFrame.specials = { A8: { type: 'spin', start: 0.2, duration: 1, dir: 'forward', vfx: true, sound: true } };
-const spinD = { ...D, kfs: [spinFrame, makeFrame(3, 'A8')] };
+spinFrame.B[4] = [24, 60];
+const spinEnd = makeFrame(3, 'A8');
+spinEnd.B[4] = [24, 60];
+const spinD = { ...D, kfs: [spinFrame, spinEnd] };
 const spinTrack = bakeSegment(spinD, 0, 1);
 assert.ok(spinTrack.specialEvents.length === 1 && spinTrack.specialEvents[0].playerId === 'A8', 'spin is generated once and only for holder');
 const spinBefore = pos(spinD, 'ball', 0.3);
@@ -70,6 +73,41 @@ const playerPixel = proj(camera, playerAtSpin);
 const ballPixel = proj(camera, spinBefore);
 assert.ok(Math.hypot(playerPixel[0] - ballPixel[0], playerPixel[1] - ballPixel[1]) >
   27 * depthScale(camera, playerAtSpin), 'attached ball remains outside the player circle');
+
+const noThreatStart = makeFrame(0, 'A8');
+noThreatStart.specials = spinFrame.specials;
+noThreatStart.B = noThreatStart.B.map((_, index) => [5 + index * 5, 5]);
+const noThreatEnd = makeFrame(3, 'A8');
+noThreatEnd.B = noThreatEnd.B.map((_, index) => [5 + index * 5, 5]);
+const noThreatD = { ...D, kfs: [noThreatStart, noThreatEnd] };
+assert.equal(bakeSegment(noThreatD, 0, 1).specialEvents.length, 0,
+  'forced spins do not run without a nearby opposing defender');
+
+const noThreatAutoStart = makeFrame(0, 'A8');
+noThreatAutoStart.specials = { A8: { type: 'auto' } };
+const noThreatAutoEnd = makeFrame(3, 'A8');
+const noThreatAutoD = {
+  ...D,
+  meta: { motion: { ...D.meta.motion, spinProbability: 1 } },
+  kfs: [noThreatAutoStart, noThreatAutoEnd]
+};
+noThreatAutoStart.B = noThreatStart.B.map((point) => [...point]);
+noThreatAutoEnd.B = noThreatEnd.B.map((point) => [...point]);
+assert.equal(bakeSegment(noThreatAutoD, 0, 1).specialEvents.length, 0,
+  'automatic spins do not run without a nearby opposing defender');
+
+const noDefenderStart = makeFrame(0, 'A8');
+noDefenderStart.specials = spinFrame.specials;
+noDefenderStart.B = noDefenderStart.B.map((_, index) =>
+  index === 5 ? [22, 60] : [5 + index * 5, 5]
+);
+const noDefenderEnd = makeFrame(3, 'A8');
+noDefenderEnd.B = noDefenderEnd.B.map((_, index) =>
+  index === 5 ? [22, 60] : [5 + index * 5, 5]
+);
+const noDefenderD = { ...D, kfs: [noDefenderStart, noDefenderEnd] };
+assert.equal(bakeSegment(noDefenderD, 0, 1).specialEvents.length, 0,
+  'nearby midfielders do not trigger defender-only special moves');
 
 for (const [id, track] of Object.entries(first.players)) {
   const anchor = D.kfs[0][id[0]][+id.slice(1)];
@@ -94,6 +132,17 @@ assert.ok(Math.hypot(
   returnTrack.at(-1)[0] - lineupAnchor[0],
   returnTrack.at(-1)[1] - lineupAnchor[1]
 ) <= 7, 'a player far from their lineup role returns to its anchor');
+
+const subStart = makeFrame(0, null);
+const subFrame = makeFrame(2, null);
+subFrame.subs = [{ o: 'A1', i: 'A2', k: 'A' }];
+subFrame.isolation = 'substitution';
+const afterSub = makeFrame(4, null);
+const subD = { ...D, kfs: [subStart, subFrame, afterSub] };
+const beforeSubTrack = bakeSegment(subD, 0, 1).players.A8.samples.at(-1);
+const afterSubTrack = bakeSegment(subD, 1, 2).players.A8.samples[0];
+assert.deepEqual(afterSubTrack, beforeSubTrack,
+  'unaffected players continue smoothly across substitution keyframes');
 
 for (const point of [[34, 108], [-3, 50], [72, 50], [34, -5]]) {
   const D2 = { ...D, kfs: [{ ...makeFrame(0), ball: point, hold: null }, { ...makeFrame(3), ball: point, hold: null }] };

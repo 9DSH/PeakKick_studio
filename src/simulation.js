@@ -155,6 +155,7 @@ function isSecondHalfFrame(frame) {
 
 function preservedFormationPlayer(kf, teamKey, index, options) {
   const id = `${teamKey}${index}`;
+  if (kf.generated?.formationPinnedPlayers?.includes(id)) return true;
   if (options.preserveManualPlayers !== false && kf.manual?.players?.includes(id)) return true;
   if (options.preserveEventPlayers === false) return false;
   if (kf.actor === id || kf.hold === id) return true;

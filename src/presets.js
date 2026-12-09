@@ -672,7 +672,10 @@ function buildBuildUp(ctx, params) {
     activeHolders.forEach((index, order) => {
       const lane = laneFor(p, state.rosters[attack][index], attack, order);
       const x = lane === 'left' ? 14 : lane === 'right' ? 54 : 34;
-      destinations[`${attack}${index}`] = [x, order === activeHolders.length - 1 ? finishDepth(p.finishZone) : Math.min(87, 59 + order * 6)];
+      const targetDepth = order === activeHolders.length - 1
+        ? finishDepth(p.finishZone)
+        : Math.min(87, 59 + order * 6);
+      destinations[`${attack}${index}`] = [x, yAtDepth(attack, targetDepth, state.sw)];
     });
     const setup = { role: 'setup', pos, ball: [...pos[attack][activeHolders[0]]], hold: `${attack}${activeHolders[0]}`, actor: `${attack}${activeHolders[0]}`, type: 'info', text: 'Build-up starts from the defending third' };
     const chain = emitChain({

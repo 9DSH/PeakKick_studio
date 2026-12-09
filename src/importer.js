@@ -994,6 +994,48 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     return out;
   };
 
+  const pickGoalChain = (atk, n, seed, last, avoid) => {
+    let candidates = active[atk]
+      .filter((index) => index !== gk[atk] && index !== avoid)
+      .sort((a, b) => fwd(atk, a) - fwd(atk, b) || base[atk][a][0] - base[atk][b][0]);
+    const forwardPlayers = candidates.filter((index) =>
+      ['MID', 'FWD'].includes(playerRole(atk, index))
+    );
+    if (forwardPlayers.length >= 3) candidates = forwardPlayers;
+    if (!candidates.length) return pickChain(atk, n, seed, last, avoid);
+
+    let finalReceiver = last != null && candidates.includes(last) ? last : null;
+    let pool = finalReceiver == null ? candidates : candidates.filter((index) => index !== finalReceiver);
+    if (!pool.length) {
+      finalReceiver = null;
+      pool = candidates;
+    }
+    const length = Math.max(5, n);
+    const prefixLength = length - (finalReceiver == null ? 0 : 1);
+    const offset = Math.floor(rnd(seed) * pool.length);
+    const ordered = pool.slice(offset).concat(pool.slice(0, offset));
+    const chain = [];
+    for (let j = 0; j < prefixLength; j++) {
+      let next = ordered[j % ordered.length];
+      if (next === chain.at(-1) && ordered.length > 1) {
+        next = ordered[(j + 1) % ordered.length];
+      }
+      chain.push(next);
+    }
+    if (finalReceiver != null) {
+      if (chain.at(-1) === finalReceiver && pool.length > 1) {
+        chain[chain.length - 1] = pool.find((index) => index !== finalReceiver && index !== chain.at(-2)) ?? chain.at(-1);
+      }
+      chain.push(finalReceiver);
+    } else if (last != null && candidates.includes(last)) {
+      if (chain.at(-1) === last && chain.length > 1) {
+        chain[chain.length - 1] = candidates.find((index) => index !== last && index !== chain.at(-2)) ?? chain.at(-1);
+      }
+      chain[chain.length - 1] = last;
+    }
+    return chain;
+  };
+
   const vis = (atk, q, h) => {
     const o = (h % 4) * 2.5;
 
@@ -1136,13 +1178,12 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       pos[atk][id] = [cl(x, 6, 62), yAtDepth(atk, cl(p, 3, 98), swapped)];
     };
 
-    // Every chain player is on the move:
-    // runs to receiving spot, receives ball, then keeps supporting.
+    // Chain players advance to receiving spots and stay in the attacking half.
     o.chain.forEach((c, q) =>
       put(
         c,
         Math.max(
-          54,
+          lerp(54, 76, uu),
           j < q
             ? o.ph[q] - 9 * (q - j)
             : o.ph[q] + 3 * (j - q)
@@ -1449,9 +1490,9 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
           ? ai
           : null;
 
-      const chain = pickChain(
+      const chain = pickGoalChain(
         atk,
-        passPlan.goalPasses,
+        Math.max(5, passPlan.goalPasses),
         Math.floor(e.m * 5),
         assister,
         S
@@ -1480,6 +1521,11 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
           cl(cp[atk][c][0] * 0.35 + lane[(q + c) % lane.length] * 0.65, 8, 60)
         )
       };
+      const formationPinnedPlayers = [
+        ...o2.chain,
+        ...o2.joiners,
+        ...(o2.S != null ? [o2.S] : [])
+      ].map((id) => P(atk, id));
 
       const mA = Math.max(curMin, e.m - 2.4);
       const mB = e.m - 0.5;
@@ -1492,7 +1538,6 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
           j,
           j / Math.max(1, o2.nh - 1)
         );
-
         ball = [...fr.pos[atk][h]];
         const movements = pressureMoves(
           fr.pos,
@@ -1507,6 +1552,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
           fieldOf(atk),
           fr.pos,
           {
+            generated: { formationPinnedPlayers },
             actor: P(atk, h),
             hold: P(atk, h),
             movements,
@@ -1543,6 +1589,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       const liveCarrier = sId[0] === atk ? sId : P(atk, chain.at(-1));
       const shotMoves = pressureMoves(shotPos, atk, liveCarrier, null);
       K(0.9, e.m - 0.1, fieldOf(atk), shotPos, {
+        generated: { formationPinnedPlayers },
         actor: sId,
         hold: sId,
         movements: shotMoves,
@@ -1576,6 +1623,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
         text: goalText
       });
       K(0.8, e.m, fieldOf(atk), goalPos, {
+        generated: { formationPinnedPlayers },
         actor: sId,
         goalFor: atk,
         ev: 'goal',

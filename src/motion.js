@@ -1,3 +1,5 @@
+import { attackerForField, depthOf, yAtDepth } from './orientation.js';
+
 export const MAX_PLAYER_SPEED = 8;
 
 export const DEFAULT_MOTION_SETTINGS = Object.freeze({
@@ -84,7 +86,10 @@ function roleOf(D, id) {
 }
 
 function isPinned(D, a, b, id) {
+  const team = id[0], index = +id.slice(1);
   if (a.manual?.players?.includes(id) || b.manual?.players?.includes(id)) return true;
+  if (a.generated?.formationPinnedPlayers?.includes(id) ||
+      b.generated?.formationPinnedPlayers?.includes(id)) return true;
   if (a.actor === id || b.actor === id) return true;
   if (a.hold === id || b.hold === id) return true;
   if (a.preset || b.preset) {
@@ -93,7 +98,17 @@ function isPinned(D, a, b, id) {
     if (start || end) return true;
   }
   if (a.subs?.some((sub) => sub.o === id || sub.i === id) ||
-      b.subs?.some((sub) => sub.o === id || sub.i === id)) return true;
+      b.subs?.some((sub) => sub.o === id || sub.i === id) ||
+      a.htSubs?.some((sub) => sub.o === id || sub.i === id) ||
+      b.htSubs?.some((sub) => sub.o === id || sub.i === id)) return true;
+  for (const frame of [a, b]) {
+    const type = String(frame.comment?.type || '').toLowerCase();
+    if (frame.field !== 'full' && ['pass', 'shot', 'goal'].includes(type) &&
+        team === attackerForField(frame.field, !!frame.sw) &&
+        roleOf(D, id) !== 'GK' &&
+        frame[team]?.[index] &&
+        depthOf(team, frame[team][index], !!frame.sw) >= 54) return true;
+  }
   return false;
 }
 
@@ -134,17 +149,27 @@ export function bakeSegment(D, startIndex, endIndex) {
   const receiver = b.hold || null;
   let holder = initialHolder;
   let ball = [...(a.ball || [34, 52.5])];
+  const needsPreviousTrack = startIndex > 0 && ids.some((id) => !isPinned(D, a, b, id));
+  const previousTrack = needsPreviousTrack
+    ? bakeSegment(D, startIndex - 1, startIndex)
+    : null;
 
   ids.forEach((id) => {
-    const start = a[id[0]]?.[+id.slice(1)] || [34, 52.5];
+    const scriptedStart = a[id[0]]?.[+id.slice(1)] || [34, 52.5];
     const pinned = isPinned(D, a, b, id);
+    const previousPosition = !pinned ? previousTrack?.players[id]?.samples.at(-1) : null;
+    const start = previousPosition || scriptedStart;
     const samples = [];
     let position = [...start];
-    const phaseRng = mulberry32(seedFrom(D.match?.id || D.id, `${a.id ?? startIndex}:${id}`));
+    const phaseRng = mulberry32(seedFrom(D.match?.id || D.id, id));
     const wanderPhase = phaseRng() * Math.PI * 2;
     const role = roleOf(D, id);
     const radius = settings.roamRadius[role] ?? settings.idleWanderRadius;
-    const anchor = roleAnchor(D, id, a, b, start);
+    const roleHome = roleAnchor(D, id, a, b, scriptedStart);
+    const cameraField = a.field !== 'full' ? a.field : b.field !== 'full' ? b.field : 'full';
+    const cameraSw = a.field !== 'full' ? !!a.sw : !!b.sw;
+    const cameraTeam = cameraField === 'full' ? null : attackerForField(cameraField, cameraSw);
+    const anchor = teamCameraAnchor(D, id, role, roleHome, cameraTeam, cameraSw);
     for (let n = 0; n < count; n++) {
       const t = n * dt;
       const absoluteTime = a.t + t;
@@ -207,32 +232,46 @@ export function bakeSegment(D, startIndex, endIndex) {
     : [...to];
   const forced = a.specials?.[initialHolder] || b.specials?.[initialHolder];
   const forcedType = forced?.type;
-  if (initialHolder && forcedType === 'spin') {
-    const start = clamp(+forced.start || 0, 0, duration);
-    const spinDuration = clamp(+forced.duration || 1.2, 0.2, duration);
+  const hasNearbyDefenderAt = (time) => {
+    if (!initialHolder) return false;
+    const sample = Math.min(count - 1, Math.floor(time / dt));
+    const carrier = players[initialHolder]?.samples[sample];
+    return !!carrier && ids.some((id) =>
+      id[0] !== initialHolder[0] &&
+      roleOf(D, id).startsWith('DEF') &&
+      players[id]?.samples[sample] &&
+      dist(carrier, players[id].samples[sample]) <= settings.attackerThreatRadius
+    );
+  };
+  const spinStart = clamp(+forced?.start || 0, 0, duration);
+  const spinDuration = clamp(+forced?.duration || 1.2, 0.2, duration);
+  if (initialHolder && forcedType === 'spin' && hasNearbyDefenderAt(spinStart)) {
     specialEvents.push({
       type: 'spin',
       playerId: initialHolder,
-      t: a.t + start,
+      t: a.t + spinStart,
       duration: spinDuration,
       revolutions: Math.max(1, +forced.revolutions || 2),
       dir: forced.dir || 'forward',
       vfx: forced.vfx !== false,
       sound: forced.sound !== false
     });
-  } else if (initialHolder && (forcedType === 'auto' || settings.spinEnabled && rng() < settings.spinProbability)) {
-    const spinDuration = settings.spinMinDuration + rng() * Math.max(0, settings.spinMaxDuration - settings.spinMinDuration);
-    const start = Math.min(duration - spinDuration, duration * 0.15);
-    specialEvents.push({
-      type: 'spin',
-      playerId: initialHolder,
-      t: a.t + Math.max(0, start),
-      duration: Math.min(duration, spinDuration),
-      revolutions: 2,
-      dir: 'forward',
-      vfx: true,
-      sound: settings.spinSound
-    });
+  } else if (initialHolder &&
+      (forcedType === 'auto' || settings.spinEnabled && rng() < settings.spinProbability)) {
+    const autoDuration = settings.spinMinDuration + rng() * Math.max(0, settings.spinMaxDuration - settings.spinMinDuration);
+    const start = Math.min(duration - autoDuration, duration * 0.15);
+    if (hasNearbyDefenderAt(Math.max(0, start))) {
+      specialEvents.push({
+        type: 'spin',
+        playerId: initialHolder,
+        t: a.t + Math.max(0, start),
+        duration: Math.min(duration, autoDuration),
+        revolutions: Math.max(1, +forced?.revolutions || 2),
+        dir: 'forward',
+        vfx: true,
+        sound: settings.spinSound
+      });
+    }
   }
 
   for (let n = 0; n < count; n++) {
@@ -265,10 +304,18 @@ function roleAnchor(D, id, a, b, fallback) {
   const team = id[0], index = +id.slice(1);
   const candidates = (D.kfs || []).filter((frame) =>
     frame.sw === a.sw && !frame.preset && !frame.reset && !frame.subs?.length &&
-    !frame.htSubs?.length && frame[team]?.[index] && frame[team][index][1] >= 0
+    !frame.htSubs?.length && frame.isolation !== 'substitution' &&
+    Array.isArray(frame[team]?.[index]) && frame[team][index][1] >= 0 &&
+    !frame.manual?.players?.includes(id)
   );
   const point = candidates[0]?.[team]?.[index];
   return point ? [...point] : [...fallback];
+}
+
+function teamCameraAnchor(D, id, role, home, attackingTeam, sw) {
+  if (!attackingTeam || id[0] !== attackingTeam || role === 'GK') return [...home];
+  const depth = Math.max(55, depthOf(attackingTeam, home, sw));
+  return [home[0], yAtDepth(attackingTeam, depth, sw)];
 }
 
 export function bakeAllTracks(D) {
