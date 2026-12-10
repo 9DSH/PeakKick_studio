@@ -131,7 +131,7 @@ function buildPositions(rows, formation) {
       ? rowSlots.map((slot) => slot.ownHalfPos)
       : players.map((_, index) => [
           players.length === 1 ? 34 : 6 + 56 * index / (players.length - 1),
-          rowIndex === 0 ? 5.5 : 22 + 24 * (rowIndex - 1) / Math.max(1, rows.length - 2)
+          rowIndex === 0 ? 5.5 : 22 + 56 * (rowIndex - 1) / Math.max(1, rows.length - 2)
         ]);
     players.forEach((player, colIndex) => {
       layout.push({

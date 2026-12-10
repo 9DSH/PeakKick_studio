@@ -4,6 +4,7 @@ import { presence } from '../src/engine.js';
 import { setEvents } from '../src/events.js';
 import { allocateReplayBudget } from '../src/narrationMerge.js';
 import { attackerForField, depthOf } from '../src/orientation.js';
+import { validateFrames } from '../src/roleZones.js';
 
 const makeLineup = (id, name) => {
   const starters = [
@@ -48,6 +49,7 @@ const match = buildMatch({
   league: { name: 'Fixture League' },
   teams: { home: { id: 1, name: 'Home' }, away: { id: 2, name: 'Away' } }
 }, lineups, events, []);
+assert.deepEqual(validateFrames(match), [], 'all generated simulation frames stay inside player role zones');
 assert.deepEqual(match.meta.simulationFrameVisibility, {
   firstHalfOpening: true,
   secondHalfOpening: true,
@@ -131,8 +133,7 @@ const openPlayGoal = goals.find((goal) => goal.minute === 27 && !goal.pen);
 assert.ok(openPlayGoal, 'fixture includes an open-play goal sequence');
 const openPlayGoalIndex = match.kfs.indexOf(openPlayGoal);
 const goalPassFrames = match.kfs.slice(Math.max(0, openPlayGoalIndex - 14), openPlayGoalIndex)
-  .filter((frame) => frame.field === openPlayGoal.field &&
-    frame.minute >= openPlayGoal.minute - 4 &&
+  .filter((frame) => frame.minute >= openPlayGoal.minute - 4 &&
     frame.comment?.type === 'pass');
 const finalGoalPasses = goalPassFrames.slice(-5);
 assert.ok(finalGoalPasses.length >= 4, 'open-play goal includes more than three completed passes');

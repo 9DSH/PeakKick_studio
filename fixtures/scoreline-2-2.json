@@ -1,0 +1,8404 @@
+{
+  "schemaVersion": 3,
+  "meta": {
+    "fit": "stretch",
+    "showNames": true,
+    "showZoneDebug": true,
+    "showLineupDebug": true,
+    "fieldSemantics": 2,
+    "motion": {
+      "spinEnabled": false
+    },
+    "simulationFrameVisibility": {
+      "goals": true,
+      "fittingIdle": true
+    }
+  },
+  "events": [
+    {
+      "id": 1,
+      "i": 9,
+      "side": "A",
+      "minute": 18,
+      "type": "goal",
+      "text": "Northbridge open the scoring",
+      "score": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "i": 9,
+      "side": "B",
+      "minute": 41,
+      "type": "goal",
+      "text": "Riverside equalise before half-time",
+      "score": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": 3,
+      "i": 9,
+      "side": "A",
+      "minute": 62,
+      "type": "goal",
+      "text": "Northbridge retake the lead",
+      "score": [
+        2,
+        1
+      ]
+    },
+    {
+      "id": 4,
+      "i": 9,
+      "side": "B",
+      "minute": 84,
+      "type": "goal",
+      "text": "Riverside equalise for 2-2",
+      "score": [
+        2,
+        2
+      ]
+    }
+  ],
+  "match": {
+    "id": "scenario-2-2",
+    "league": "PeakKick Studio case study",
+    "date": "2026-12-10",
+    "venue": "Northbridge Ground"
+  },
+  "teams": {
+    "A": {
+      "name": "Northbridge",
+      "color": "#ff594f",
+      "formation": "4-3-3",
+      "players": [
+        {
+          "n": 1,
+          "name": "Northbridge Keeper 1",
+          "role": "GK",
+          "row": 1,
+          "col": 1,
+          "grid": "1:1"
+        },
+        {
+          "n": 2,
+          "name": "Northbridge Defender 2",
+          "role": "DEF",
+          "row": 2,
+          "col": 1,
+          "grid": "2:1"
+        },
+        {
+          "n": 3,
+          "name": "Northbridge Defender 3",
+          "role": "DEF",
+          "row": 2,
+          "col": 2,
+          "grid": "2:2"
+        },
+        {
+          "n": 4,
+          "name": "Northbridge Defender 4",
+          "role": "DEF",
+          "row": 2,
+          "col": 3,
+          "grid": "2:3"
+        },
+        {
+          "n": 5,
+          "name": "Northbridge Defender 5",
+          "role": "DEF",
+          "row": 2,
+          "col": 4,
+          "grid": "2:4"
+        },
+        {
+          "n": 6,
+          "name": "Northbridge Midfielder 6",
+          "role": "MID",
+          "row": 3,
+          "col": 1,
+          "grid": "3:1"
+        },
+        {
+          "n": 7,
+          "name": "Northbridge Midfielder 7",
+          "role": "MID",
+          "row": 3,
+          "col": 2,
+          "grid": "3:2"
+        },
+        {
+          "n": 8,
+          "name": "Northbridge Midfielder 8",
+          "role": "MID",
+          "row": 3,
+          "col": 3,
+          "grid": "3:3"
+        },
+        {
+          "n": 9,
+          "name": "Northbridge Forward 9",
+          "role": "FWD",
+          "row": 4,
+          "col": 1,
+          "grid": "4:1"
+        },
+        {
+          "n": 10,
+          "name": "Northbridge Forward 10",
+          "role": "FWD",
+          "row": 4,
+          "col": 2,
+          "grid": "4:2"
+        },
+        {
+          "n": 11,
+          "name": "Northbridge Forward 11",
+          "role": "FWD",
+          "row": 4,
+          "col": 3,
+          "grid": "4:3"
+        }
+      ]
+    },
+    "B": {
+      "name": "Riverside",
+      "color": "#35a7ff",
+      "formation": "4-3-3",
+      "players": [
+        {
+          "n": 1,
+          "name": "Riverside Keeper 1",
+          "role": "GK",
+          "row": 1,
+          "col": 1,
+          "grid": "1:1"
+        },
+        {
+          "n": 2,
+          "name": "Riverside Defender 2",
+          "role": "DEF",
+          "row": 2,
+          "col": 1,
+          "grid": "2:1"
+        },
+        {
+          "n": 3,
+          "name": "Riverside Defender 3",
+          "role": "DEF",
+          "row": 2,
+          "col": 2,
+          "grid": "2:2"
+        },
+        {
+          "n": 4,
+          "name": "Riverside Defender 4",
+          "role": "DEF",
+          "row": 2,
+          "col": 3,
+          "grid": "2:3"
+        },
+        {
+          "n": 5,
+          "name": "Riverside Defender 5",
+          "role": "DEF",
+          "row": 2,
+          "col": 4,
+          "grid": "2:4"
+        },
+        {
+          "n": 6,
+          "name": "Riverside Midfielder 6",
+          "role": "MID",
+          "row": 3,
+          "col": 1,
+          "grid": "3:1"
+        },
+        {
+          "n": 7,
+          "name": "Riverside Midfielder 7",
+          "role": "MID",
+          "row": 3,
+          "col": 2,
+          "grid": "3:2"
+        },
+        {
+          "n": 8,
+          "name": "Riverside Midfielder 8",
+          "role": "MID",
+          "row": 3,
+          "col": 3,
+          "grid": "3:3"
+        },
+        {
+          "n": 9,
+          "name": "Riverside Forward 9",
+          "role": "FWD",
+          "row": 4,
+          "col": 1,
+          "grid": "4:1"
+        },
+        {
+          "n": 10,
+          "name": "Riverside Forward 10",
+          "role": "FWD",
+          "row": 4,
+          "col": 2,
+          "grid": "4:2"
+        },
+        {
+          "n": 11,
+          "name": "Riverside Forward 11",
+          "role": "FWD",
+          "row": 4,
+          "col": 3,
+          "grid": "4:3"
+        }
+      ]
+    }
+  },
+  "kfs": [
+    {
+      "id": 1,
+      "t": 0,
+      "minute": 0,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "1H",
+      "half": 1,
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        34,
+        38
+      ],
+      "hold": "A6",
+      "actor": "A6",
+      "comment": {
+        "type": "info",
+        "text": "Kick-off · all role lines in formation"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario"
+      }
+    },
+    {
+      "id": 2,
+      "t": 6.27,
+      "minute": 18,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          32,
+          54
+        ],
+        [
+          24,
+          54
+        ],
+        [
+          18,
+          54
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        14,
+        54
+      ],
+      "hold": "A7",
+      "actor": "A7",
+      "movements": {
+        "A5": {
+          "start": [
+            20,
+            42
+          ],
+          "end": [
+            34,
+            55
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "A7": {
+          "start": [
+            48,
+            42
+          ],
+          "end": [
+            14,
+            54
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "A8": {
+          "start": [
+            14,
+            76
+          ],
+          "end": [
+            34,
+            54
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "A9": {
+          "start": [
+            34,
+            78
+          ],
+          "end": [
+            14,
+            54
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "A10": {
+          "start": [
+            54,
+            76
+          ],
+          "end": [
+            54,
+            54
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "B1": {
+          "start": [
+            58,
+            81
+          ],
+          "end": [
+            10,
+            67
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "B2": {
+          "start": [
+            43,
+            85
+          ],
+          "end": [
+            22,
+            65
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "B3": {
+          "start": [
+            25,
+            85
+          ],
+          "end": [
+            34,
+            67
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "B4": {
+          "start": [
+            10,
+            81
+          ],
+          "end": [
+            46,
+            65
+          ],
+          "duration": 6.27,
+          "type": "run"
+        }
+      },
+      "comment": {
+        "type": "info",
+        "text": "Northbridge open the scoring · Build-up starts from the defending third"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-1",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "setup"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 3,
+      "t": 7.38,
+      "minute": 18,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          32,
+          57.4
+        ],
+        [
+          24,
+          58.6
+        ],
+        [
+          18,
+          61.4
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        22,
+        57.4
+      ],
+      "hold": "A7",
+      "actor": "A7",
+      "movements": {
+        "A7": {
+          "start": [
+            14,
+            54
+          ],
+          "end": [
+            22,
+            57.4
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A8": {
+          "start": [
+            34,
+            54
+          ],
+          "end": [
+            30,
+            58.6
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A9": {
+          "start": [
+            14,
+            54
+          ],
+          "end": [
+            18,
+            61.4
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "run",
+        "text": "Northbridge open the scoring · The team plays out from the back"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-1",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 4,
+      "t": 8.48,
+      "minute": 18,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          32,
+          60.8
+        ],
+        [
+          24,
+          63.2
+        ],
+        [
+          22,
+          68.8
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        26,
+        63.2
+      ],
+      "hold": "A8",
+      "actor": "A8",
+      "movements": {
+        "A7": {
+          "start": [
+            22,
+            57.4
+          ],
+          "end": [
+            30,
+            60.8
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A8": {
+          "start": [
+            30,
+            58.6
+          ],
+          "end": [
+            26,
+            63.2
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A9": {
+          "start": [
+            18,
+            61.4
+          ],
+          "end": [
+            22,
+            68.8
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Northbridge open the scoring · Completed pass 1 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-1",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 5,
+      "t": 9.59,
+      "minute": 18,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          38,
+          64.2
+        ],
+        [
+          22,
+          67.8
+        ],
+        [
+          26,
+          76.2
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        38,
+        64.2
+      ],
+      "hold": "A7",
+      "actor": "A7",
+      "movements": {
+        "A7": {
+          "start": [
+            30,
+            60.8
+          ],
+          "end": [
+            38,
+            64.2
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "A8": {
+          "start": [
+            26,
+            63.2
+          ],
+          "end": [
+            22,
+            67.8
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "A9": {
+          "start": [
+            22,
+            68.8
+          ],
+          "end": [
+            26,
+            76.2
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Northbridge open the scoring · Completed pass 2 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-1",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 6,
+      "t": 10.7,
+      "minute": 18,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          46,
+          67.6
+        ],
+        [
+          18,
+          72.4
+        ],
+        [
+          30,
+          83.6
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        18,
+        72.4
+      ],
+      "hold": "A8",
+      "actor": "A8",
+      "movements": {
+        "A7": {
+          "start": [
+            38,
+            64.2
+          ],
+          "end": [
+            46,
+            67.6
+          ],
+          "duration": 1.106565690605036,
+          "type": "support"
+        },
+        "A8": {
+          "start": [
+            22,
+            67.8
+          ],
+          "end": [
+            18,
+            72.4
+          ],
+          "duration": 1.106565690605036,
+          "type": "support"
+        },
+        "A9": {
+          "start": [
+            26,
+            76.2
+          ],
+          "end": [
+            30,
+            83.6
+          ],
+          "duration": 1.106565690605036,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Northbridge open the scoring · Completed pass 3 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-1",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 7,
+      "t": 11.8,
+      "minute": 18,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          54,
+          71
+        ],
+        [
+          14,
+          77
+        ],
+        [
+          34,
+          91
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        34,
+        91
+      ],
+      "hold": "A9",
+      "actor": "A9",
+      "movements": {
+        "A7": {
+          "start": [
+            46,
+            67.6
+          ],
+          "end": [
+            54,
+            71
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "A8": {
+          "start": [
+            18,
+            72.4
+          ],
+          "end": [
+            14,
+            77
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "A9": {
+          "start": [
+            30,
+            83.6
+          ],
+          "end": [
+            34,
+            91
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Northbridge open the scoring · Completed pass 4 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-1",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 8,
+      "t": 12.4,
+      "minute": 18,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          54,
+          71
+        ],
+        [
+          14,
+          77
+        ],
+        [
+          34,
+          91
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        34,
+        91
+      ],
+      "hold": "A9",
+      "actor": "A9",
+      "movements": {},
+      "comment": {
+        "type": "shot",
+        "text": "Northbridge open the scoring · Shot after the build-up"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-1",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "finish"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 9,
+      "t": 13,
+      "minute": 18,
+      "score": [
+        1,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          54,
+          71
+        ],
+        [
+          14,
+          77
+        ],
+        [
+          34,
+          91
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        37,
+        106.2
+      ],
+      "hold": null,
+      "actor": "A9",
+      "movements": {},
+      "comment": {
+        "type": "goal",
+        "text": "Northbridge open the scoring · GOAL!"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-1",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "finish"
+      },
+      "goalFor": "A",
+      "outcome": "goal",
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      },
+      "evId": 1
+    },
+    {
+      "id": 10,
+      "t": 13.6,
+      "minute": 18,
+      "score": [
+        1,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "1H",
+      "half": 1,
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        34,
+        52.5
+      ],
+      "hold": null,
+      "reset": true,
+      "comment": {
+        "type": "info",
+        "text": "Formation reset · all roles return to their slots"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario"
+      }
+    },
+    {
+      "id": 11,
+      "t": 19.33,
+      "minute": 41,
+      "score": [
+        1,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          14,
+          51
+        ],
+        [
+          44,
+          51
+        ],
+        [
+          18,
+          51
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "ball": [
+        14,
+        51
+      ],
+      "hold": "B7",
+      "actor": "B7",
+      "movements": {
+        "A1": {
+          "start": [
+            10,
+            24
+          ],
+          "end": [
+            10,
+            38
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "A2": {
+          "start": [
+            25,
+            20
+          ],
+          "end": [
+            22,
+            40
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "A3": {
+          "start": [
+            43,
+            20
+          ],
+          "end": [
+            34,
+            38
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "A4": {
+          "start": [
+            58,
+            24
+          ],
+          "end": [
+            46,
+            40
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "B5": {
+          "start": [
+            48,
+            63
+          ],
+          "end": [
+            34,
+            50
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "B7": {
+          "start": [
+            20,
+            63
+          ],
+          "end": [
+            14,
+            51
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "B8": {
+          "start": [
+            54,
+            29
+          ],
+          "end": [
+            34,
+            51
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "B9": {
+          "start": [
+            34,
+            27
+          ],
+          "end": [
+            14,
+            51
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "B10": {
+          "start": [
+            14,
+            29
+          ],
+          "end": [
+            54,
+            51
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        }
+      },
+      "comment": {
+        "type": "info",
+        "text": "Riverside equalise before half-time · Build-up starts from the defending third"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-2",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "setup"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 12,
+      "t": 20.43,
+      "minute": 41,
+      "score": [
+        1,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          22,
+          47.6
+        ],
+        [
+          44,
+          46.4
+        ],
+        [
+          18,
+          43.6
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "ball": [
+        22,
+        47.6
+      ],
+      "hold": "B7",
+      "actor": "B7",
+      "movements": {
+        "B7": {
+          "start": [
+            14,
+            51
+          ],
+          "end": [
+            22,
+            47.6
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B8": {
+          "start": [
+            34,
+            51
+          ],
+          "end": [
+            30,
+            46.4
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B9": {
+          "start": [
+            14,
+            51
+          ],
+          "end": [
+            18,
+            43.6
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "run",
+        "text": "Riverside equalise before half-time · The team plays out from the back"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-2",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 13,
+      "t": 21.54,
+      "minute": 41,
+      "score": [
+        1,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          30,
+          44.2
+        ],
+        [
+          44,
+          41.8
+        ],
+        [
+          22,
+          36.2
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "ball": [
+        26,
+        41.8
+      ],
+      "hold": "B8",
+      "actor": "B8",
+      "movements": {
+        "B7": {
+          "start": [
+            22,
+            47.6
+          ],
+          "end": [
+            30,
+            44.2
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B8": {
+          "start": [
+            30,
+            46.4
+          ],
+          "end": [
+            26,
+            41.8
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B9": {
+          "start": [
+            18,
+            43.6
+          ],
+          "end": [
+            22,
+            36.2
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Riverside equalise before half-time · Completed pass 1 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-2",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 14,
+      "t": 22.65,
+      "minute": 41,
+      "score": [
+        1,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          36,
+          40.8
+        ],
+        [
+          44,
+          37.2
+        ],
+        [
+          26,
+          28.799999999999997
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "ball": [
+        38,
+        40.8
+      ],
+      "hold": "B7",
+      "actor": "B7",
+      "movements": {
+        "B7": {
+          "start": [
+            30,
+            44.2
+          ],
+          "end": [
+            38,
+            40.8
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "B8": {
+          "start": [
+            26,
+            41.8
+          ],
+          "end": [
+            22,
+            37.2
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "B9": {
+          "start": [
+            22,
+            36.2
+          ],
+          "end": [
+            26,
+            28.8
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Riverside equalise before half-time · Completed pass 2 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-2",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 15,
+      "t": 23.75,
+      "minute": 41,
+      "score": [
+        1,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          36,
+          37.400000000000006
+        ],
+        [
+          44,
+          32.599999999999994
+        ],
+        [
+          30,
+          21.400000000000006
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "ball": [
+        18,
+        32.599999999999994
+      ],
+      "hold": "B8",
+      "actor": "B8",
+      "movements": {
+        "B7": {
+          "start": [
+            38,
+            40.8
+          ],
+          "end": [
+            46,
+            37.4
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B8": {
+          "start": [
+            22,
+            37.2
+          ],
+          "end": [
+            18,
+            32.599999999999994
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B9": {
+          "start": [
+            26,
+            28.8
+          ],
+          "end": [
+            30,
+            21.4
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Riverside equalise before half-time · Completed pass 3 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-2",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 16,
+      "t": 24.86,
+      "minute": 41,
+      "score": [
+        1,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          36,
+          34
+        ],
+        [
+          44,
+          28
+        ],
+        [
+          34,
+          14
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "ball": [
+        34,
+        14
+      ],
+      "hold": "B9",
+      "actor": "B9",
+      "movements": {
+        "B7": {
+          "start": [
+            46,
+            37.4
+          ],
+          "end": [
+            54,
+            34
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B8": {
+          "start": [
+            18,
+            32.599999999999994
+          ],
+          "end": [
+            14,
+            28
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B9": {
+          "start": [
+            30,
+            21.4
+          ],
+          "end": [
+            34,
+            14
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Riverside equalise before half-time · Completed pass 4 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-2",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 17,
+      "t": 25.46,
+      "minute": 41,
+      "score": [
+        1,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          36,
+          34
+        ],
+        [
+          44,
+          28
+        ],
+        [
+          34,
+          14
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "ball": [
+        34,
+        14
+      ],
+      "hold": "B9",
+      "actor": "B9",
+      "movements": {},
+      "comment": {
+        "type": "shot",
+        "text": "Riverside equalise before half-time · Shot after the build-up"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-2",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "finish"
+      },
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 18,
+      "t": 26.06,
+      "minute": 41,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          36,
+          34
+        ],
+        [
+          44,
+          28
+        ],
+        [
+          34,
+          14
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "ball": [
+        31,
+        -1.2
+      ],
+      "hold": null,
+      "actor": "B9",
+      "movements": {},
+      "comment": {
+        "type": "goal",
+        "text": "Riverside equalise before half-time · GOAL!"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-2",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "finish"
+      },
+      "goalFor": "B",
+      "outcome": "goal",
+      "hidden": [],
+      "ph": "1H",
+      "half": 1,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      },
+      "evId": 2
+    },
+    {
+      "id": 19,
+      "t": 26.66,
+      "minute": 45,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "HT",
+      "half": 1,
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        34,
+        52.5
+      ],
+      "hold": null,
+      "reset": true,
+      "comment": {
+        "type": "info",
+        "text": "Half-time · score 1-1"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario"
+      }
+    },
+    {
+      "id": 20,
+      "t": 27.26,
+      "minute": 45,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "H2",
+      "half": 2,
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        34,
+        52.5
+      ],
+      "hold": null,
+      "reset": true,
+      "comment": {
+        "type": "info",
+        "text": "Second-half kick-off · sides switched"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario"
+      }
+    },
+    {
+      "id": 21,
+      "t": 32.99,
+      "minute": 62,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          14,
+          51
+        ],
+        [
+          44,
+          51
+        ],
+        [
+          18,
+          51
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        14,
+        51
+      ],
+      "hold": "A7",
+      "actor": "A7",
+      "movements": {
+        "A5": {
+          "start": [
+            48,
+            63
+          ],
+          "end": [
+            34,
+            50
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "A7": {
+          "start": [
+            20,
+            63
+          ],
+          "end": [
+            14,
+            51
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "A8": {
+          "start": [
+            54,
+            29
+          ],
+          "end": [
+            34,
+            51
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "A9": {
+          "start": [
+            34,
+            27
+          ],
+          "end": [
+            14,
+            51
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "A10": {
+          "start": [
+            14,
+            29
+          ],
+          "end": [
+            54,
+            51
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "B1": {
+          "start": [
+            10,
+            24
+          ],
+          "end": [
+            10,
+            38
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "B2": {
+          "start": [
+            25,
+            20
+          ],
+          "end": [
+            22,
+            40
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "B3": {
+          "start": [
+            43,
+            20
+          ],
+          "end": [
+            34,
+            38
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        },
+        "B4": {
+          "start": [
+            58,
+            24
+          ],
+          "end": [
+            46,
+            40
+          ],
+          "duration": 5.726356105256663,
+          "type": "run"
+        }
+      },
+      "comment": {
+        "type": "info",
+        "text": "Northbridge retake the lead · Build-up starts from the defending third"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-3",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "setup"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 22,
+      "t": 34.09,
+      "minute": 62,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          22,
+          47.6
+        ],
+        [
+          44,
+          46.4
+        ],
+        [
+          18,
+          43.6
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        22,
+        47.6
+      ],
+      "hold": "A7",
+      "actor": "A7",
+      "movements": {
+        "A7": {
+          "start": [
+            14,
+            51
+          ],
+          "end": [
+            22,
+            47.6
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A8": {
+          "start": [
+            34,
+            51
+          ],
+          "end": [
+            30,
+            46.4
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A9": {
+          "start": [
+            14,
+            51
+          ],
+          "end": [
+            18,
+            43.6
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "run",
+        "text": "Northbridge retake the lead · The team plays out from the back"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-3",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 23,
+      "t": 35.2,
+      "minute": 62,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          30,
+          44.2
+        ],
+        [
+          44,
+          41.8
+        ],
+        [
+          22,
+          36.2
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        26,
+        41.8
+      ],
+      "hold": "A8",
+      "actor": "A8",
+      "movements": {
+        "A7": {
+          "start": [
+            22,
+            47.6
+          ],
+          "end": [
+            30,
+            44.2
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A8": {
+          "start": [
+            30,
+            46.4
+          ],
+          "end": [
+            26,
+            41.8
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A9": {
+          "start": [
+            18,
+            43.6
+          ],
+          "end": [
+            22,
+            36.2
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Northbridge retake the lead · Completed pass 1 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-3",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 24,
+      "t": 36.31,
+      "minute": 62,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          36,
+          40.8
+        ],
+        [
+          44,
+          37.2
+        ],
+        [
+          26,
+          28.799999999999997
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        38,
+        40.8
+      ],
+      "hold": "A7",
+      "actor": "A7",
+      "movements": {
+        "A7": {
+          "start": [
+            30,
+            44.2
+          ],
+          "end": [
+            38,
+            40.8
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "A8": {
+          "start": [
+            26,
+            41.8
+          ],
+          "end": [
+            22,
+            37.2
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "A9": {
+          "start": [
+            22,
+            36.2
+          ],
+          "end": [
+            26,
+            28.8
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Northbridge retake the lead · Completed pass 2 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-3",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 25,
+      "t": 37.41,
+      "minute": 62,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          36,
+          37.400000000000006
+        ],
+        [
+          44,
+          32.599999999999994
+        ],
+        [
+          30,
+          21.400000000000006
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        18,
+        32.599999999999994
+      ],
+      "hold": "A8",
+      "actor": "A8",
+      "movements": {
+        "A7": {
+          "start": [
+            38,
+            40.8
+          ],
+          "end": [
+            46,
+            37.4
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A8": {
+          "start": [
+            22,
+            37.2
+          ],
+          "end": [
+            18,
+            32.599999999999994
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A9": {
+          "start": [
+            26,
+            28.8
+          ],
+          "end": [
+            30,
+            21.4
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Northbridge retake the lead · Completed pass 3 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-3",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 26,
+      "t": 38.52,
+      "minute": 62,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          36,
+          34
+        ],
+        [
+          44,
+          28
+        ],
+        [
+          34,
+          14
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        34,
+        14
+      ],
+      "hold": "A9",
+      "actor": "A9",
+      "movements": {
+        "A7": {
+          "start": [
+            46,
+            37.4
+          ],
+          "end": [
+            54,
+            34
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A8": {
+          "start": [
+            18,
+            32.599999999999994
+          ],
+          "end": [
+            14,
+            28
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "A9": {
+          "start": [
+            30,
+            21.4
+          ],
+          "end": [
+            34,
+            14
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Northbridge retake the lead · Completed pass 4 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-3",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 27,
+      "t": 39.12,
+      "minute": 62,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          36,
+          34
+        ],
+        [
+          44,
+          28
+        ],
+        [
+          34,
+          14
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        34,
+        14
+      ],
+      "hold": "A9",
+      "actor": "A9",
+      "movements": {},
+      "comment": {
+        "type": "shot",
+        "text": "Northbridge retake the lead · Shot after the build-up"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-3",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "finish"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 28,
+      "t": 39.72,
+      "minute": 62,
+      "score": [
+        2,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          34,
+          50
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          36,
+          34
+        ],
+        [
+          44,
+          28
+        ],
+        [
+          34,
+          14
+        ],
+        [
+          24,
+          51
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          38
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          40
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        37,
+        -1.2
+      ],
+      "hold": null,
+      "actor": "A9",
+      "movements": {},
+      "comment": {
+        "type": "goal",
+        "text": "Northbridge retake the lead · GOAL!"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-3",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "A7",
+            "A8",
+            "A10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "right-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "A9",
+          "outcome": "goal"
+        },
+        "role": "finish"
+      },
+      "goalFor": "A",
+      "outcome": "goal",
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      },
+      "evId": 3
+    },
+    {
+      "id": 29,
+      "t": 40.32,
+      "minute": 62,
+      "score": [
+        2,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "H2",
+      "half": 2,
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        34,
+        52.5
+      ],
+      "hold": null,
+      "reset": true,
+      "comment": {
+        "type": "info",
+        "text": "Formation reset · all roles return to their slots"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario"
+      }
+    },
+    {
+      "id": 30,
+      "t": 46.59,
+      "minute": 84,
+      "score": [
+        2,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          32,
+          54
+        ],
+        [
+          24,
+          54
+        ],
+        [
+          18,
+          54
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "ball": [
+        14,
+        54
+      ],
+      "hold": "B7",
+      "actor": "B7",
+      "movements": {
+        "A1": {
+          "start": [
+            58,
+            81
+          ],
+          "end": [
+            10,
+            67
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "A2": {
+          "start": [
+            43,
+            85
+          ],
+          "end": [
+            22,
+            65
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "A3": {
+          "start": [
+            25,
+            85
+          ],
+          "end": [
+            34,
+            67
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "A4": {
+          "start": [
+            10,
+            81
+          ],
+          "end": [
+            46,
+            65
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "B5": {
+          "start": [
+            20,
+            42
+          ],
+          "end": [
+            34,
+            55
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "B7": {
+          "start": [
+            48,
+            42
+          ],
+          "end": [
+            14,
+            54
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "B8": {
+          "start": [
+            14,
+            76
+          ],
+          "end": [
+            34,
+            54
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "B9": {
+          "start": [
+            34,
+            78
+          ],
+          "end": [
+            14,
+            54
+          ],
+          "duration": 6.27,
+          "type": "run"
+        },
+        "B10": {
+          "start": [
+            54,
+            76
+          ],
+          "end": [
+            54,
+            54
+          ],
+          "duration": 6.27,
+          "type": "run"
+        }
+      },
+      "comment": {
+        "type": "info",
+        "text": "Riverside equalise for 2-2 · Build-up starts from the defending third"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-4",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "setup"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 31,
+      "t": 47.7,
+      "minute": 84,
+      "score": [
+        2,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          32,
+          57.4
+        ],
+        [
+          24,
+          58.6
+        ],
+        [
+          18,
+          61.4
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "ball": [
+        22,
+        57.4
+      ],
+      "hold": "B7",
+      "actor": "B7",
+      "movements": {
+        "B7": {
+          "start": [
+            14,
+            54
+          ],
+          "end": [
+            22,
+            57.4
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B8": {
+          "start": [
+            34,
+            54
+          ],
+          "end": [
+            30,
+            58.6
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B9": {
+          "start": [
+            14,
+            54
+          ],
+          "end": [
+            18,
+            61.4
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "run",
+        "text": "Riverside equalise for 2-2 · The team plays out from the back"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-4",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 32,
+      "t": 48.8,
+      "minute": 84,
+      "score": [
+        2,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          32,
+          60.8
+        ],
+        [
+          24,
+          63.2
+        ],
+        [
+          22,
+          68.8
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "ball": [
+        26,
+        63.2
+      ],
+      "hold": "B8",
+      "actor": "B8",
+      "movements": {
+        "B7": {
+          "start": [
+            22,
+            57.4
+          ],
+          "end": [
+            30,
+            60.8
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B8": {
+          "start": [
+            30,
+            58.6
+          ],
+          "end": [
+            26,
+            63.2
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        },
+        "B9": {
+          "start": [
+            18,
+            61.4
+          ],
+          "end": [
+            22,
+            68.8
+          ],
+          "duration": 1.1065656906050365,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Riverside equalise for 2-2 · Completed pass 1 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-4",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 33,
+      "t": 49.91,
+      "minute": 84,
+      "score": [
+        2,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          38,
+          64.2
+        ],
+        [
+          22,
+          67.8
+        ],
+        [
+          26,
+          76.2
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "ball": [
+        38,
+        64.2
+      ],
+      "hold": "B7",
+      "actor": "B7",
+      "movements": {
+        "B7": {
+          "start": [
+            30,
+            60.8
+          ],
+          "end": [
+            38,
+            64.2
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "B8": {
+          "start": [
+            26,
+            63.2
+          ],
+          "end": [
+            22,
+            67.8
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "B9": {
+          "start": [
+            22,
+            68.8
+          ],
+          "end": [
+            26,
+            76.2
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Riverside equalise for 2-2 · Completed pass 2 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-4",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 34,
+      "t": 51.02,
+      "minute": 84,
+      "score": [
+        2,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          46,
+          67.6
+        ],
+        [
+          18,
+          72.4
+        ],
+        [
+          30,
+          83.6
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "ball": [
+        18,
+        72.4
+      ],
+      "hold": "B8",
+      "actor": "B8",
+      "movements": {
+        "B7": {
+          "start": [
+            38,
+            64.2
+          ],
+          "end": [
+            46,
+            67.6
+          ],
+          "duration": 1.106565690605036,
+          "type": "support"
+        },
+        "B8": {
+          "start": [
+            22,
+            67.8
+          ],
+          "end": [
+            18,
+            72.4
+          ],
+          "duration": 1.106565690605036,
+          "type": "support"
+        },
+        "B9": {
+          "start": [
+            26,
+            76.2
+          ],
+          "end": [
+            30,
+            83.6
+          ],
+          "duration": 1.106565690605036,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Riverside equalise for 2-2 · Completed pass 3 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-4",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 35,
+      "t": 52.12,
+      "minute": 84,
+      "score": [
+        2,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          54,
+          71
+        ],
+        [
+          14,
+          77
+        ],
+        [
+          34,
+          91
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "ball": [
+        34,
+        91
+      ],
+      "hold": "B9",
+      "actor": "B9",
+      "movements": {
+        "B7": {
+          "start": [
+            46,
+            67.6
+          ],
+          "end": [
+            54,
+            71
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "B8": {
+          "start": [
+            18,
+            72.4
+          ],
+          "end": [
+            14,
+            77
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        },
+        "B9": {
+          "start": [
+            30,
+            83.6
+          ],
+          "end": [
+            34,
+            91
+          ],
+          "duration": 1.1065656906050367,
+          "type": "support"
+        }
+      },
+      "comment": {
+        "type": "pass",
+        "text": "Riverside equalise for 2-2 · Completed pass 4 of the move"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-4",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "delivery"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 36,
+      "t": 52.72,
+      "minute": 84,
+      "score": [
+        2,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          54,
+          71
+        ],
+        [
+          14,
+          77
+        ],
+        [
+          34,
+          91
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "ball": [
+        34,
+        91
+      ],
+      "hold": "B9",
+      "actor": "B9",
+      "movements": {},
+      "comment": {
+        "type": "shot",
+        "text": "Riverside equalise for 2-2 · Shot after the build-up"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-4",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "finish"
+      },
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      }
+    },
+    {
+      "id": 37,
+      "t": 53.32,
+      "minute": 84,
+      "score": [
+        2,
+        2
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          54,
+          71
+        ],
+        [
+          14,
+          77
+        ],
+        [
+          34,
+          91
+        ],
+        [
+          54,
+          54
+        ]
+      ],
+      "ball": [
+        31,
+        106.2
+      ],
+      "hold": null,
+      "actor": "B9",
+      "movements": {},
+      "comment": {
+        "type": "goal",
+        "text": "Riverside equalise for 2-2 · GOAL!"
+      },
+      "preset": {
+        "id": "buildUp",
+        "group": "scoreline-2-2-goal-4",
+        "params": {
+          "defenders": 4,
+          "attackers": 5,
+          "sequence": [
+            "B7",
+            "B8",
+            "B10"
+          ],
+          "steps": [],
+          "lanes": {},
+          "passes": 4,
+          "shotFrom": "",
+          "finishZone": "penalty-area",
+          "shotTarget": "left-low",
+          "dribblePast": false,
+          "disallowReason": "",
+          "countsAsGoal": false,
+          "scorer": "B9",
+          "outcome": "goal"
+        },
+        "role": "finish"
+      },
+      "goalFor": "B",
+      "outcome": "goal",
+      "hidden": [],
+      "ph": "H2",
+      "half": 2,
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "preset"
+      },
+      "evId": 4
+    },
+    {
+      "id": 38,
+      "t": 53.92,
+      "minute": 90,
+      "score": [
+        2,
+        2
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "FT",
+      "half": 2,
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        34,
+        52.5
+      ],
+      "hold": null,
+      "comment": {
+        "type": "info",
+        "text": "Full time · Northbridge 2-2 Riverside"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario"
+      }
+    }
+  ]
+}

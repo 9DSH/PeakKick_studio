@@ -6,6 +6,7 @@ import { attackDir, frameSw, mirrorBallPoint, mirrorPoint } from './orientation.
 import { normalizeSoundSettings } from './sound.js';
 import { drawStadiumFlashes, drawVisualDebugZones, normalizeVisualSettings } from './visualEffects.js';
 import { getBakedSpecialAt, getBakedState } from './motion.js';
+import { isInZone, pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from './roleZones.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -452,7 +453,13 @@ export function pos(D, id, t) {
     const sub = activeSub.subs.find((s) => s.o === id || s.i === id);
 
     if (sub) {
+      const player = D.teams[id[0]]?.players?.[+id.slice(1)];
       const movement = activeSub.movements?.[id];
+      if (String(player?.role || '').toUpperCase() === 'GK') {
+        return sub.o === id
+          ? movement?.start || gp(activeSub, id)
+          : movement?.end || gp(activeSub, id);
+      }
       const team = sub.k || sub.o[0];
       const benchIndex = activeSub.subs.slice(0, activeSub.subs.indexOf(sub)).filter((item) => (item.k || item.o[0]) === team).length;
       const bench = benchPosition(team, benchIndex);
@@ -844,6 +851,39 @@ function pitch(ctx, v, field) {
   ctx.drawImage(image, v.offsetX, v.offsetY, imageWidth, imageHeight);
 }
 
+function zoneDebug(ctx, D, v, frame) {
+  if (!import.meta.env?.DEV || !D.meta?.showZoneDebug) return;
+  ctx.save();
+  ctx.lineWidth = 2;
+  ['A', 'B'].forEach((team) => {
+    (D.teams[team]?.players || []).forEach((player, index) => {
+      const point = frame[team]?.[index];
+      if (!point) return;
+      const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
+      const corners = [
+        pointWorld(team, [zone.u[0], zone.d[0]], !!frame.sw),
+        pointWorld(team, [zone.u[1], zone.d[0]], !!frame.sw),
+        pointWorld(team, [zone.u[1], zone.d[1]], !!frame.sw),
+        pointWorld(team, [zone.u[0], zone.d[1]], !!frame.sw)
+      ];
+      ctx.beginPath();
+      corners.forEach((corner, i) => {
+        const px = proj(v, corner);
+        if (i) ctx.lineTo(px[0], px[1]); else ctx.moveTo(px[0], px[1]);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = isInZone(zone, pointTeamFrame(team, point, !!frame.sw)) ? 'rgba(64,220,255,.65)' : '#ff3040';
+      ctx.stroke();
+      if (frame.zoneExempt?.[`${team}${index}`]) ctx.strokeStyle = '#ffd166';
+      const p = proj(v, point);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '18px Verdana';
+      ctx.fillText(`${team}${index}:${frame.mode || 'recovery'}`, p[0] + 8, p[1] - 8);
+    });
+  });
+  ctx.restore();
+}
+
 function pitchDebug(ctx, v) {
   const line = (points) => {
     ctx.beginPath();
@@ -1024,7 +1064,10 @@ function subFx(ctx, D, v, t, edit, sel) {
     [['i', '\u25b2 ON', '#3ddc84'], ['o', '\u25bc OFF', '#ff5d5d']].forEach(([key, lab, c]) => {
       const playerId = key === 'o' ? s.o : s.i, m = k.movements?.[playerId], duration = m?.duration || k.subDuration || 2.4;
       const u = edit ? 1 : cl(t - k.t, 0, duration) / duration, eased = u * u * (3 - 2 * u);
-      const world = m?.start && m?.end
+      const goalkeeper = String(p.role || '').toUpperCase() === 'GK';
+      const world = goalkeeper
+        ? (key === 'o' ? m?.start : m?.end) || pos(D, playerId, tt)
+        : m?.start && m?.end
         ? [m.start[0] + (m.end[0] - m.start[0]) * eased, m.start[1] + (m.end[1] - m.start[1]) * eased]
         : (key === 'o' ? bw : pos(D, s.i, tt));
       const p = P(playerId), point = renderPlayerPosition(v, world, p), q = proj(v, point);
@@ -1034,7 +1077,7 @@ function subFx(ctx, D, v, t, edit, sel) {
       ctx.beginPath(); ctx.arc(q[0], q[1], r + (10 + pulse) * scale, 0, 7); ctx.stroke();
       tx(ctx, lab, q[0], q[1] - r - 30 * scale, 24 * scale, c, 'center', 800);
 
-      if (m?.start && m?.end) { // the path: OFF = spot -> bench, ON = bench -> spot
+      if (!goalkeeper && m?.start && m?.end) { // the path: OFF = spot -> bench, ON = bench -> spot
         const a = proj(v, m.start), b = proj(v, m.end);
         const pathScale = depthScale(v, world);
         ctx.save(); ctx.setLineDash([14 * pathScale, 12 * pathScale]); ctx.strokeStyle = c + 'aa'; ctx.lineWidth = 5 * pathScale;
@@ -1058,12 +1101,58 @@ export function draw(ctx, D, t, edit, sel, se) {
   );
   const scoringTeam = celebration && (celebration.goalFor || celebration.actor?.[0]);
   const attacksUp = !!scoringTeam && attackDir(scoringTeam, frameSw(celebration)) > 0;
+  const celebrationTeam = scoringTeam;
+  const celebrationReset = celebration && D.kfs.slice(D.kfs.indexOf(celebration) + 1)
+    .find((frame) => frame.reset);
+  const scorerId = celebration && (
+    (() => {
+      const goalEvent = D.events?.find((event) => event.id === celebration.evId);
+      return Number.isInteger(goalEvent?.i) ? `${celebrationTeam}${goalEvent.i}` : null;
+    })()
+  );
+  const celebrationStart = celebration ? Object.fromEntries(['A', 'B'].map((team) => [
+    team,
+    (D.teams[team]?.players || []).map((_, index) => pos(D, `${team}${index}`, celebration.t))
+  ])) : null;
+  const celebrationGroup = new Set();
+  if (celebration && celebrationTeam) {
+    const candidates = (D.teams[celebrationTeam]?.players || [])
+      .map((player, index) => ({ player, id: `${celebrationTeam}${index}`, index }))
+      .filter(({ player, id }) =>
+        String(player.role || '').toUpperCase() !== 'GK' &&
+        presence(D, player, celebration.t, false) > 0 &&
+        (id !== scorerId)
+      );
+    const scorer = scorerId && D.teams[celebrationTeam]?.players?.[+scorerId.slice(1)];
+    if (scorer && String(scorer.role || '').toUpperCase() !== 'GK') celebrationGroup.add(scorerId);
+    const scorerPoint = scorerId
+      ? celebrationStart?.[celebrationTeam]?.[+scorerId.slice(1)]
+      : celebrationStart?.[celebrationTeam]?.find(Boolean);
+    candidates.sort((a, b) => {
+      const pa = celebrationStart[celebrationTeam][a.index];
+      const pb = celebrationStart[celebrationTeam][b.index];
+      return Math.hypot(pa[0] - scorerPoint[0], pa[1] - scorerPoint[1]) -
+        Math.hypot(pb[0] - scorerPoint[0], pb[1] - scorerPoint[1]);
+    });
+    for (const candidate of candidates) {
+      if (celebrationGroup.size >= 5) break;
+      celebrationGroup.add(candidate.id);
+    }
+  }
   const celebrationPosition = (id) => {
     const player = D.teams[id[0]]?.players[+id.slice(1)];
     if (!celebration || !player || presence(D, player, celebration.t, false) <= 0) return pos(D, id, t);
-    const start = pos(D, id, celebration.t);
-    const inDefendingHalf = attacksUp ? start[1] > 52.5 : start[1] < 52.5;
-    if (id[0] !== scoringTeam || !inDefendingHalf) return start;
+    const start = celebrationStart[id[0]][+id.slice(1)];
+    if (id[0] !== celebrationTeam || !celebrationGroup.has(id)) {
+      const target = celebrationReset?.[id[0]]?.[+id.slice(1)];
+      if (!target) return start;
+      const zone = zoneFor(player, id[0], D.teams[id[0]].formation, !!celebration.sw);
+      const targetTeam = projectIntoZone(zone, pointTeamFrame(id[0], target, !!celebration.sw));
+      const boundedTarget = pointWorld(id[0], targetTeam, !!celebration.sw);
+      const u = cl((t - celebration.t) / 2.2, 0, 1);
+      const eased = u * u * (3 - 2 * u);
+      return [start[0] + (boundedTarget[0] - start[0]) * eased, start[1] + (boundedTarget[1] - start[1]) * eased];
+    }
 
     const cornerX = rnd((celebration.id || 1) * 31) < 0.5 ? 3 : 65;
     const goalY = attacksUp ? 103 : 2;
@@ -1074,13 +1163,17 @@ export function draw(ctx, D, t, edit, sel, se) {
       cl(cornerX + Math.cos(angle) * radius, 2, 66),
       cl(goalY + Math.sin(angle) * radius, 1, 104)
     ];
+    const zone = zoneFor(player, id[0], D.teams[id[0]].formation, !!celebration.sw);
+    const targetTeam = projectIntoZone(zone, pointTeamFrame(id[0], target, !!celebration.sw));
+    const boundedTarget = pointWorld(id[0], targetTeam, !!celebration.sw);
     const u = cl((t - celebration.t) / 0.7, 0, 1);
     const eased = u * u * (3 - 2 * u);
-    return [start[0] + (target[0] - start[0]) * eased, start[1] + (target[1] - start[1]) * eased];
+    return [start[0] + (boundedTarget[0] - start[0]) * eased, start[1] + (boundedTarget[1] - start[1]) * eased];
   };
 
   pitch(ctx, v, field);
   if (edit && m.showPitchDebug) pitchDebug(ctx, v);
+  if (edit && m.showZoneDebug) zoneDebug(ctx, D, v, s0);
   drawStadiumFlashes(ctx, D, v, t, edit, visualDrawHelpers);
   if (import.meta.env?.DEV && edit && m.showVisualDebug) drawVisualDebugZones(ctx, v);
   ui(ctx, D, t, edit, sel);

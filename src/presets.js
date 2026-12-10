@@ -4,10 +4,10 @@ import {
   emitChain,
   GOALKEEPER_DEPTH_M,
   lerp,
-  MAX_PLAYER_SPEED,
-  pressureMoves
+  MAX_PLAYER_SPEED
 } from './presetUtils.js';
 import { attackDir, depthOf, fieldForAttacker, goalBallPoint, opponentGoalY, yAtDepth } from './orientation.js';
+import { projectIntoZone, pointTeamFrame, pointWorld, zoneFor } from './roleZones.js';
 
 const p = (type, defaultValue, extra = {}) => ({ type, default: defaultValue, ...extra });
 const schemas = {
@@ -227,22 +227,6 @@ function builder(definition, ctx, input, createStages) {
   const params = paramsWithDefaults(definition, input, warnings);
   const state = initialContext(ctx, ctx?.side, warnings);
   const stages = createStages(state, params, warnings);
-  if (state.field !== 'full') {
-    const visibleY = state.field === 'away' ? [52.5, 105] : [0, 52.5];
-    stages.forEach((stage) => {
-      const positions = stage.pos;
-      ['A', 'B'].forEach((team) => positions[team].forEach((position, index) => {
-        const id = `${team}${index}`;
-        if (stage.hidden?.includes(id)) return;
-        if (team === state.side) {
-          const depth = Math.max(54, depthOf(team, position, state.sw));
-          position[1] = yAtDepth(team, depth, state.sw);
-        } else {
-          position[1] = clamp(position[1], visibleY[0], visibleY[1]);
-        }
-      }));
-    });
-  }
   let time = state.startT;
   let previous = state.sourcePositions;
   const frames = stages.map((stage, index) => {
@@ -286,8 +270,38 @@ function builder(definition, ctx, input, createStages) {
     if (stage.goalFor) frame.score[state.side === 'A' ? 0 : 1] += 1;
     if (stage.outcome) frame.outcome = stage.outcome;
     if (stage.hidden) frame.hidden = [...stage.hidden];
+    if (frame.field !== 'full') {
+      const visibleY = frame.field === 'away' ? [52.5, 105] : [0, 52.5];
+      const requiredIds = [...new Set([frame.actor, frame.hold].filter(Boolean))];
+      if (requiredIds.some((id) => {
+        const point = frame[id[0]]?.[+id.slice(1)];
+        return !point || point[1] < visibleY[0] || point[1] > visibleY[1];
+      })) frame.field = 'full';
+    }
     previous = positions;
     return frame;
+  });
+  frames.forEach((frame) => {
+    ['A', 'B'].forEach((team) => {
+      const roster = ctx?.teams?.[team]?.players || state.rosters[team] || [];
+      frame[team]?.forEach((position, index) => {
+        const player = roster[index] || {};
+          if (frame.manual?.players?.includes(`${team}${index}`) ||
+              ctx?.manualPlayers?.includes(`${team}${index}`)) return;
+        if (frame.hidden?.includes(`${team}${index}`) || frame.zoneExempt?.[`${team}${index}`]) return;
+        const zone = zoneFor(player, team, ctx?.teams?.[team]?.formation || '4-3-3', !!frame.sw);
+        const teamPoint = pointTeamFrame(team, position, !!frame.sw);
+        frame[team][index] = pointWorld(team, projectIntoZone(zone, teamPoint), !!frame.sw);
+      });
+    });
+  });
+  frames.forEach((frame) => {
+    if (frame.field === 'full') return;
+    const visibleY = frame.field === 'away' ? [52.5, 105] : [0, 52.5];
+    if ([...new Set([frame.actor, frame.hold].filter(Boolean))].some((id) => {
+      const point = frame[id[0]]?.[+id.slice(1)];
+      return !point || point[1] < visibleY[0] || point[1] > visibleY[1];
+    })) frame.field = 'full';
   });
   Object.defineProperty(frames, 'warnings', { value: warnings, enumerable: false });
   return frames;
@@ -479,10 +493,9 @@ function buildCorner(ctx, params) {
     const delivery = { A: pos.A.map((q) => [...q]), B: pos.B.map((q) => [...q]) };
     setAtDepth(state, delivery, attack, target, p.variant === 'short' ? (p.side === 'left' ? 9 : 59) : 34, p.variant === 'short' ? 83 : 96);
     const receiver = `${attack}${target}`;
-    const defendersMoved = pressureMoves(delivery, defense, delivery[attack][target], null, 1.1, goalkeeperIndex(state, defense), state.sw);
     const setupFrames = [setup, {
       role: 'delivery', pos: delivery, ball: [...delivery[attack][target]], hold: receiver, actor: `${attack}${taker}`,
-      movementType: 'support', movements: defendersMoved, type: 'pass',
+      movementType: 'support', movements: {}, type: 'pass',
       text: p.variant === 'short' ? 'Short corner played to a teammate' : 'Corner delivered into the penalty area'
     }];
     const last = { A: delivery.A.map((q) => [...q]), B: delivery.B.map((q) => [...q]) };
@@ -683,7 +696,6 @@ function buildBuildUp(ctx, params) {
       destinations,
       frame: (next, index, order) => ({
         role: 'delivery', pos: next, ball: [...next[attack][index]], hold: `${attack}${index}`, actor: `${attack}${index}`,
-        movements: pressureMoves(next, defense, next[attack][index], activeHolders[order + 1] == null ? null : next[attack][activeHolders[order + 1]], 1.2, goalkeeperIndex(state, defense), state.sw),
         type: order ? 'pass' : 'run', text: order ? `Completed pass ${order} of the move` : 'The team plays out from the back'
       }),
       makeFrame: (frame) => frame
@@ -754,7 +766,7 @@ function buildLongShot(ctx, params) {
     const attack = state.side, defense = state.other;
     const namedShooter = resolvePlayer(state.rosters[attack], p.shooter, warnings, 'shooter');
     const shooter = namedShooter != null && !state.rosters[attack][namedShooter].goalkeeper
-      ? namedShooter : eligible(state)[0]?.index ?? 0;
+      ? namedShooter : eligible(state, attack, ['FWD', 'MID'])[0]?.index ?? 0;
     if (namedShooter != null && state.rosters[attack][namedShooter].goalkeeper) warnings.push('A goalkeeper cannot take the long shot preset; an outfield shooter was selected.');
     const depth = 105 - p.distance;
     const angleRadians = p.angle * Math.PI / 180;

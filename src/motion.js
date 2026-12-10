@@ -1,4 +1,5 @@
 import { attackerForField, depthOf, yAtDepth } from './orientation.js';
+import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from './roleZones.js';
 
 export const MAX_PLAYER_SPEED = 8;
 
@@ -155,27 +156,38 @@ export function bakeSegment(D, startIndex, endIndex) {
     : null;
 
   ids.forEach((id) => {
-    const scriptedStart = a[id[0]]?.[+id.slice(1)] || [34, 52.5];
+    const team = id[0], playerIndex = +id.slice(1);
+    const player = D.teams?.[team]?.players?.[playerIndex];
+    const manual = a.manual?.players?.includes(id) || b.manual?.players?.includes(id);
+    const projectForFrame = (point, frame) => {
+      if (!point || manual || !player) return [...(point || [34, 52.5])];
+      const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
+      return pointWorld(team, projectIntoZone(zone, pointTeamFrame(team, point, !!frame.sw)), !!frame.sw);
+    };
+    const scriptedStart = projectForFrame(a[team]?.[playerIndex], a);
+    const scriptedEnd = projectForFrame(b[team]?.[playerIndex], b);
     const pinned = isPinned(D, a, b, id);
     const previousPosition = !pinned ? previousTrack?.players[id]?.samples.at(-1) : null;
-    const start = previousPosition || scriptedStart;
+    const start = previousPosition ? projectForFrame(previousPosition, a) : scriptedStart;
     const samples = [];
     let position = [...start];
     const phaseRng = mulberry32(seedFrom(D.match?.id || D.id, id));
     const wanderPhase = phaseRng() * Math.PI * 2;
     const role = roleOf(D, id);
     const radius = settings.roamRadius[role] ?? settings.idleWanderRadius;
-    const roleHome = roleAnchor(D, id, a, b, scriptedStart);
+    const roleHome = projectForFrame(roleAnchor(D, id, a, b, scriptedStart), a);
     const cameraField = a.field !== 'full' ? a.field : b.field !== 'full' ? b.field : 'full';
     const cameraSw = a.field !== 'full' ? !!a.sw : !!b.sw;
     const cameraTeam = cameraField === 'full' ? null : attackerForField(cameraField, cameraSw);
-    const anchor = teamCameraAnchor(D, id, role, roleHome, cameraTeam, cameraSw);
+    const anchor = projectForFrame(teamCameraAnchor(D, id, role, roleHome, cameraTeam, cameraSw), a);
     for (let n = 0; n < count; n++) {
       const t = n * dt;
       const absoluteTime = a.t + t;
+      const useEndOrientation = a.sw !== b.sw && t >= duration / 2;
+      const sampleFrame = useEndOrientation ? b : a;
       let next;
       if (pinned) {
-        const end = b[id[0]]?.[+id.slice(1)] || start;
+        const end = scriptedEnd;
         const u = clamp(t / duration, 0, 1);
         next = [start[0] + (end[0] - start[0]) * u, start[1] + (end[1] - start[1]) * u];
       } else {
@@ -210,6 +222,7 @@ export function bakeSegment(D, startIndex, endIndex) {
         if (step > maxStep) next = [position[0] + dx / step * maxStep, position[1] + dy / step * maxStep];
         next = [clamp(next[0], 0, 68), clamp(next[1], 0, 105)];
       }
+      next = projectForFrame(next, sampleFrame);
       position = next;
       samples.push([...position]);
     }

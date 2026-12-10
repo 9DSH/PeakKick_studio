@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { bakeSegment, getBakedPosition, MAX_PLAYER_SPEED, normalizeMotionSettings, seedFrom } from '../src/motion.js';
 import { pos } from '../src/engine.js';
 import { depthScale, proj, view } from '../src/engine.js';
+import { isInZone, pointTeamFrame, zoneFor } from '../src/roleZones.js';
 
 const players = (count = 11) => Array.from({ length: count }, (_, i) => ({
   n: i + 1,
@@ -45,6 +46,10 @@ for (const [id, track] of Object.entries(first.players)) {
     assert.ok(speed <= MAX_PLAYER_SPEED + 1e-6, `${id} stays under maximum speed`);
     previous = point;
   }
+  const team = id[0], player = D.teams[team].players[+id.slice(1)];
+  const zone = zoneFor(player, team, D.teams[team].formation, false);
+  assert.ok(track.samples.every((point) => isInZone(zone, pointTeamFrame(team, point))),
+    `${id} remains in its assigned role zone throughout playback`);
 }
 
 const pinned = makeFrame(0, 'A8');
@@ -76,8 +81,10 @@ assert.ok(Math.hypot(playerPixel[0] - ballPixel[0], playerPixel[1] - ballPixel[1
 
 const noThreatStart = makeFrame(0, 'A8');
 noThreatStart.specials = spinFrame.specials;
+noThreatStart.A[8] = [34, 30];
 noThreatStart.B = noThreatStart.B.map((_, index) => [5 + index * 5, 5]);
 const noThreatEnd = makeFrame(3, 'A8');
+noThreatEnd.A[8] = [34, 30];
 noThreatEnd.B = noThreatEnd.B.map((_, index) => [5 + index * 5, 5]);
 const noThreatD = { ...D, kfs: [noThreatStart, noThreatEnd] };
 assert.equal(bakeSegment(noThreatD, 0, 1).specialEvents.length, 0,
@@ -85,7 +92,9 @@ assert.equal(bakeSegment(noThreatD, 0, 1).specialEvents.length, 0,
 
 const noThreatAutoStart = makeFrame(0, 'A8');
 noThreatAutoStart.specials = { A8: { type: 'auto' } };
+noThreatAutoStart.A[8] = [34, 30];
 const noThreatAutoEnd = makeFrame(3, 'A8');
+noThreatAutoEnd.A[8] = [34, 30];
 const noThreatAutoD = {
   ...D,
   meta: { motion: { ...D.meta.motion, spinProbability: 1 } },
@@ -98,10 +107,12 @@ assert.equal(bakeSegment(noThreatAutoD, 0, 1).specialEvents.length, 0,
 
 const noDefenderStart = makeFrame(0, 'A8');
 noDefenderStart.specials = spinFrame.specials;
+noDefenderStart.A[8] = [34, 30];
 noDefenderStart.B = noDefenderStart.B.map((_, index) =>
   index === 5 ? [22, 60] : [5 + index * 5, 5]
 );
 const noDefenderEnd = makeFrame(3, 'A8');
+noDefenderEnd.A[8] = [34, 30];
 noDefenderEnd.B = noDefenderEnd.B.map((_, index) =>
   index === 5 ? [22, 60] : [5 + index * 5, 5]
 );
@@ -110,7 +121,7 @@ assert.equal(bakeSegment(noDefenderD, 0, 1).specialEvents.length, 0,
   'nearby midfielders do not trigger defender-only special moves');
 
 for (const [id, track] of Object.entries(first.players)) {
-  const anchor = D.kfs[0][id[0]][+id.slice(1)];
+  const anchor = track.samples[0];
   for (const point of track.samples) {
     assert.ok(Math.hypot(point[0] - anchor[0], point[1] - anchor[1]) <= 7 + 1e-6,
       `${id} remains within its role anchor radius`);

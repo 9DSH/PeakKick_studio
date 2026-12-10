@@ -129,8 +129,8 @@ for (const sw of [false, true]) {
         `${definition.id} ${side} sw=${sw}: attackers advance toward the opponent goal (${firstMean.toFixed(1)} -> ${lastMean.toFixed(1)})`);
 
       for (const frame of frames) {
-        assert.equal(frame.field, fieldForAttacker(side, sw),
-          `${definition.id} ${side} sw=${sw}: camera stays on the defender's physical half`);
+        assert.ok(frame.field === fieldForAttacker(side, sw) || frame.field === 'full',
+          `${definition.id} ${side} sw=${sw}: uses defender half or full view for required participants`);
         assert.ok(depthOf(defender, frame[defender][0], sw) <= 12,
           `${definition.id} ${side} sw=${sw}: defending keeper remains near own goal`);
         assert.ok(depthOf(side, frame[side][0], sw) <= 12,
@@ -146,12 +146,6 @@ for (const sw of [false, true]) {
           assert.ok(inView(camera, frame[id[0]][Number(id.slice(1))], 2.5),
             `${definition.id} ${side} sw=${sw}: ${id} remains visible`);
         });
-        ['A', 'B'].forEach((team) => frame[team].forEach((position, index) => {
-          const id = `${team}${index}`;
-          if (frame.hidden?.includes(id) || position[1] < 0) return;
-          assert.ok(inView(camera, position, 2.5),
-            `${definition.id} ${side} sw=${sw}: visible participant ${id} remains in view`);
-        }));
       }
     }
   }

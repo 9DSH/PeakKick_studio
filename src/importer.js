@@ -18,6 +18,9 @@ import {
 } from './orientation.js';
 import { buildPreset, outcomeBallPoint } from './presets.js';
 import { buildStarterLayout } from './lineupLayout.js';
+import { applyMovementEngine } from './movementEngine.js';
+import { applySpecialMoves } from './specialMoves.js';
+import { zoneFor } from './roleZones.js';
 
 // Passing simulation tuning
 export const MAX_SECONDS = 60;
@@ -728,6 +731,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
         type: 'info',
         text: ''
       },
+      generated: { source: 'engine' },
       ...extra
     };
 
@@ -817,69 +821,6 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     return pos;
   };
 
-  const pressureMoves = (pos, atk, carrierId, receiverId) => {
-    if (!carrierId) return {};
-    const def = atk === 'A' ? 'B' : 'A';
-    const carrier = pos[atk][+carrierId.slice(1)];
-    if (!carrier) return {};
-    const previous = kfs.at(-1);
-    const defenders = active[def].filter((i) => i !== gk[def])
-      .sort((a, b) => Math.hypot(pos[def][a][0] - carrier[0], pos[def][a][1] - carrier[1]) -
-        Math.hypot(pos[def][b][0] - carrier[0], pos[def][b][1] - carrier[1]));
-    const moves = {};
-    const roleDepth = (i, depth) => {
-      const role = playerRole(def, i);
-      if (role === 'FWD') return cl(depth, 53.5, 90);
-      if (role === 'MID') return cl(depth, 20, 80);
-      return cl(depth, 4, 51);
-    };
-    const moveToward = (i, target, type) => {
-      const current = pos[def][i];
-      const start = [...(previous?.[def]?.[i] || current)];
-      const end = [
-        start[0] + (target[0] - start[0]) * PRESS_DISTANCE,
-        start[1] + (target[1] - start[1]) * PRESS_DISTANCE
-      ];
-      end[1] = yAtDepth(def, roleDepth(i, depthOf(def, end, swapped)), swapped);
-      if (Math.hypot(end[0] - target[0], end[1] - target[1]) >
-        Math.hypot(start[0] - target[0], start[1] - target[1])) {
-        end[0] = start[0];
-        end[1] = start[1];
-      }
-      pos[def][i] = end;
-      moves[P(def, i)] = {
-        start,
-        end: [...end],
-        duration: passPlan.dt,
-        type
-      };
-    };
-
-    if (defenders[0] != null) moveToward(defenders[0], carrier, 'press');
-    if (defenders[1] != null) {
-      const receiver = receiverId && pos[atk][+receiverId.slice(1)] || carrier;
-      moveToward(defenders[1], [(carrier[0] + receiver[0]) / 2, (carrier[1] + receiver[1]) / 2], 'cover');
-    }
-    defenders.slice(2).forEach((i) => {
-      const q = pos[def][i], start = previous?.[def]?.[i] || q;
-      q[0] += (carrier[0] - q[0]) * 0.22;
-      q[1] += (carrier[1] - q[1]) * 0.12;
-      q[1] = yAtDepth(def, roleDepth(i, depthOf(def, q, swapped)), swapped);
-      moves[P(def, i)] = {
-        start: [...start],
-        end: [...q],
-        duration: passPlan.dt,
-        type: 'compact'
-      };
-    });
-    const keeper = pos[def][gk[def]];
-    if (keeper) {
-      keeper[0] = cl(keeper[0] + (carrier[0] - keeper[0]) * 0.18, 27, 41);
-      keeper[1] = yAtDepth(def, GOALKEEPER_DEPTH_M, swapped);
-    }
-    return moves;
-  };
-
   const atkOf = (field) => attackerForField(field, swapped);
   const fieldOf = (atk) => fieldForAttacker(atk, swapped);
 
@@ -937,7 +878,10 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       ? base.A[i][1]
       : 105 - base.B[i][1];
 
-  const forwardOf = (atk) => active[atk].find((i) => playerRole(atk, i) === 'FWD') ??
+  const forwardOf = (atk) => active[atk].find((i) => {
+    const player = teams[atk].players[i];
+    return zoneFor(player, atk, teams[atk].formation).cls === 'ST';
+  }) ?? active[atk].find((i) => playerRole(atk, i) === 'FWD') ??
     active[atk].filter((i) => i !== gk[atk]).sort((a, b) => fwd(atk, b) - fwd(atk, a))[0] ??
     active[atk][0] ?? null;
 
@@ -1036,14 +980,6 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     return chain;
   };
 
-  const vis = (atk, q, h) => {
-    const o = (h % 4) * 2.5;
-
-    return attackDir(atk, swapped) > 0
-      ? [q[0], Math.max(q[1], 58 + o)]
-      : [q[0], Math.min(q[1], 47 - o)];
-  };
-
   const emitChain = (
     atk,
     ids,
@@ -1078,7 +1014,6 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       const id = P(atk, h);
 
       if (j > 0 && kfs.at(-1)?.[atk]?.[h]) pos[atk][h] = [...kfs.at(-1)[atk][h]];
-      pos[atk][h] = vis(atk, pos[atk][h], h);
       const progress = ids.length > 1 ? j / (ids.length - 1) : 1;
       const next = ids[j + 1];
       if (next != null) {
@@ -1093,7 +1028,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
           const q = pos[atk][i];
           q[1] = yAtDepth(atk, cl(depthOf(atk, q, swapped) + 3 + progress * 3, 54, 89), swapped);
         });
-      const movements = pressureMoves(pos, atk, id, next == null ? null : P(atk, next));
+      const movements = {};
 
       ball = [
         pos[atk][h][0] + 1,
@@ -1539,12 +1474,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
           j / Math.max(1, o2.nh - 1)
         );
         ball = [...fr.pos[atk][h]];
-        const movements = pressureMoves(
-          fr.pos,
-          atk,
-          P(atk, h),
-          j + 1 < holders.length ? P(atk, holders[j + 1]) : null
-        );
+        const movements = {};
 
         K(
           passPlan.dt,
@@ -1587,7 +1517,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
 
       const shotPos = stage(o2.nh);
       const liveCarrier = sId[0] === atk ? sId : P(atk, chain.at(-1));
-      const shotMoves = pressureMoves(shotPos, atk, liveCarrier, null);
+      const shotMoves = {};
       K(0.9, e.m - 0.1, fieldOf(atk), shotPos, {
         generated: { formationPinnedPlayers },
         actor: sId,
@@ -1603,7 +1533,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       ball = goalBallPoint(atk, swapped, d > 0 ? 37 : 31);
 
       const goalPos = stage(o2.nh + 1);
-      const goalMoves = pressureMoves(goalPos, atk, liveCarrier, null);
+      const goalMoves = {};
       const goalId = `g${evList.length}`;
       const scorerIndex = S ?? i;
       const goalText = `GOAL! ${pname(k, i)}${og ? ' (own goal)' : ''} scores for ${name[atk]}` +
@@ -1822,6 +1752,13 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
         active[s.k] = active[s.k].map((x) => (x === s.o ? s.i : x));
 
         if (gk[s.k] === s.o) gk[s.k] = s.i;
+        const outgoing = teams[s.k].players[s.o];
+        const incoming = teams[s.k].players[s.i];
+        incoming.role = outgoing.role;
+        incoming.autoRole = outgoing.autoRole;
+        if (outgoing.row != null) incoming.row = outgoing.row;
+        if (outgoing.col != null) incoming.col = outgoing.col;
+        if (outgoing.grid) incoming.grid = outgoing.grid;
       });
 
       const id = 's' + evList.length;
@@ -1940,63 +1877,6 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     return (joined == null || frameIndex > joined) && (left == null || frameIndex < left);
   };
 
-  for (let n = 1; n < kfs.length; n++) {
-    const prev = kfs[n - 1], kf = kfs[n], duration = kf.t - prev.t;
-    if (duration <= 0 || kf.instant || kf.manual?.modified || kf.isolation === 'substitution' ||
-      kf.ph === 'HT' || kf.ph === 'H2') continue;
-    ['A', 'B'].forEach((team) => {
-      teams[team].players.forEach((player, i) => {
-        if (!activeAt(team, i, n)) return;
-        if (player.role === 'GK' && ['shot', 'goal', 'save'].includes(kf.comment?.type)) return;
-        const start = prev[team][i], end = kf[team][i];
-        if (!start || !end) return;
-        const dx = end[0] - start[0], dy = end[1] - start[1], distance = Math.hypot(dx, dy);
-        const maxDistance = Math.max(0, MAX_PLAYER_SPEED * duration - 0.01);
-        if (distance <= maxDistance) return;
-        const ratio = maxDistance / distance;
-        end[0] = start[0] + dx * ratio;
-        end[1] = start[1] + dy * ratio;
-        const movement = kf.movements?.[`${team}${i}`];
-        if (movement) movement.end = [...end];
-      });
-    });
-
-    if (kf.comment?.type === 'pass' && kf.hold) {
-      const atk = kf.hold[0], def = atk === 'A' ? 'B' : 'A';
-      const depthAt = (team, q) => depthOf(team, q, frameSw(kf));
-      const yAt = (team, depth) => yAtDepth(team, depth, frameSw(kf));
-      const carrier = kf[atk][+kf.hold.slice(1)];
-      const candidates = teams[def].players.map((_, i) => i).filter((i) => i !== gk[def] && activeAt(def, i, n))
-        .sort((a, b) => Math.hypot(prev[def][a][0] - carrier[0], prev[def][a][1] - carrier[1]) -
-          Math.hypot(prev[def][b][0] - carrier[0], prev[def][b][1] - carrier[1]));
-      Object.entries(kf.movements || {}).forEach(([id, movement]) => {
-        if (movement.type === 'press' || movement.type === 'cover') delete kf.movements[id];
-      });
-      const retarget = (i, target, type) => {
-        if (i == null) return;
-        const start = [...prev[def][i]], dx = target[0] - start[0], dy = target[1] - start[1];
-        const distance = Math.hypot(dx, dy), max = Math.max(0, MAX_PLAYER_SPEED * duration - 0.01);
-        const ratio = Math.min(PRESS_DISTANCE, max / Math.max(0.001, distance));
-        const end = [start[0] + dx * ratio, start[1] + dy * ratio];
-        const role = playerRole(def, i), depth = depthAt(def, end);
-        const bounded = role === 'FWD' ? cl(depth, 53.5, 90) : role === 'DEF' ? cl(depth, 4, 51) : cl(depth, 20, 80);
-        end[1] = yAt(def, bounded);
-        if (Math.hypot(end[0] - target[0], end[1] - target[1]) >
-          Math.hypot(start[0] - target[0], start[1] - target[1])) {
-          end[0] = start[0];
-          end[1] = start[1];
-        }
-        kf[def][i] = end;
-        kf.movements = kf.movements || {};
-        kf.movements[`${def}${i}`] = { start, end: [...end], duration, type };
-      };
-      const oldCarrier = prev.hold && prev[prev.hold[0]]?.[+prev.hold.slice(1)];
-      const lane = oldCarrier ? [(oldCarrier[0] + carrier[0]) / 2, (oldCarrier[1] + carrier[1]) / 2] : carrier;
-      retarget(candidates[0], carrier, 'press');
-      retarget(candidates[1], lane, 'cover');
-    }
-  }
-
   const project = {
     meta: {
       showNames: true,
@@ -2040,6 +1920,18 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     teams,
     kfs
   };
+  applyMovementEngine(project, { dt: 0.1, seed: Number(project.match?.id || 0) });
+  applySpecialMoves(project);
+  applyMovementEngine(project, { dt: 0.1, seed: Number(project.match?.id || 0) });
+  project.kfs.forEach((kf) => {
+    if (kf.field === 'full') return;
+    const visibleY = kf.field === 'away' ? [52.5, 105] : [0, 52.5];
+    const requiredIds = [...new Set([kf.actor, kf.hold].filter(Boolean))];
+    if (requiredIds.some((id) => {
+      const point = kf[id[0]]?.[+id.slice(1)];
+      return !point || point[1] < visibleY[0] || point[1] > visibleY[1];
+    })) kf.field = 'full';
+  });
   return enforceProjectFormations(project, {
     markManual: false,
     preserveEventPlayers: true,

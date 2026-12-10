@@ -36,19 +36,30 @@ export function formationSlots(formationName) {
   rowSizes.forEach((size, rowIndex) => {
     const defaultXs = DEFAULT_ROW_X[size] ||
       Array.from({ length: size }, (_, index) => 6 + 56 * index / Math.max(1, size - 1));
-    const xs = hasTemplate
-      ? template.slice(offset, offset + size).map(([x]) => x).sort((a, b) => a - b)
-      : [...defaultXs];
+    const rowPoints = hasTemplate
+      ? template.slice(offset, offset + size).map(([x, y]) => [x, y]).sort((a, b) => a[0] - b[0])
+      : defaultXs.map((x) => [x, null]);
     const row = rowIndex + 1;
-    const depth = rowIndex === 0
-      ? 5.5
-      : 22 + 24 * (rowIndex - 1) / Math.max(1, outfieldRows - 1);
-    rows.push(xs.map((x, index) => ({
-      row,
-      col: index + 1,
-      role: rowRole(row, rowSizes.length),
-      ownHalfPos: rowIndex === 0 ? [34, 5.5] : [x, depth]
-    })));
+    rows.push(rowPoints.map(([x, templateDepth], index) => {
+      const col = index + 1;
+      const role = rowRole(row, rowSizes.length);
+      const defaultDepth = rowIndex === 0
+        ? 5.5
+        : 22 + 56 * (rowIndex - 1) / Math.max(1, outfieldRows - 1);
+      let minimumDepth = role === 'GK' ? 5.5 : 0;
+      if (role === 'FWD') {
+        minimumDepth = size === 3 && (col === 1 || col === size) ? 70
+          : size === 2 && col === 1 ? 74
+            : 78;
+      }
+      const depth = role === 'GK' ? 5.5 : Math.max(templateDepth ?? defaultDepth, minimumDepth);
+      return {
+        row,
+        col,
+        role,
+        ownHalfPos: role === 'GK' ? [34, 5.5] : [x, depth]
+      };
+    }));
     offset += size;
   });
 
@@ -194,6 +205,7 @@ export function setTeamFormation(D, teamKey, half, formationName, mirror = false
 
   D.kfs.forEach((kf, ki) => {
     if (ki < fromFrameIndex || ki > toFrameIndex) return;
+    if (options.skipEngineFrames && kf.generated?.source === 'engine') return;
     const kfSecond = isSecondHalfFrame(kf);
     if ((half === 'second') !== kfSecond) return;
 
@@ -253,7 +265,10 @@ export function enforceProjectFormations(D, options = {}) {
   ['A', 'B'].forEach((team) => {
     const formation = D.teams?.[team]?.formation || '4-3-3';
     ['first', 'second'].forEach((half) => {
-      setTeamFormation(D, team, half, formation, false, options);
+      setTeamFormation(D, team, half, formation, false, {
+        ...options,
+        skipEngineFrames: true
+      });
     });
   });
   D.meta = D.meta || {};

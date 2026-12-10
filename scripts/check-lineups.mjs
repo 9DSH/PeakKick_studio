@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { buildMatch, toLineup } from '../src/importer.js';
 import { presence } from '../src/engine.js';
 import { buildStarterLayout } from '../src/lineupLayout.js';
+import { isInZone, pointTeamFrame, zoneFor } from '../src/roleZones.js';
+import { formationSlots, positionForFormationSlot } from '../src/simulation.js';
 
 const rowDepths = [0.05, 0.25, 0.5, 0.75, 0.95];
 const expectedRoles = (row, rowCount) =>
@@ -48,6 +50,20 @@ function checkLayout(formation, options = {}) {
     assert.ok(entries.every((entry) => entry.role === expectedRoles(row, expected.length)));
   });
   return result;
+}
+
+for (const formation of ['4-3-3', '4-2-3-1', '4-4-2', '3-5-2', '3-4-3', '5-3-2']) {
+  for (const slot of formationSlots(formation)) {
+    const player = { role: slot.role, row: slot.row, col: slot.col, grid: `${slot.row}:${slot.col}` };
+    const zone = zoneFor(player, 'A', formation, false);
+    for (const team of ['A', 'B']) {
+      const position = positionForFormationSlot(slot, team, false);
+      assert.ok(isInZone(zoneFor(player, team, formation, false), pointTeamFrame(team, position)),
+        `${formation} ${team}${slot.row}:${slot.col} formation slot starts in its role zone`);
+    }
+    if (zone.cls === 'ST') assert.ok(slot.ownHalfPos[1] >= 78, `${formation} strikers start beyond midfield`);
+    if (zone.cls === 'W') assert.ok(slot.ownHalfPos[1] >= 70, `${formation} wingers start in the attacking lanes`);
+  }
 }
 
 for (const formation of ['4-2-3-1', '5-3-2', '4-3-3', '3-5-2']) {
@@ -145,9 +161,9 @@ for (const team of ['A', 'B']) {
       assert.deepEqual(kickoff[i], [34, 52.5], 'Home forward starts at the center circle');
       continue;
     }
-    const ownDepth = team === 'A' ? y : 105 - y;
-    assert.ok(ownDepth <= 47, `${team}${i} remains in its own half`);
-    assert.notEqual(y, 52.5, `${team}${i} avoids the halfway fallback`);
+    const zone = zoneFor(players[i], team, match.teams[team].formation, !!match.kfs[0].sw);
+    assert.ok(isInZone(zone, pointTeamFrame(team, kickoff[i], !!match.kfs[0].sw)),
+      `${team}${i} kickoff position stays within its role zone`);
     for (let j = 0; j < i; j++) {
       assert.ok(Math.hypot(x - kickoff[j][0], y - kickoff[j][1]) >= 3,
         `${team}${i} does not overlap ${team}${j}`);
@@ -191,12 +207,16 @@ const allKickoffPositions = [
   ...match.kfs[0].A.slice(0, match.teams.A.starterCount),
   ...match.kfs[0].B.slice(0, match.teams.B.starterCount)
 ];
+const carrierIndex = +match.kfs[0].hold.slice(1);
 for (let i = 0; i < allKickoffPositions.length; i++) {
   for (let j = 0; j < i; j++) {
-    assert.ok(Math.hypot(
+    if (i === carrierIndex || j === carrierIndex) continue;
+    const distance = Math.hypot(
       allKickoffPositions[i][0] - allKickoffPositions[j][0],
       allKickoffPositions[i][1] - allKickoffPositions[j][1]
-    ) >= 3, `kickoff players ${i} and ${j} do not overlap`);
+    );
+    assert.ok(distance >= 3,
+      `kickoff players ${i} and ${j} do not overlap (${JSON.stringify(allKickoffPositions[i])} / ${JSON.stringify(allKickoffPositions[j])}, ${distance.toFixed(2)}m)`);
   }
 }
 

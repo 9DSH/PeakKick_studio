@@ -3,6 +3,7 @@ import { buildMatch, toLineup } from '../src/importer.js';
 import { buildPreset } from '../src/presets.js';
 import { GOALKEEPER_DEPTH_M } from '../src/presetUtils.js';
 import { presence } from '../src/engine.js';
+import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from '../src/roleZones.js';
 import {
   setTeamFormation,
   formationSlots,
@@ -220,10 +221,13 @@ for (const team of ['A', 'B']) {
     }
     const expected = formationSlots('4-4-2')[index].ownHalfPos;
     const worldExpected = team === 'A' ? expected : [68 - expected[0], 105 - expected[1]];
-    assert.ok(Math.abs(apiMatch.kfs[0][team][index][0] - worldExpected[0]) < 1e-6,
-      `${team} starter ${index} uses the normalized API horizontal coordinate`);
-    assert.ok(Math.abs(apiMatch.kfs[0][team][index][1] - worldExpected[1]) < 1e-6,
-      `${team} starter ${index} occupies its formation row instead of API screen depth`);
+    const expectedZone = zoneFor(apiMatch.teams[team].players[index], team, '4-4-2', false);
+    const projectedExpected = pointWorld(team,
+      projectIntoZone(expectedZone, pointTeamFrame(team, worldExpected, false)), false);
+    assert.ok(Math.abs(apiMatch.kfs[0][team][index][0] - projectedExpected[0]) < 1e-6,
+      `${team} starter ${index} keeps its normalized formation lateral position inside its role zone`);
+    assert.ok(Math.abs(apiMatch.kfs[0][team][index][1] - projectedExpected[1]) < 1e-6,
+      `${team} starter ${index} uses its role-zone projection from the formation slot`);
   });
 }
 for (const half of [1, 2]) {
