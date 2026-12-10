@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { buildMatch, toLineup, MAX_SECONDS, MAX_PLAYER_SPEED } from '../src/importer.js';
 import { presence } from '../src/engine.js';
 import { setEvents } from '../src/events.js';
-import { allocateReplayBudget } from '../src/narrationMerge.js';
+import { allocateReplayBudget, mergeNarration } from '../src/narrationMerge.js';
+import { auditProject } from '../src/simulationAudit.js';
 import { attackerForField, depthOf } from '../src/orientation.js';
 import { validateFrames } from '../src/roleZones.js';
 
@@ -19,7 +20,8 @@ const makeLineup = (id, name) => {
   }));
   return toLineup({ id, name }, { formation: '4-3-3', starters, subs: [
     { player_id: `${id}-sub-gk`, shirt_number: 12, name: `${name} Sub GK`, position: 'Goalkeeper', position_id: 0 },
-    { player_id: `${id}-sub-def`, shirt_number: 13, name: `${name} Sub DEF`, position: 'Defender', position_id: 1 }
+    { player_id: `${id}-sub-def`, shirt_number: 13, name: `${name} Sub DEF`, position: 'Defender', position_id: 1 },
+    { player_id: `${id}-sub-mid`, shirt_number: 14, name: `${name} Sub MID`, position: 'Midfielder', position_id: 2 }
   ] });
 };
 
@@ -37,11 +39,18 @@ add(32, 'Goal', 'Own Goal', 2);
 add(38, 'Goal', 'Missed Penalty', 2);
 add(50, 'Card', 'Yellow Card', 1);
 add(55, 'Card', 'Red Card', 2);
-for (let i = 0; i < 2; i++) events.push({
-  time: { elapsed: i ? 45 : 20, extra: 0 }, team: { id: i % 2 ? 2 : 1 },
-  player: { id: i % 2 ? `2-${i % 11}` : `1-${i % 11}` },
-  assist: { id: i % 2 ? '2-sub-def' : '1-sub-def' }, type: 'subst'
-});
+add(60, 'Card', 'Yellow Card', 2, 4);
+[
+  { minute: 20, team: 1, outgoing: 1, incoming: '1-sub-def' },
+  { minute: 45, team: 2, outgoing: 2, incoming: '2-sub-def' },
+  { minute: 70, team: 1, outgoing: 5, incoming: '1-sub-mid' }
+].forEach(({ minute, team, outgoing, incoming }) => events.push({
+  time: { elapsed: minute, extra: 0 },
+  team: { id: team },
+  player: { id: `${team}-${outgoing}` },
+  assist: { id: incoming },
+  type: 'subst'
+}));
 events.sort((a, b) => a.time.elapsed - b.time.elapsed);
 
 const match = buildMatch({
@@ -49,12 +58,46 @@ const match = buildMatch({
   league: { name: 'Fixture League' },
   teams: { home: { id: 1, name: 'Home' }, away: { id: 2, name: 'Away' } }
 }, lineups, events, []);
+assert.ok(events.filter((event) => event.type === 'Goal').length >= 2);
+assert.ok(events.filter((event) => event.type === 'subst').length >= 3);
+assert.ok(events.filter((event) => event.type === 'Card').length >= 3);
+const matchAudit = auditProject(match, { hz: 10 });
+assert.deepEqual(matchAudit.rules.filter((rule) => !rule.pass).map((rule) => rule.id), [],
+  'an imported match with goals, substitutions, and cards passes the baked-track audit');
+assert.equal(matchAudit.rules.find((rule) => rule.id === 'A-SUBS').metrics.frames, 3,
+  'the audit structurally checks all three substitution frames');
+const budgetFixture = {
+  fixture: { id: 101, date: '2026-11-30' },
+  league: { name: 'Fixture League' },
+  teams: { home: { id: 1, name: 'Home' }, away: { id: 2, name: 'Away' } }
+};
+const budgetEvents = [10, 80].map((minute, index) => ({
+  type: 'Goal', detail: 'Normal Goal', time: { elapsed: minute, extra: 0 },
+  team: { id: index ? 2 : 1 }, player: { id: `${index ? 2 : 1}-8` }
+}));
+const normalIdleMatch = buildMatch(budgetFixture, lineups, budgetEvents, []);
+const reducedIdleMatch = buildMatch(budgetFixture, lineups, budgetEvents, [], {}, {
+  idleSequenceSeconds: 0.9,
+  idleMinimumShareSeconds: 0.7
+});
+const disabledIdleMatch = buildMatch(budgetFixture, lineups, budgetEvents, [], {}, {
+  idleSequenceSeconds: 0
+});
+const fillerCount = (project) => project.kfs.filter((frame) => frame.generated?.source === 'time-filler').length;
+assert.ok(fillerCount(normalIdleMatch) > fillerCount(reducedIdleMatch),
+  'idle sequence duration proportionally reduces filler chain length');
+assert.equal(reducedIdleMatch.meta.idleMinimumShareSeconds, 0.7,
+  'minimum idle share is carried into the generated project');
+assert.equal(fillerCount(disabledIdleMatch), 0,
+  'zero idle sequence duration disables optional quiet-period filler');
+assert.ok(reducedIdleMatch.kfs.at(-1).t <= 58.8, 'reduced idle allocation preserves the replay cap');
 assert.deepEqual(validateFrames(match), [], 'all generated simulation frames stay inside player role zones');
 assert.deepEqual(match.meta.simulationFrameVisibility, {
   firstHalfOpening: true,
   secondHalfOpening: true,
   goals: true,
-  fittingIdle: true
+  fittingIdle: true,
+  eventIdle: true
 }, 'generated timeline categories are enabled by default');
 
 for (const frame of match.kfs) {
@@ -85,6 +128,33 @@ for (const half of [1, 2]) {
       assert.equal(visible.length, 11, `half ${half} opening frame keeps all 11 ${team} starters visible`);
     }
   }
+  const lineup = match.kfs.find((frame) => frame.lineupStart && frame.half === half);
+  assert.ok(lineup, `half ${half} starts with a dedicated lineup frame`);
+  assert.equal(lineup.field, 'full', `half ${half} lineup uses full view`);
+  assert.equal(lineup.hold, null, `half ${half} lineup frame remains a formation snapshot`);
+  if (half === 1) {
+    assert.equal(match.kfs[0].id, lineup.id, 'the first match keyframe is the H1 formation snapshot');
+  } else {
+    const firstH2Restart = match.kfs.findIndex((frame) => frame.ph === 'H2');
+    assert.ok(match.kfs.indexOf(lineup) < firstH2Restart,
+      'the H2 formation snapshot precedes the second-half restart');
+  }
+  for (const team of ['A', 'B']) {
+    const visible = match.teams[team].players.filter((player, index) =>
+      !lineup.hidden?.includes(`${team}${index}`) && presence(match, player, lineup.t, true) > 0
+    );
+    assert.equal(visible.length, 11, `half ${half} lineup frame shows all 11 ${team} starters`);
+  }
+  if (half === 2) {
+    assert.equal(lineup.sw, true, 'second-half lineup starts after teams swap ends');
+    const firstLineup = match.kfs.find((frame) => frame.lineupStart && frame.half === 1);
+    for (let index = 1; index < 11; index++) {
+      if (match.teams.A.players[index].leave != null ||
+        lineup.hidden?.includes(`A${index}`)) continue;
+      assert.deepEqual(lineup.A[index], [68 - firstLineup.A[index][0], 105 - firstLineup.A[index][1]],
+        `second-half lineup mirrors Home player A${index} into the opposite half`);
+    }
+  }
   const firstKickoff = match.kfs.find((frame) => frame.minute === 0 && frame.initial && frame.half === 1);
   assert.equal(firstKickoff.field, 'full');
   assert.equal(firstKickoff.hold[0], 'A');
@@ -112,6 +182,23 @@ for (const half of [1, 2]) {
     .every((frame, index, frames) => frame.hold !== (index ? frames[index - 1].hold : firstKickoff.hold)),
   'opening pass keyframes transfer possession to a different player');
 }
+assert.equal(match.meta.autoFitOnSimulate, false, 'simulation does not auto-fit by default');
+assert.ok(match.kfs.some((frame) => frame.generated?.source === 'idle-event' && frame.field === 'full'),
+  'event idle keyframes are generated in full view');
+const mergedMatch = mergeNarration(match, { version: 2, narration: [] });
+for (const half of [1, 2]) {
+  const preservedOpeningPasses = mergedMatch.kfs.filter((frame) =>
+    frame.initial && frame.half === half && !frame.kickoff
+  );
+  assert.equal(preservedOpeningPasses.length, 3,
+    `narration merge preserves all three half-${half} opening passes`);
+  assert.ok(preservedOpeningPasses.every((frame) => frame.field === 'full'),
+    `narration merge preserves half-${half} full-view opening passes`);
+  assert.ok(mergedMatch.kfs.some((frame) => frame.lineupStart && frame.half === half),
+    `narration merge preserves the half-${half} lineup snapshot`);
+}
+assert.ok(mergedMatch.kfs.some((frame) => frame.generated?.source === 'idle-event'),
+  'narration merge retains event-idle snapshots without duplicating them');
 
 const redCardFrame = match.kfs.find((frame) => frame.ev === 'card' && frame.comment?.type === 'red');
 assert.ok(redCardFrame, 'simulation includes the fixture red card');
@@ -156,7 +243,18 @@ for (const index of presetGroups.values()) {
   assert.equal(match.kfs[index + 1]?.reset, true,
     'every preset group is followed by an ungrouped formation reset keyframe');
   assert.equal(match.kfs[index + 1]?.preset, undefined);
+  assert.equal(match.kfs[index + 2]?.generated?.source, 'idle-event',
+    'every preset group is followed by a full-view idle keyframe');
+  assert.equal(match.kfs[index + 2]?.field, 'full');
+  assert.notEqual(match.kfs[index + 3]?.generated?.source, 'idle-event',
+    'preset groups do not receive duplicate idle keyframes');
 }
+match.kfs.filter((frame) => frame.subs?.length || frame.htSubs?.length).forEach((frame) => {
+  const index = match.kfs.indexOf(frame);
+  assert.equal(match.kfs[index + 1]?.generated?.source, 'idle-event',
+    'substitution keyframes are followed by a full-view idle keyframe');
+  assert.equal(match.kfs[index + 1]?.field, 'full');
+});
 
 const restart = {
   id: 2, t: 1.8, ph: 'H2', A: [[34, -6], [12, 24]], B: [[34, 52.5]],
@@ -227,4 +325,12 @@ assert.equal(fiveSecondOpening.kfs.filter((frame) => frame.initial && frame.half
   'five-second opening contains five pass keyframes plus the lineup kickoff frame');
 assert.equal(fiveSecondOpening.kfs.filter((frame) => frame.initial && frame.half === 2).length, 5,
   'five-second second-half opening contains five pass keyframes');
+const configuredOpening = buildMatch({
+  fixture: { id: 102, date: '2026-11-30' },
+  league: { name: 'Fixture League' },
+  teams: { home: { id: 1, name: 'Home' }, away: { id: 2, name: 'Away' } }
+}, lineups, events, [], {}, { initialPassCount: 5, initialSequenceSeconds: 3 });
+assert.equal(configuredOpening.kfs.filter((frame) => frame.initial && frame.half === 1).length, 6,
+  'configured five-pass opening keeps all five passes plus kickoff');
+assert.equal(configuredOpening.meta.initialPassCount, 5, 'configured opening pass count is stored in project metadata');
 console.log(`Simulation fixture passed: ${match.kfs.length} frames, ${match.kfs.at(-1).t.toFixed(1)} s.`);

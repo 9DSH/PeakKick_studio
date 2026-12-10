@@ -192,6 +192,11 @@ const inserted = mergeNarration(noGoal, {
   narration: [{ minute: 55, side: 'away', preset: 'longShot', text: 'Saved shot', params: { shooter: 'B8', outcome: 'saved' } }]
 });
 assert.ok(inserted.kfs.some((frame) => frame.narrated && frame.preset?.id === 'longShot'));
+const narratedPresetIndex = inserted.kfs.findLastIndex((frame) => frame.narrated && frame.preset?.id === 'longShot');
+const narratedResetIndex = inserted.kfs[narratedPresetIndex + 1]?.reset ? narratedPresetIndex + 1 : narratedPresetIndex;
+assert.equal(inserted.kfs[narratedResetIndex + 1]?.generated?.source, 'idle-event',
+  'narration-added presets are followed by a full-view idle keyframe');
+assert.equal(inserted.kfs[narratedResetIndex + 1]?.field, 'full');
 assert.ok(inserted.kfs.at(-1).t + 1.2 <= 60);
 
 const noQuiet = fixture();

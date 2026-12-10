@@ -81,4 +81,25 @@ applyMovementEngine(keeperSwap, { validate: false });
 assert.deepEqual(keeperSwap.kfs[1].A[1], [34, 5.5], 'incoming goalkeeper starts inside the six-yard zone');
 assert.equal(validateFrames(keeperSwap).length, 0, 'goalkeeper swap leaves no zone violations');
 
+const reset = structuredClone(keeperSwap);
+reset.kfs = [
+  { ...structuredClone(keeperSwap.kfs[0]), A: [[20, 1], [65.5, 56.5]] },
+  { ...structuredClone(keeperSwap.kfs[0]), id: 2, t: 0.1, reset: true, instant: true, A: [[34, 5.5], [65.5, 56.5]] }
+];
+reset.kfs[0].generated = { source: 'api' };
+reset.kfs[1].generated = { source: 'time-filler' };
+applyMovementEngine(reset, { validate: false });
+assert.deepEqual(reset.kfs[1].A[0], [34, 5.5], 'instant formation resets bypass speed limiting and stay zone-valid');
+assert.equal(reset.kfs[0].generated.source, 'api', 'API frame source marker is preserved');
+assert.equal(reset.kfs[1].generated.source, 'time-filler', 'time filler source marker is preserved');
+
+const halftime = structuredClone(keeperSwap);
+halftime.kfs = [
+  { ...structuredClone(keeperSwap.kfs[0]), ph: 'HT', instant: true, A: [[60.5, 52.5], [65.5, 56.5]] },
+  structuredClone(keeperSwap.kfs[2])
+];
+applyMovementEngine(halftime, { validate: false });
+assert.equal(halftime.kfs[0].zoneExempt.A0, 'half-time gather', 'half-time gather is explicitly zone-exempt');
+assert.deepEqual(halftime.kfs[0].A[0], [60.5, 52.5], 'half-time gather positions are not projected away');
+
 console.log('check-movement: ok');

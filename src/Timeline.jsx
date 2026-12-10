@@ -15,6 +15,7 @@ export default function Timeline({
   phRef,
   onSel,
   onTime,
+  onTimes,
   onScrub,
   onAdd,
   onCopyPrevious,
@@ -45,6 +46,10 @@ export default function Timeline({
   const [fz, setFz] = useState(null);
   const [joinTeam, setJoinTeam] = useState('A');
   const [joinPlayer, setJoinPlayer] = useState(0);
+  const [selectedIndices, setSelectedIndices] = useState([sel]);
+  const selectedRef = useRef([sel]);
+  const selectionAnchor = useRef(sel);
+  const internalSelection = useRef(null);
 
   const k = D.kfs;
   const cur = k[sel];
@@ -68,6 +73,20 @@ export default function Timeline({
   );
 
   const [a, b] = fz ?? range();
+  const select = (indices) => {
+    const next = [...new Set(indices)].filter((index) => index >= 0 && index < k.length).sort((x, y) => x - y);
+    selectedRef.current = next;
+    setSelectedIndices(next);
+  };
+
+  useEffect(() => {
+    if (internalSelection.current === sel) {
+      internalSelection.current = null;
+      return;
+    }
+    select([sel]);
+    selectionAnchor.current = sel;
+  }, [sel]);
 
   const pps = ((cw - 2 * PAD) / Math.max(1, b - a)) * z;
   const W = 2 * PAD + (b - a) * pps;
@@ -154,7 +173,13 @@ export default function Timeline({
       if (d.kind === 'scrub') {
         onScrub(t);
       } else {
-        onTime(d.i, snap(t));
+        const delta = snap(t - d.startTime);
+        const updates = d.indices.map((index) => ({
+          i: index,
+          t: snap(d.times[index] + delta)
+        }));
+        if (onTimes) onTimes(updates);
+        else if (updates.length) onTime(updates[0].i, updates[0].t);
       }
     };
 
@@ -174,17 +199,81 @@ export default function Timeline({
     };
   });
 
-  const down = (e) => {
-    const m = e.target.closest('[data-i]');
-
-    if (m) {
-      const i = +m.dataset.i;
-      onSel(i);
-
-      if (i > 0) {
-        dr.current = { kind: 'kf', i };
-        setFz([a, b]);
+  const expandPresetGroups = (indices) => {
+    const expanded = new Set(indices);
+    indices.forEach((index) => {
+      const group = k[index]?.preset?.group;
+      if (group) {
+        k.forEach((frame, frameIndex) => {
+          if (frame.preset?.group === group) expanded.add(frameIndex);
+        });
       }
+    });
+    return [...expanded].filter((index) => index > 0).sort((x, y) => x - y);
+  };
+
+  const startDrag = (e, indices) => {
+    const movable = expandPresetGroups(indices);
+    if (!movable.length) return;
+    dr.current = {
+      kind: 'kf',
+      indices: movable,
+      times: Object.fromEntries(movable.map((index) => [index, k[index].t])),
+      startTime: tAt(e)
+    };
+    setFz([a, b]);
+  };
+
+  const down = (e) => {
+    const groupMarker = e.target.closest('[data-preset-group]');
+    if (groupMarker) {
+      e.preventDefault();
+      const group = groupMarker.dataset.presetGroup;
+      const indices = k.map((frame, index) => frame.preset?.group === group ? index : -1)
+        .filter((index) => index >= 0);
+      select(indices);
+      selectionAnchor.current = indices[0] ?? sel;
+      if (indices.length) {
+        if (indices[0] !== sel) internalSelection.current = indices[0];
+        onSel(indices[0]);
+        startDrag(e, indices);
+      }
+      return;
+    }
+
+    const marker = e.target.closest('[data-i]');
+
+    if (marker) {
+      e.preventDefault();
+      const i = +marker.dataset.i;
+      const current = selectedRef.current;
+      if (e.shiftKey) {
+        const start = selectionAnchor.current;
+        const range = Array.from({ length: Math.abs(i - start) + 1 }, (_, offset) =>
+          Math.min(i, start) + offset
+        );
+        const next = e.ctrlKey || e.metaKey ? [...current, ...range] : range;
+        select(next);
+        if (i !== sel) internalSelection.current = i;
+        onSel(i);
+        return;
+      }
+      if (e.ctrlKey || e.metaKey) {
+        const next = current.includes(i) ? current.filter((index) => index !== i) : [...current, i];
+        select(next);
+        if (!current.includes(i)) {
+          selectionAnchor.current = i;
+          if (i !== sel) internalSelection.current = i;
+          onSel(i);
+        }
+        return;
+      }
+
+      if (!current.includes(i)) select([i]);
+      selectionAnchor.current = i;
+      if (i !== sel) internalSelection.current = i;
+      onSel(i);
+      startDrag(e, selectedRef.current.includes(i) ? selectedRef.current : [i]);
     } else {
       dr.current = { kind: 'scrub' };
       setFz([a, b]);
@@ -243,6 +332,7 @@ export default function Timeline({
     if (initialMovement && visibility[half === 1 ? 'firstHalfOpening' : 'secondHalfOpening'] === false) return false;
     if ((f.ev === 'goal' || f.goalFor || f.comment?.type === 'goal') && visibility.goals === false) return false;
     if (['stat-filler', 'time-filler'].includes(f.generated?.source) && visibility.fittingIdle === false) return false;
+    if (f.generated?.source === 'idle-event' && visibility.eventIdle === false) return false;
     return true;
   };
   const selectHalf = (next) => {
@@ -433,10 +523,12 @@ export default function Timeline({
 
                 {visible && <div
                   data-i={i}
+                  data-time={f.t}
                   className={
                     'mk' +
                     (f.bridge ? ' bridge' : '') +
                     (i === sel && mode === 'kf' ? ' on' : '') +
+                  (selectedIndices.includes(i) ? ' multi-selected' : '') +
                     (f.manual?.modified ? ' manual' : ' generated')
                   }
                   style={{ left: X(f.t) }}
@@ -454,6 +546,7 @@ export default function Timeline({
                   const range = firstInGroup.get(i);
                   return <div
                     className="preset-bracket"
+                    data-preset-group={range.group}
                     style={{ left: X(k[range.first].t), width: Math.max(10, X(k[range.last].t) - X(k[range.first].t)) }}
                     title={`${PRESETS[range.id]?.label || range.id} · ${range.group}`}
                   ><span>{PRESETS[range.id]?.label || range.id}</span></div>;
@@ -512,7 +605,9 @@ export default function Timeline({
       </div>
 
       <p className="hint" style={{ textAlign: 'center' }}>
-        Drag a numbered marker to change its time, click empty space to scrub,
+        Drag markers to change their time. Ctrl/Cmd-click selects multiple markers;
+        Shift-click selects a range. Drag any selected marker to move them together.
+        Drag a preset bracket to move that group. Click empty space to scrub,
         Ctrl + mouse wheel (or the + and − buttons) to zoom. H/A/F under a marker
         = Home, Away or Full field. ⚽ = goal, +A9 / -B4 = player joins / leaves.
       </p>

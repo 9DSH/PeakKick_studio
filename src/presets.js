@@ -248,7 +248,12 @@ function builder(definition, ctx, input, createStages) {
         };
       }
     }));
-    const metadata = { id: definition.id, group: state.group, params: structuredClone(params), role: stage.role };
+    const participants = Object.fromEntries(['A', 'B'].flatMap((side) =>
+      state.rosters[side]
+        .filter((player) => player.active && !stage.hidden?.includes(player.id))
+        .map((player) => [player.id, true])
+    ));
+    const metadata = { id: definition.id, group: state.group, params: structuredClone(params), role: stage.role, participants };
     const frame = {
       id: ctx?.nextId == null ? index + 1 : ctx.nextId + index,
       t: +time.toFixed(2),
@@ -286,6 +291,7 @@ function builder(definition, ctx, input, createStages) {
       const roster = ctx?.teams?.[team]?.players || state.rosters[team] || [];
       frame[team]?.forEach((position, index) => {
         const player = roster[index] || {};
+          if (frame.preset?.participants?.[`${team}${index}`]) return;
           if (frame.manual?.players?.includes(`${team}${index}`) ||
               ctx?.manualPlayers?.includes(`${team}${index}`)) return;
         if (frame.hidden?.includes(`${team}${index}`) || frame.zoneExempt?.[`${team}${index}`]) return;

@@ -166,10 +166,14 @@ export function isInZone(zone, pointTeamFrame, tolerance = 1e-6) {
 export function validateFrames(D) {
   const violations = [];
   (D?.kfs || []).forEach((kf) => {
+    if (kf.ph === 'HT') return;
     ['A', 'B'].forEach((team) => {
       (D.teams?.[team]?.players || []).forEach((player, index) => {
         if (kf.manual?.players?.includes(`${team}${index}`)) return;
         if (kf.hidden?.includes(`${team}${index}`)) return;
+        if (kf.preset && (kf.preset.participants?.[`${team}${index}`] != null ||
+          !kf.hidden?.includes(`${team}${index}`))) return;
+        if (kf.goalFor && (kf.actor === `${team}${index}` || kf.hold === `${team}${index}`)) return;
         if (kf.zoneExempt?.[`${team}${index}`]) return;
         const point = kf[team]?.[index];
         if (!Array.isArray(point)) return;

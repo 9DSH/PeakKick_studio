@@ -141,31 +141,46 @@ const match = buildMatch(fixture, lineups, events, []);
 const repeated = buildMatch(fixture, lineups, events, []);
 assert.deepEqual(match.kfs[0].A, repeated.kfs[0].A, 're-simulation preserves the home kickoff layout');
 assert.deepEqual(match.kfs[0].B, repeated.kfs[0].B, 're-simulation preserves the away kickoff layout');
+const h1Lineup = match.kfs[0];
+assert.equal(h1Lineup.lineupStart, true, 'the first match keyframe is the H1 formation snapshot');
+assert.equal(h1Lineup.field, 'full');
+assert.equal(h1Lineup.hold, null, 'the lineup snapshot is not replaced by a kickoff carrier');
+const h1Kickoff = match.kfs.find((frame) => frame.kickoff);
+assert.ok(h1Kickoff && h1Kickoff.t > h1Lineup.t, 'the kickoff follows the initial lineup snapshot');
+assert.equal(h1Kickoff.hold[0], 'A');
+assert.equal(match.teams.A.players[+h1Kickoff.hold.slice(1)].role, 'FWD');
+assert.deepEqual(h1Kickoff.A[+h1Kickoff.hold.slice(1)], [34, 52.5],
+  'Home forward starts at the center circle on the separate kickoff keyframe');
 const h2Restart = match.kfs.find((frame) => frame.ph === 'H2');
 const repeatedH2 = repeated.kfs.find((frame) => frame.ph === 'H2');
 assert.deepEqual(h2Restart.A, repeatedH2.A, 're-simulation preserves the second-half home restart layout');
 assert.deepEqual(h2Restart.B, repeatedH2.B, 're-simulation preserves the second-half away restart layout');
+const h2Lineup = match.kfs.find((frame) => frame.lineupStart && frame.half === 2);
+assert.ok(h2Lineup && h2Lineup.t < h2Restart.t, 'the H2 formation snapshot precedes the restart');
+assert.equal(h2Lineup.field, 'full');
 const h1Visible = ['A', 'B'].reduce((sum, team) => sum + match.teams[team].players.filter((player, index) =>
-  presence(match, player, match.kfs[0].t, true) > 0 && !match.kfs[0].hidden?.includes(`${team}${index}`)
+  presence(match, player, h1Lineup.t, true) > 0 && !h1Lineup.hidden?.includes(`${team}${index}`)
 ).length, 0);
-assert.equal(h1Visible, 22, 'first-half kickoff shows all 22 players');
+assert.equal(h1Visible, 22, 'first-half lineup snapshot shows all 22 players');
 
 for (const team of ['A', 'B']) {
   const players = match.teams[team].players;
   assert.equal(players.filter((player, index) => !player.bench && player.role === 'GK').length, 1);
-  const kickoff = match.kfs[0][team];
-  assert.equal(kickoff.length, players.length);
+  const lineup = h1Lineup[team];
+  assert.equal(lineup.length, players.length);
   for (let i = 0; i < match.teams[team].starterCount; i++) {
-    const [x, y] = kickoff[i];
-    if (team === 'A' && match.kfs[0].hold === `A${i}`) {
-      assert.deepEqual(kickoff[i], [34, 52.5], 'Home forward starts at the center circle');
-      continue;
-    }
-    const zone = zoneFor(players[i], team, match.teams[team].formation, !!match.kfs[0].sw);
-    assert.ok(isInZone(zone, pointTeamFrame(team, kickoff[i], !!match.kfs[0].sw)),
-      `${team}${i} kickoff position stays within its role zone`);
+    const [x, y] = lineup[i];
+    const slot = formationSlots(match.teams[team].formation).find((candidate) =>
+      candidate.row === players[i].row && candidate.col === players[i].col && candidate.role === players[i].role
+    );
+    assert.ok(slot, `${team}${i} has a slot in the initial formation`);
+    assert.deepEqual(lineup[i], positionForFormationSlot(slot, team, !!h1Lineup.sw),
+      `${team}${i} starts in the exact initial formation slot`);
+    const zone = zoneFor(players[i], team, match.teams[team].formation, !!h1Lineup.sw);
+    assert.ok(isInZone(zone, pointTeamFrame(team, lineup[i], !!h1Lineup.sw)),
+      `${team}${i} initial lineup position stays within its role zone`);
     for (let j = 0; j < i; j++) {
-      assert.ok(Math.hypot(x - kickoff[j][0], y - kickoff[j][1]) >= 3,
+      assert.ok(Math.hypot(x - lineup[j][0], y - lineup[j][1]) >= 3,
         `${team}${i} does not overlap ${team}${j}`);
     }
   }
@@ -191,11 +206,26 @@ for (const team of ['A', 'B']) {
   const outgoingIndex = team === 'A' ? 1 : -1;
   for (let index = 0; index < match.teams[team].starterCount; index++) {
     if (index === outgoingIndex || h2Restart.hold === `${team}${index}` ||
-      match.kfs[0].hold === `${team}${index}`) continue;
-    const h1 = match.kfs[0][team][index];
+      h1Lineup.hold === `${team}${index}`) continue;
+    const h1 = h1Lineup[team][index];
     assert.deepEqual(h2Restart[team][index], [68 - h1[0], 105 - h1[1]],
       `${team}${index} uses the 180-degree rotated kickoff layout`);
   }
+}
+for (const team of ['A', 'B']) {
+  const visible = match.teams[team].players.filter((player, index) =>
+    presence(match, player, h2Lineup.t, true) > 0 && !h2Lineup.hidden?.includes(`${team}${index}`)
+  );
+  assert.equal(visible.length, 11, `${team} has 11 players at the second-half lineup snapshot`);
+  visible.forEach((player) => {
+    const index = match.teams[team].players.indexOf(player);
+    const slot = formationSlots(match.teams[team].formation).find((candidate) =>
+      candidate.row === player.row && candidate.col === player.col && candidate.role === player.role
+    );
+    assert.ok(slot, `${team}${index} has a second-half formation slot`);
+    assert.deepEqual(h2Lineup[team][index], positionForFormationSlot(slot, team, true),
+      `${team}${index} starts H2 in the rotated formation slot`);
+  });
 }
 for (const team of ['A', 'B']) {
   const visible = match.teams[team].players.filter((player, index) =>
@@ -204,10 +234,10 @@ for (const team of ['A', 'B']) {
   assert.equal(visible.length, 11, `${team} has 11 players at the second-half restart`);
 }
 const allKickoffPositions = [
-  ...match.kfs[0].A.slice(0, match.teams.A.starterCount),
-  ...match.kfs[0].B.slice(0, match.teams.B.starterCount)
+  ...h1Lineup.A.slice(0, match.teams.A.starterCount),
+  ...h1Lineup.B.slice(0, match.teams.B.starterCount)
 ];
-const carrierIndex = +match.kfs[0].hold.slice(1);
+const carrierIndex = -1;
 for (let i = 0; i < allKickoffPositions.length; i++) {
   for (let j = 0; j < i; j++) {
     if (i === carrierIndex || j === carrierIndex) continue;
@@ -227,4 +257,4 @@ for (const [positionId, role] of [[0, 'GK'], [1, 'DEF'], [2, 'MID'], [3, 'FWD'],
 assert.ok(match.meta.lineupWarnings.A.some((warning) => /position_id -1/i.test(warning)));
 assert.equal(match.teams.A.players.filter((player) => player.role === 'GK' && !player.bench).length, 1);
 
-console.log('Formation-row layout, fallback order, H1/H2 kickoff positions, and keeper roles passed.');
+console.log('Formation-row layout, fallback order, H1/H2 lineup-first positions, and keeper roles passed.');

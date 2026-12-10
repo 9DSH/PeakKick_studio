@@ -57,8 +57,12 @@ export default function App() {
         s.meta.visual = normalizeVisualSettings(s.meta);
         s.schemaVersion = 3;
         s.meta.motion = normalizeMotionSettings(s.meta);
-        s.meta.initialSequenceSeconds = Number.isFinite(+s.meta.initialSequenceSeconds) ? s.meta.initialSequenceSeconds : 3;
+        s.meta.initialPassCount = cl(Math.round(Number.isFinite(+s.meta.initialPassCount) ? s.meta.initialPassCount : 3), 3, 7);
+        s.meta.initialSequenceSeconds = cl(Number.isFinite(+s.meta.initialSequenceSeconds) ? s.meta.initialSequenceSeconds : 3, s.meta.initialPassCount * 0.6, 15);
         s.meta.idleSequenceSeconds = Number.isFinite(+s.meta.idleSequenceSeconds) ? s.meta.idleSequenceSeconds : 3;
+        s.meta.idleMinimumShareSeconds = Number.isFinite(+s.meta.idleMinimumShareSeconds) ? s.meta.idleMinimumShareSeconds : 0.5;
+        s.meta.idleForwardBlend = Number.isFinite(+s.meta.idleForwardBlend) ? s.meta.idleForwardBlend : 0.65;
+        s.meta.autoFitOnSimulate = s.meta.autoFitOnSimulate === true;
         if (s.source?.lineups && s.meta?.formationLayoutVersion !== 1) {
           enforceProjectFormations(s, {
             markManual: false,
@@ -76,8 +80,12 @@ export default function App() {
       d.meta.sound = normalizeSoundSettings(d.meta);
       d.meta.visual = normalizeVisualSettings(d.meta);
       d.meta.motion = normalizeMotionSettings(d.meta);
-      d.meta.initialSequenceSeconds = d.meta.initialSequenceSeconds ?? 3;
+      d.meta.initialPassCount = d.meta.initialPassCount ?? 3;
+      d.meta.initialSequenceSeconds = cl(d.meta.initialSequenceSeconds ?? 3, d.meta.initialPassCount * 0.6, 15);
       d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
+      d.meta.idleMinimumShareSeconds = d.meta.idleMinimumShareSeconds ?? 0.5;
+      d.meta.idleForwardBlend = d.meta.idleForwardBlend ?? 0.65;
+      d.meta.autoFitOnSimulate = d.meta.autoFitOnSimulate === true;
       return d;
     } catch {
       const d = ensureRoles(demo());
@@ -86,8 +94,12 @@ export default function App() {
       d.meta.sound = normalizeSoundSettings(d.meta);
       d.meta.visual = normalizeVisualSettings(d.meta);
       d.meta.motion = normalizeMotionSettings(d.meta);
-      d.meta.initialSequenceSeconds = d.meta.initialSequenceSeconds ?? 3;
+      d.meta.initialPassCount = d.meta.initialPassCount ?? 3;
+      d.meta.initialSequenceSeconds = cl(d.meta.initialSequenceSeconds ?? 3, d.meta.initialPassCount * 0.6, 15);
       d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
+      d.meta.idleMinimumShareSeconds = d.meta.idleMinimumShareSeconds ?? 0.5;
+      d.meta.idleForwardBlend = d.meta.idleForwardBlend ?? 0.65;
+      d.meta.autoFitOnSimulate = d.meta.autoFitOnSimulate === true;
       return d;
     }
   });
@@ -286,6 +298,39 @@ export default function App() {
       k[i].manual = { ...(k[i].manual || {}), modified: true, source: 'manual' };
     });
 
+  const setTimes = (updates) => {
+    if (!updates?.length) return;
+    upd((d) => {
+      const k = d.kfs;
+      const indices = [...new Set(updates.map(({ i }) => i))]
+        .filter((index) => index > 0 && index < k.length)
+        .sort((left, right) => left - right);
+      if (!indices.length) return;
+
+      const movable = new Set(indices);
+      const firstUpdate = updates.find(({ i }) => i === indices[0]);
+      const requestedDelta = Math.round((firstUpdate.t - k[indices[0]].t) * 10) / 10;
+      let minimumDelta = -Infinity;
+      let maximumDelta = Infinity;
+      indices.forEach((index) => {
+        if (!movable.has(index - 1)) {
+          minimumDelta = Math.max(minimumDelta, k[index - 1].t + 0.1 - k[index].t);
+        }
+        if (!movable.has(index + 1)) {
+          maximumDelta = Math.min(maximumDelta,
+            index + 1 < k.length ? k[index + 1].t - 0.1 - k[index].t : 30 - k[index].t);
+        }
+      });
+      if (minimumDelta > maximumDelta) return;
+
+      const delta = cl(requestedDelta, minimumDelta, maximumDelta);
+      indices.forEach((index) => {
+        k[index].t = +(k[index].t + delta).toFixed(2);
+        k[index].manual = { ...(k[index].manual || {}), modified: true, source: 'manual' };
+      });
+    });
+  };
+
   const add = (kind = 'empty') => {
     const c = D.kfs[sel];
     const n = D.kfs[sel + 1];
@@ -405,7 +450,7 @@ export default function App() {
     ) {
       return;
     }
-    const resetMeta = { showNames: true, fit: 'stretch', bigLabel: 'Corners', fieldSemantics: 2, initialSequenceSeconds: 3, idleSequenceSeconds: 3, simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true } };
+    const resetMeta = { showNames: true, fit: 'stretch', bigLabel: 'Corners', fieldSemantics: 2, initialSequenceSeconds: 3, initialPassCount: 3, idleSequenceSeconds: 3, idleMinimumShareSeconds: 0.5, idleForwardBlend: 0.65, autoFitOnSimulate: false, simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true, eventIdle: true } };
     resetMeta.sound = structuredClone(D.meta.sound || normalizeSoundSettings(resetMeta));
     resetMeta.visual = structuredClone(D.meta.visual || normalizeVisualSettings(resetMeta));
     resetMeta.motion = normalizeMotionSettings(resetMeta);
@@ -747,8 +792,12 @@ export default function App() {
     nd.meta.sound = normalizeSoundSettings(D.meta);
     nd.meta.visual = normalizeVisualSettings(D.meta);
     nd.meta.motion = normalizeMotionSettings(D.meta);
-    nd.meta.initialSequenceSeconds = D.meta.initialSequenceSeconds ?? 3;
+    nd.meta.initialPassCount = D.meta.initialPassCount ?? 3;
+    nd.meta.initialSequenceSeconds = cl(D.meta.initialSequenceSeconds ?? 3, nd.meta.initialPassCount * 0.6, 15);
     nd.meta.idleSequenceSeconds = D.meta.idleSequenceSeconds ?? 3;
+    nd.meta.idleMinimumShareSeconds = D.meta.idleMinimumShareSeconds ?? 0.5;
+    nd.meta.idleForwardBlend = D.meta.idleForwardBlend ?? 0.65;
+    nd.meta.autoFitOnSimulate = D.meta.autoFitOnSimulate === true;
     const narration = D.pendingNarration;
     const merged = mergeNarration(nd, narration || { version: 2, narration: [] });
     merged.pendingNarration = null;
@@ -917,7 +966,11 @@ export default function App() {
       if (player.roleLocked) roleOverrides[team][index] = player.role;
     }));
     const fresh = buildMatch(source.fx, source.lineups, source.events, source.stats, roleOverrides, {
-      initialSequenceSeconds: D.meta?.initialSequenceSeconds ?? 3
+      initialSequenceSeconds: D.meta?.initialSequenceSeconds ?? 3,
+      idleSequenceSeconds: D.meta?.idleSequenceSeconds ?? 3,
+      idleMinimumShareSeconds: D.meta?.idleMinimumShareSeconds ?? 0.5,
+      idleForwardBlend: D.meta?.idleForwardBlend ?? 0.65,
+      initialPassCount: D.meta?.initialPassCount ?? 3
     });
     fresh.source = source;
     fresh.meta = { ...fresh.meta, ...D.meta };
@@ -967,7 +1020,7 @@ export default function App() {
       next.kfs.sort((a, b) => a.t - b.t);
     }
     ensureFormationResetKeyframes(next);
-    if (keepManual && D.meta?.autoFitOnSimulate !== false) allocateReplayBudget(next);
+    if (D.meta?.autoFitOnSimulate === true) allocateReplayBudget(next);
     setD(next);
     setSel(0);
     setMode('kf');
@@ -1153,6 +1206,7 @@ export default function App() {
         phRef={ph}
         onSel={pick}
         onTime={setTime}
+        onTimes={setTimes}
         onField={setField}
         onSwapSides={swapSides}
         swapOnlyThis={swapOnlyThis}

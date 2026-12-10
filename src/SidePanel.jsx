@@ -10,6 +10,8 @@ import { DEFAULT_MOTION_SETTINGS, normalizeMotionSettings } from './motion.js';
 import SoundPanel from './SoundPanel.jsx';
 import VisualPanel from './VisualPanel.jsx';
 import { normalizeVisualSettings } from './visualEffects.js';
+import { auditProject } from './simulationAudit.js';
+import { getSettingAudit, liveRuleParams, RULES } from './simulationRules.js';
 // Resize an uploaded photo to max 256px and return a small data URL.
 const readPhoto = (file, png) => new Promise((res) => {
   const im = new Image(), u = URL.createObjectURL(file);
@@ -40,6 +42,52 @@ function Section({ title, children }) {
 
 function SubTabs({ items, value, onChange }) {
   return <div className="subtabs">{items.map(([key,label]) => <button key={key} className={value===key?'on':''} onClick={()=>onChange(key)}>{label}</button>)}</div>;
+}
+
+function RulesPanel({ D, onSelectKeyframe, onOpenKeyframes }) {
+  const [audit, setAudit] = useState(null);
+  const deadSettings = getSettingAudit(D);
+  const seek = (time) => {
+    const index = D.kfs.reduce((best, frame, i) =>
+      Math.abs(frame.t - time) < Math.abs(D.kfs[best].t - time) ? i : best, 0);
+    onSelectKeyframe?.(index);
+    onOpenKeyframes?.();
+  };
+  return <>
+    <Section title="Simulation rules">
+      <p className="hint">Rule parameters are read from the current project and engine configuration. “Not wired” settings do not currently affect playback.</p>
+      {RULES.map((rule) => <details className="mrow" key={rule.id}>
+        <summary><b>{rule.id} · {rule.title}</b><small> · {rule.status.toUpperCase()} · {rule.area}</small></summary>
+        <p className="hint">{rule.description}</p>
+        <small>Parameters: <code>{JSON.stringify(liveRuleParams(rule, D))}</code></small>
+        <small>Implemented in: {rule.implementedIn.join(', ')}</small>
+        <small>{rule.consumedBy.length ? `Consumed by: ${rule.consumedBy.join(', ')}` : 'Not wired'}</small>
+      </details>)}
+    </Section>
+    <Section title={`Unwired settings · ${deadSettings.length}`}>
+      {deadSettings.map((setting) => <div className="mrow" key={setting.key}>
+        <b>{setting.key}</b><small>Not wired · {JSON.stringify(setting.value)}</small>
+      </div>)}
+    </Section>
+    <Section title="Baked-track audit">
+      <div className="r"><button className="pri" onClick={() => setAudit(auditProject(D, { hz: 10 }))}>Run audit</button></div>
+      {!audit && <small className="hint">Samples the current baked tracks at 10 Hz. Run it to see violations and click a result to seek.</small>}
+      {audit?.rules.map((result) => <div className="mrow" key={result.id}>
+        <b>{result.pass ? 'PASS' : 'FAIL'} · {result.title}</b>
+        <small>{result.summary}</small>
+        {result.offenders.slice(0, 6).map((offender, index) => <button
+          className="mrow"
+          key={`${offender.id}-${offender.time}-${index}`}
+          onClick={() => seek(offender.time)}
+        >
+          {offender.id} · {offender.time}s · {offender.reason}
+        </button>)}
+        {result.offenders.length > 6 && <small>+{result.offenders.length - 6} more</small>}
+        {result.id === 'A-SUBS' && result.metrics?.structuralOnly &&
+          <small>Actual canvas exceptions are checked by npm run check:render.</small>}
+      </div>)}
+    </Section>
+  </>;
 }
 
 export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onResimulate, onInsertPreset, onRegeneratePreset, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
@@ -90,7 +138,7 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
       else { const r = await listRecent(days, (n, tot) => setIst(`Scanning… ${n}/${tot} days`)); setRows(r.rows); setIst(`${r.rows.length} matches in the last ${days} days${r.failed ? ` (${r.failed} days could not be loaded, press Find again)` : ''}. Type a team name in the filter to see only its matches.`); }
     } catch (e) { setIst(e.message); }
   };
-  const load = async (id) => { if (!id) return; setIst('Loading match…'); try { const r = await loadMatch(id, { initialSequenceSeconds: D.meta?.initialSequenceSeconds ?? 3 }); setIst(r.D.match.statsSrc === 'api' ? 'Loaded. First-half and second-half stats came from the API.' : 'Loaded. No half-by-half stats were found, so the halves are estimated from the full-match totals.'); onImport(r.D); } catch (e) { setIst(e.message); } };
+  const load = async (id) => { if (!id) return; setIst('Loading match…'); try { const r = await loadMatch(id, { initialSequenceSeconds: D.meta?.initialSequenceSeconds ?? 3, initialPassCount: D.meta?.initialPassCount ?? 3, idleSequenceSeconds: D.meta?.idleSequenceSeconds ?? 3, idleMinimumShareSeconds: D.meta?.idleMinimumShareSeconds ?? 0.5, idleForwardBlend: D.meta?.idleForwardBlend ?? 0.65 }); setIst(r.D.match.statsSrc === 'api' ? 'Loaded. First-half and second-half stats came from the API.' : 'Loaded. No half-by-half stats were found, so the halves are estimated from the full-match totals.'); onImport(r.D); } catch (e) { setIst(e.message); } };
   const setN = (k, n) => upd((d) => {
     const T = d.teams[k], P = T.players; n = cl(n, 0, 26);
     while (P.length < n) {
@@ -349,9 +397,15 @@ Return this shape (add your described narration events):
         {importSub === 'simulation' && <>
           <Section title="Opening and idle sequences">
             <div className="f">
-              <label>Opening sequence seconds<input type="number" min="0" max="20" step="0.5" value={D.meta.initialSequenceSeconds ?? 3} onChange={(e)=>upd(d=>{d.meta.initialSequenceSeconds=+e.target.value})}/></label>
+              <label>Opening sequence seconds<input type="number" min={Math.max(1.8,(D.meta.initialPassCount ?? 3)*0.6)} max="15" step="0.5" value={D.meta.initialSequenceSeconds ?? 3} onChange={(e)=>upd(d=>{d.meta.initialSequenceSeconds=cl(+e.target.value,(d.meta.initialPassCount ?? 3)*0.6,15)})}/></label>
+              <label>Initial pass keyframes per half<input type="number" min="3" max="7" step="1" value={D.meta.initialPassCount ?? 3} onChange={(e)=>upd(d=>{d.meta.initialPassCount=cl(Math.round(+e.target.value),3,7);d.meta.initialSequenceSeconds=Math.max(d.meta.initialSequenceSeconds ?? 3,d.meta.initialPassCount*0.6)})}/></label>
               <label>Idle sequence seconds<input type="number" min="0" max="20" step="0.5" value={D.meta.idleSequenceSeconds ?? 3} onChange={(e)=>upd(d=>{d.meta.idleSequenceSeconds=+e.target.value})}/></label>
+              <label>Minimum idle share per gap<input type="number" min="0" max="5" step="0.1" value={D.meta.idleMinimumShareSeconds ?? 0.5} onChange={(e)=>upd(d=>{d.meta.idleMinimumShareSeconds=+e.target.value})}/></label>
             </div>
+            <label>Forward-to-opponent-line blend
+              <input type="range" min="0" max="1" step="0.05" value={D.meta.idleForwardBlend ?? 0.65} onChange={(e)=>upd(d=>{d.meta.idleForwardBlend=+e.target.value})}/>
+              <small>{Math.round((D.meta.idleForwardBlend ?? 0.65) * 100)}%</small>
+            </label>
           </Section>
           <Section title="Behaviour timing">
             {[
@@ -768,6 +822,12 @@ Return this shape (add your described narration events):
             </table></div>
           </Section>;
         })}
+        {playerSub==='check' && D.meta.lineupWarnings?.engineMovement?.length > 0 &&
+          <Section title={`Movement validation · ${D.meta.lineupWarnings.engineMovement.length} warning(s)`}>
+            {D.meta.lineupWarnings.engineMovement.map((warning, index) =>
+              <small className="narration-warning" key={index}>{warning}</small>
+            )}
+          </Section>}
         {playerSub==='active'&&['A','B'].map(k=>{const active=D.teams[k].players.map((p,i)=>({p,i,id:k+i})).filter(({p})=>p.join!== 'never'&&!p.bench);const bench=D.teams[k].players.map((p,i)=>({p,i,id:k+i})).filter(({p})=>p.join==='never'||p.bench);return <Section key={k} title={`${k==='A'?'Home':'Away'} · ${D.teams[k].name}`}><div className="r"><button onClick={()=>setBulk(active.map(x=>x.id))}>Select active</button><button onClick={()=>setBulk(bench.map(x=>x.id))}>Select bench</button><button onClick={()=>setBulk([])}>Clear</button></div><small className="hint">On pitch ({active.length})</small>{active.map(({p,i,id})=><label className="prow row" key={id}><input type="checkbox" checked={bulk.includes(id)} onChange={()=>setBulk(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id])}/><i style={{background:D.teams[k].color}}/><b>#{p.n}</b><span className="nm" onClick={()=>setSe(id)}>{p.name||'Unnamed'}</span></label>)}<small className="hint">Substitution bench ({bench.length})</small>{bench.map(({p,i,id})=><label className="prow row" key={id}><input type="checkbox" checked={bulk.includes(id)} onChange={()=>setBulk(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id])}/><i style={{background:D.teams[k].color}}/><b>#{p.n}</b><span className="nm" onClick={()=>setSe(id)}>{p.name||'Unnamed'}</span></label>)}</Section>})}
         {playerSub==='active'&&<Section title="Bulk actions"><div className="r"><button className="pri" disabled={!bulk.length} onClick={()=>bulk.forEach(id=>onJoin(id[0],+id.slice(1)))}>Add selected to this keyframe</button><button className="dng" disabled={!bulk.length} onClick={()=>upd(d=>bulk.forEach(id=>d.teams[id[0]].players[+id.slice(1)].join='never'))}>Move to bench</button></div></Section>}
         {playerSub==='roster'&&<>
@@ -837,6 +897,7 @@ Return this shape (add your described narration events):
               ['firstHalfOpening', '1st-half opening movements', (frame) => frame.initial && frame.half === 1 && frame.t > 0 && !frame.htSubs],
               ['secondHalfOpening', '2nd-half opening movements', (frame) => frame.initial && frame.half === 2 && frame.t > 0 && !frame.htSubs && frame.ph !== 'H2'],
               ['goals', 'Goals', (frame) => frame.ev === 'goal' || frame.goalFor || frame.comment?.type === 'goal'],
+              ['eventIdle', 'Idle movement after events/presets/substitutions', (frame) => frame.generated?.source === 'idle-event'],
               ['fittingIdle', 'Idle keyframes that fill the replay window', (frame) => ['stat-filler', 'time-filler'].includes(frame.generated?.source)]
             ].map(([key, label, matches]) => {
               const count = D.kfs.filter(matches).length;
@@ -893,7 +954,7 @@ Return this shape (add your described narration events):
         </Section>}
       </>}
       {tab === 'ma' && <>
-        <SubTabs items={[['teams','Teams'],['display','Display'],['sound','Sound'],['visual','Visual']]} value={matchSub} onChange={setMatchSub}/>
+        <SubTabs items={[['teams','Teams'],['display','Display'],['sound','Sound'],['visual','Visual'],['rules','Rules']]} value={matchSub} onChange={setMatchSub}/>
         {matchSub==='teams'
           ? <>
               <Section title="Team names">
@@ -930,17 +991,19 @@ Return this shape (add your described narration events):
               </Section>
               <Section title="Opening sequences">
                 <label>Kick-off sequence duration (seconds)
-                  <input type="number" min="1" max="15" step="0.5" value={D.meta.initialSequenceSeconds ?? 3}
-                    onChange={(e)=>upd(d=>{d.meta.initialSequenceSeconds=cl(+e.target.value,1,15)})}/>
+                  <input type="number" min={Math.max(1.8,(D.meta.initialPassCount ?? 3)*0.6)} max="15" step="0.5" value={D.meta.initialSequenceSeconds ?? 3}
+                    onChange={(e)=>upd(d=>{d.meta.initialSequenceSeconds=cl(+e.target.value,(d.meta.initialPassCount ?? 3)*0.6,15)})}/>
                 </label>
               </Section>
               <Section title="Replay fitting">
-                <label className="hint toggle-row"><input type="checkbox" checked={D.meta.autoFitOnSimulate!==false} onChange={(e)=>upd(d=>{d.meta.autoFitOnSimulate=e.target.checked})}/>Auto-fit after match simulation</label>
-                <p className="hint">Preset insertion never removes existing keyframes. Use the Timeline’s Fit to 60 s button when you want to fit manually.</p>
+                <label className="hint toggle-row"><input type="checkbox" checked={D.meta.autoFitOnSimulate===true} onChange={(e)=>upd(d=>{d.meta.autoFitOnSimulate=e.target.checked})}/>Auto-fit after match simulation</label>
+                <p className="hint">Auto-fit is off by default. Review the generated simulation first, then use the Timeline’s Fit to 60 s button when ready.</p>
               </Section>
             </> : matchSub === 'sound'
               ? <SoundPanel D={D} upd={upd} setMsg={setMsg}/>
-              : <VisualPanel D={D} upd={upd} setMsg={setMsg}/>}
+              : matchSub === 'rules'
+                ? <RulesPanel D={D} onSelectKeyframe={onSelectKeyframe} onOpenKeyframes={() => setTab('kf')}/>
+                : <VisualPanel D={D} upd={upd} setMsg={setMsg}/>}
       </>}
     </aside>
   );

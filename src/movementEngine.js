@@ -89,7 +89,7 @@ export function stepPlayer(D, kf, team, index, state, targetWorld, dt = 0.1) {
   const player = D.teams[team]?.players?.[index];
   if (!player) return [...state.pos];
   const zone = zoneFor(player, team, D.teams[team].formation, !!kf.sw,
-    ballTeamPoint(D, kf, team));
+    kf.generated?.source === 'idle-event' ? undefined : ballTeamPoint(D, kf, team));
   const desiredTF = pointTeamFrame(team, targetWorld, !!kf.sw);
   const projectedTF = projectIntoZone(zone, desiredTF);
   const target = pointWorld(team, projectedTF, !!kf.sw);
@@ -144,9 +144,16 @@ export function applyMovementEngine(D, options = {}) {
         const id = `${team}${index}`;
         const state = states[id];
         const point = kf[team]?.[index];
+        if (kf.ph === 'HT') {
+          kf.zoneExempt = kf.zoneExempt || {};
+          kf.zoneExempt[id] = 'half-time gather';
+          if (point) state.pos = [...point];
+          return;
+        }
         const exemption = exemptPlayer(D, kf, team, index, frameIndex, keyframeIndex);
         if (exemption) {
           if (exemption !== 'hidden') kf.zoneExempt[id] = exemption;
+          if (point) state.pos = [...point];
           return;
         }
         if (!point) return;
@@ -184,7 +191,7 @@ export function applyMovementEngine(D, options = {}) {
         if (incomingSub) {
           state.pos = pointWorld(team, projectIntoZone(zone, pointTeamFrame(team, point, !!kf.sw)), !!kf.sw);
           kf[team][index] = [...state.pos];
-        } else if (frameIndex === 0 || kf.ph === 'H2') {
+        } else if (frameIndex === 0 || kf.ph === 'H2' || kf.reset || kf.instant) {
           const startTF = projectIntoZone(zone, pointTeamFrame(team, point, !!kf.sw));
           state.pos = pointWorld(team, startTF, !!kf.sw);
           kf[team][index] = [...state.pos];
@@ -198,7 +205,7 @@ export function applyMovementEngine(D, options = {}) {
   D.generatedSource = D.generatedSource || 'engine';
   D.kfs.forEach((kf) => {
     kf.generated = kf.generated || {};
-    kf.generated.source = 'engine';
+    if (!kf.generated.source) kf.generated.source = 'engine';
   });
   if (options.validate !== false) {
     const violations = validateFrames(D);

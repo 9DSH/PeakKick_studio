@@ -36,7 +36,12 @@ export function copyKeyframeState(source, destination) {
     manual: {
       ...(destination.manual || {}),
       modified: true,
-      source: 'manual'
+      source: 'manual',
+      players: [...new Set([
+        ...(destination.manual?.players || []),
+        ...source.A.map((_, index) => `A${index}`),
+        ...source.B.map((_, index) => `B${index}`)
+      ])]
     }
   };
   ['hidden', 'visiblePlayers'].forEach((key) => {
@@ -1010,6 +1015,7 @@ function dot(ctx, v, q, p, color, hi, showName, alpha = 1, special = null, t = 0
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(t * 7);
+    ctx.globalAlpha = Math.max(0, Math.min(1, special.vfxIntensity ?? 1));
     ctx.strokeStyle = 'rgba(255,255,255,.9)';
     ctx.lineWidth = 2 * scale;
     ctx.setLineDash([5 * scale, 7 * scale]);
@@ -1064,13 +1070,14 @@ function subFx(ctx, D, v, t, edit, sel) {
     [['i', '\u25b2 ON', '#3ddc84'], ['o', '\u25bc OFF', '#ff5d5d']].forEach(([key, lab, c]) => {
       const playerId = key === 'o' ? s.o : s.i, m = k.movements?.[playerId], duration = m?.duration || k.subDuration || 2.4;
       const u = edit ? 1 : cl(t - k.t, 0, duration) / duration, eased = u * u * (3 - 2 * u);
+      const p = P(playerId);
       const goalkeeper = String(p.role || '').toUpperCase() === 'GK';
       const world = goalkeeper
         ? (key === 'o' ? m?.start : m?.end) || pos(D, playerId, tt)
         : m?.start && m?.end
         ? [m.start[0] + (m.end[0] - m.start[0]) * eased, m.start[1] + (m.end[1] - m.start[1]) * eased]
         : (key === 'o' ? bw : pos(D, s.i, tt));
-      const p = P(playerId), point = renderPlayerPosition(v, world, p), q = proj(v, point);
+      const point = renderPlayerPosition(v, world, p), q = proj(v, point);
       const scale = depthScale(v, point), r = 27 * (p.size || 1) * scale;
 
       ctx.strokeStyle = c; ctx.lineWidth = 7 * scale;
@@ -1179,6 +1186,7 @@ export function draw(ctx, D, t, edit, sel, se) {
   ui(ctx, D, t, edit, sel);
 
   ctx.save();
+  try {
   ctx.beginPath();
   ctx.rect(0, 0, W, H);
   ctx.clip();
@@ -1254,7 +1262,7 @@ export function draw(ctx, D, t, edit, sel, se) {
     if (activeSub?.subs?.some((s) => s.i === id || s.o === id)) al = 1;   // both walk at full opacity (the outgoing no longer fades before he reaches the bench)
 
     if (al > 0) {
-      const original = celebrationPosition(id);
+      const original = edit ? gp(cur, id) : celebrationPosition(id);
       if (!inView(v, original, 2.5)) return;
       const position = renderPlayerPosition(v, original, p);
       const nameOverride = s0.nameVisibility?.[id];
@@ -1287,7 +1295,7 @@ export function draw(ctx, D, t, edit, sel, se) {
   P('B', TB);
   P('A', TA);
 
-  const ballPosition = renderBallPosition(v, pos(D, 'ball', t)), bp = proj(v, ballPosition), ballScale = depthScale(v, ballPosition), br = 15 * ballScale;
+  const ballPosition = renderBallPosition(v, edit ? bAt(D, cur) : pos(D, 'ball', t)), bp = proj(v, ballPosition), ballScale = depthScale(v, ballPosition), br = 15 * ballScale;
   ctx.fillStyle = '#fff';
   ctx.beginPath();
   ctx.arc(bp[0], bp[1], br, 0, 7);
@@ -1299,7 +1307,9 @@ export function draw(ctx, D, t, edit, sel, se) {
 
   subFx(ctx, D, v, t, edit, sel);
 
+  } finally {
   ctx.restore();
+  }
 
   if (edit) {
     tx(

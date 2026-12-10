@@ -19,6 +19,8 @@
     "check:ball": "node scripts/check-ball-bounds.mjs",
     "check:motion": "node scripts/check-motion.mjs",
     "check:movement": "node scripts/check-movement.mjs",
+    "check:render": "node scripts/check-render.mjs",
+    "check:rules": "node scripts/check-rules.mjs",
     "case-study": "node scripts/case-study.mjs",
     "scenario:2-2": "node scripts/scenario-2-2.mjs"
   },

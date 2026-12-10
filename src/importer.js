@@ -1,5 +1,5 @@
 // Real match import (PitchAPI). Calls go through the Vite dev-server proxy (see vite.config.js).
-import { cl } from './engine.js';
+import { cl, inView, view } from './engine.js';
 import {
   benchFor,
   enforceProjectFormations,
@@ -20,17 +20,112 @@ import { buildPreset, outcomeBallPoint } from './presets.js';
 import { buildStarterLayout } from './lineupLayout.js';
 import { applyMovementEngine } from './movementEngine.js';
 import { applySpecialMoves } from './specialMoves.js';
-import { zoneFor } from './roleZones.js';
+import { getBakedPosition } from './motion.js';
+import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from './roleZones.js';
 
 // Passing simulation tuning
 export const MAX_SECONDS = 60;
 export const MAX_PLAYER_SPEED = 8;
 export const PRESS_DISTANCE = 0.65;
 export const DEFAULT_INITIAL_SEQUENCE_SECONDS = 3;
-const REPLAY_LIMIT = MAX_SECONDS - 1.2;
-const PASS_DEFAULTS = { goalPasses: 5, idlePasses: 4, idleGap: 3, dt: 0.9 };
+export const REPLAY_LIMIT = MAX_SECONDS - 1.2;
+export const PASS_DEFAULTS = { goalPasses: 5, idlePasses: 4, idleGap: 3, dt: 0.9 };
 
-function replayBudget(evs, htEvs, lastM) {
+function blendForwardPositions(teams, positions, sw, amount) {
+  if (amount <= 0) return positions;
+  const onPitch = (point) => point && point[0] >= 0 && point[0] <= 68 &&
+    point[1] >= 0 && point[1] <= 105 && Math.abs(point[0] - 65.5) > 1e-6;
+  ['A', 'B'].forEach((team) => {
+    const opponent = team === 'A' ? 'B' : 'A';
+    const defenderDepths = teams[opponent].players
+      .map((player, index) => player.role === 'DEF' && onPitch(positions[opponent][index])
+        ? positions[opponent][index] : null)
+      .filter(Boolean)
+      .map((point) => depthOf(team, point, sw))
+      .sort((left, right) => left - right);
+    if (!defenderDepths.length) return;
+    const defenderLine = defenderDepths[Math.floor(defenderDepths.length / 2)];
+    teams[team].players.forEach((player, index) => {
+      if (!/^(FWD|FW|ST|CF|W|SS|STRIKER|FORWARD|WINGER)$/.test(String(player.role || '').toUpperCase())) return;
+      const point = positions[team][index];
+      if (!onPitch(point)) return;
+      const current = pointTeamFrame(team, point, sw);
+      const startDepth = current[1];
+      const targetDepth = Math.max(startDepth, Math.min(98, defenderLine - 3));
+      const zone = zoneFor(player, team, teams[team].formation, sw);
+      const projected = projectIntoZone(zone, [current[0], startDepth + (targetDepth - startDepth) * amount]);
+      const world = pointWorld(team, projected, sw);
+      point[0] = world[0];
+      point[1] = world[1];
+    });
+  });
+  return positions;
+}
+
+export function ensureIdleKeyframes(D, blend = D?.meta?.idleForwardBlend ?? 0.65) {
+  if (!Array.isArray(D?.kfs) || !D.teams?.A?.players || !D.teams?.B?.players) return D;
+  const normalizeIdlePositions = (idle) => {
+    idle.zoneExempt = Object.fromEntries(
+      Object.entries(idle.zoneExempt || {}).filter(([, reason]) => reason === 'bench')
+    );
+    blendForwardPositions(D.teams, idle, !!idle.sw, cl(Number(blend), 0, 1));
+    ['A', 'B'].forEach((team) => {
+      D.teams[team].players.forEach((player, index) => {
+        const id = `${team}${index}`;
+        const point = idle[team]?.[index];
+        if (!point || idle.hidden?.includes(id) || idle.manual?.players?.includes(id) ||
+          idle.zoneExempt[id] === 'bench' || point[1] < 0 || point[1] > 105) return;
+        const zone = zoneFor(player, team, D.teams[team].formation, !!idle.sw);
+        const projected = projectIntoZone(zone, pointTeamFrame(team, point, !!idle.sw));
+        idle[team][index] = pointWorld(team, projected, !!idle.sw);
+      });
+    });
+  };
+  D.kfs.filter((frame) => frame.generated?.source === 'idle-event').forEach(normalizeIdlePositions);
+  const idleTargets = new Map();
+  D.kfs.forEach((frame, index) => {
+    const key = frame.preset?.group != null ? `preset:${frame.preset.group}` :
+      frame.evId != null ? `event:${frame.evId}` :
+        frame.subs?.length ? `sub:${frame.id}` :
+          frame.htSubs?.length ? `ht-sub:${frame.id}` :
+            frame.goalFor ? `goal:${frame.id}` : null;
+    if (key) idleTargets.set(key, index);
+  });
+  [...new Set(idleTargets.values())].sort((a, b) => b - a).forEach((eventIndex) => {
+    const resetIndex = D.kfs[eventIndex + 1]?.reset ? eventIndex + 1 : eventIndex;
+    const source = D.kfs[resetIndex];
+    if (D.kfs[resetIndex + 1]?.generated?.source === 'idle-event') return;
+    const next = D.kfs[resetIndex + 1];
+    const idle = structuredClone(source);
+    idle.id = Math.max(0, ...D.kfs.map((frame) => Number(frame.id) || 0)) + 1;
+    const gap = next ? Math.max(0, next.t - source.t) : 0.6;
+    idle.t = +(source.t + Math.min(gap / 2, Math.max(0.15, gap - 0.15))).toFixed(2);
+    idle.field = 'full';
+    idle.ball = [34, 52.5];
+    idle.actor = null;
+    idle.hold = null;
+    idle.movements = {};
+    idle.comment = { type: 'info', text: 'Players settle into shape before play resumes' };
+    idle.generated = { source: 'idle-event' };
+    idle.manual = {
+      modified: false,
+      source: 'idle-event',
+      ...(source.manual?.players?.length ? { players: [...source.manual.players] } : {})
+    };
+    idle.zoneExempt = Object.fromEntries(
+      Object.entries(source.zoneExempt || {}).filter(([, reason]) => reason === 'bench')
+    );
+    ['goalFor', 'og', 'pen', 'ev', 'evId', 'subs', 'htSubs', 'subAfter', 'subDuration',
+      'isolation', 'outcome', 'preset', 'narrated', 'initial', 'reset', 'instant',
+      'specials', 'lineupStart'].forEach((key) => delete idle[key]);
+    idle.instant = true;
+    normalizeIdlePositions(idle);
+    D.kfs.splice(resetIndex + 1, 0, idle);
+  });
+  return D;
+}
+
+function replayBudget(evs, htEvs, lastM, idleSequenceSeconds, minimumIdleShareSeconds) {
   const matchEvents = evs.filter((e) => !htEvs.includes(e));
   const goals = matchEvents.filter((e) => e.type === 'Goal' && e.detail !== 'Missed Penalty').length;
   const missed = matchEvents.filter((e) => e.type === 'Goal' && e.detail === 'Missed Penalty').length;
@@ -39,24 +134,28 @@ function replayBudget(evs, htEvs, lastM) {
   const subs = matchEvents.filter((e) => e.type === 'subst');
   const fixed = 3.6 + 2.5;
   let plan = { ...PASS_DEFAULTS };
+  plan.idlePasses = idleSequenceSeconds > 0
+    ? cl(Math.floor(idleSequenceSeconds / plan.dt), 1, PASS_DEFAULTS.idlePasses)
+    : 0;
+  plan.minimumIdleSeconds = idleSequenceSeconds > 0 ? minimumIdleShareSeconds : 0;
 
   const idleCost = (enabled, dt) => {
-    if (!enabled) return 0;
+    if (!enabled || plan.idlePasses <= 0) return 0;
     let prev = 0, count = 0, cost = 0;
     matchEvents.forEach((e) => {
       const eventM = e.half === 1 ? Math.min(e.m, 45) : e.m;
       if (eventM - prev >= plan.idleGap) {
         count = Math.min(plan.idlePasses, Math.max(3, Math.round((eventM - prev) / 4) + 2));
-        cost += 1.4 + count * dt;
+        cost += 1.4 + count * dt + plan.minimumIdleSeconds;
       }
       if (e.half === 2 && prev < 45) {
-        if (45 - prev >= plan.idleGap) cost += 1.4 + Math.min(plan.idlePasses, Math.max(3, Math.round((45 - prev) / 4) + 2)) * dt;
+        if (45 - prev >= plan.idleGap) cost += 1.4 + Math.min(plan.idlePasses, Math.max(3, Math.round((45 - prev) / 4) + 2)) * dt + plan.minimumIdleSeconds;
         prev = 45;
       }
       prev = Math.max(prev, eventM);
     });
     const tail = Math.max(0, lastM - 1 - prev);
-    if (tail >= plan.idleGap) cost += 1.4 + Math.min(plan.idlePasses, Math.max(3, Math.round(tail / 4) + 2)) * dt;
+    if (tail >= plan.idleGap) cost += 1.4 + Math.min(plan.idlePasses, Math.max(3, Math.round(tail / 4) + 2)) * dt + plan.minimumIdleSeconds;
     return cost;
   };
 
@@ -85,10 +184,6 @@ function replayBudget(evs, htEvs, lastM) {
   const total = (p, dt, gap, idle) =>
     fixed + eventCost(p, dt, gap) + idleCost(idle, dt);
 
-  if (total(plan.goalPasses, plan.dt, 0, true) > REPLAY_LIMIT) {
-    plan.idlePasses = 0;
-    plan.idleGap = Infinity;
-  }
   while (total(plan.goalPasses, plan.dt, 0, false) > REPLAY_LIMIT && plan.goalPasses > 4) {
     plan.goalPasses--;
   }
@@ -104,6 +199,15 @@ function replayBudget(evs, htEvs, lastM) {
     }
   } else {
     plan.mergeSubGap = 0;
+  }
+  while (plan.idlePasses > 1 && total(plan.goalPasses, plan.dt, plan.mergeSubGap || 0, true) > REPLAY_LIMIT) {
+    plan.idlePasses--;
+  }
+  if (plan.idlePasses > 0 && total(plan.goalPasses, plan.dt, plan.mergeSubGap || 0, true) > REPLAY_LIMIT) {
+    const gapOptions = [4, 5, 7, 10, 15, Infinity];
+    plan.idleGap = gapOptions.find((gap) =>
+      total(plan.goalPasses, plan.dt, gap, true) <= REPLAY_LIMIT
+    ) ?? Infinity;
   }
   return plan;
 }
@@ -456,7 +560,14 @@ function substituteRole(player, warnings, teamName) {
 }
 
 export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, options = {}) {
-  const initialSequenceSeconds = cl(Number(options.initialSequenceSeconds ?? DEFAULT_INITIAL_SEQUENCE_SECONDS), 1, 15);
+  const requestedOpeningSeconds = Number(options.initialSequenceSeconds ?? DEFAULT_INITIAL_SEQUENCE_SECONDS);
+  const requestedPassCount = options.initialPassCount ??
+    Math.max(3, Math.round(Number.isFinite(requestedOpeningSeconds) ? requestedOpeningSeconds : DEFAULT_INITIAL_SEQUENCE_SECONDS));
+  const initialPassCount = cl(Math.round(Number(requestedPassCount)), 3, 7);
+  const initialSequenceSeconds = cl(Number.isFinite(requestedOpeningSeconds) ? requestedOpeningSeconds : DEFAULT_INITIAL_SEQUENCE_SECONDS, initialPassCount * 0.6, 15);
+  const idleSequenceSeconds = cl(Number(options.idleSequenceSeconds ?? 3), 0, 20);
+  const minimumIdleShareSeconds = cl(Number(options.idleMinimumShareSeconds ?? 0.5), 0, 5);
+  const idleForwardBlend = cl(Number(options.idleForwardBlend ?? 0.65), 0, 1);
   const hid = fx.teams.home.id;
 
   const L = {
@@ -647,7 +758,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
   );
 
   const lastM = Math.max(90, ...evs.filter((e) => e.half === 2).map((e) => e.m));
-  const passPlan = replayBudget(evs, htEvs, lastM);
+  const passPlan = replayBudget(evs, htEvs, lastM, idleSequenceSeconds, minimumIdleShareSeconds);
 
   const score = [0, 0];
   const kfs = [];
@@ -823,7 +934,6 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
 
   const atkOf = (field) => attackerForField(field, swapped);
   const fieldOf = (atk) => fieldForAttacker(atk, swapped);
-
   const midOf = (k) => {
     let best = 1;
     let bd = 1e9;
@@ -1028,6 +1138,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
           const q = pos[atk][i];
           q[1] = yAtDepth(atk, cl(depthOf(atk, q, swapped) + 3 + progress * 3, 54, 89), swapped);
         });
+      if (generatedSource === 'time-filler') blendForwardPositions(teams, pos, swapped, idleForwardBlend);
       const movements = {};
 
       ball = [
@@ -1074,22 +1185,23 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
               : 'B'
           );
 
-      go(fieldOf(atk), m0);
+      go('full', m0);
 
       emitChain(
         atk,
         pickChain(
           atk,
-          cl(Math.round(gap / 4) + 2, 3, passPlan.idlePasses),
+          Math.min(passPlan.idlePasses, Math.max(1, Math.round(gap / 4) + 2)),
           Math.floor(m0 * 7)
         ),
         m0,
-        Math.max(m0, targetM - 1.6),
+        Math.max(m0, targetM - passPlan.minimumIdleSeconds),
         6,
         16,
         `${name[atk]} keep the ball and look for an opening`,
         passPlan.dt,
-        'time-filler'
+        'time-filler',
+        'full'
       );
     }
 
@@ -1257,8 +1369,17 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       .join(', ')
       .slice(0, 110);
 
+    const lineupStart = K(0.1, 45, 'full', copy(), {
+      half: 2,
+      lineupStart: true,
+      reset: true,
+      instant: true,
+      ball: [34, 52.5],
+      comment: { type: 'info', text: 'Second-half starting formation' }
+    });
     const rk = K(1.8, 45, 'full', restart, {
       ph: 'H2',
+      kickoff: true,
 
       instant: true,
 
@@ -1273,6 +1394,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
         : {}),
       actor: awayForward == null ? null : P('B', awayForward),
       hold: awayForward == null ? null : P('B', awayForward),
+      ...(awayForward == null ? {} : { zoneExempt: { [P('B', awayForward)]: 'kickoff' } }),
 
       comment: made.length
         ? {
@@ -1287,7 +1409,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     });
 
     const h2Early = evs.find((e) => e.half === 2 && e.m >= 45 && e.m <= 48);
-    const h2InitialCount = Math.max(1, Math.round(initialSequenceSeconds));
+    const h2InitialCount = initialPassCount;
     const h2Chain = pickChain('B', h2InitialCount, 4500 + evs.length, null, awayForward ?? gk.B);
     if (awayForward != null && h2Chain.length === h2InitialCount) {
       emitChain('B', h2Chain, 45, h2Early ? h2Early.m : 45 + initialSequenceSeconds, 6, 14,
@@ -1301,7 +1423,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
 
     made.forEach((s) => {
       teams[s.k].players[s.o].leave = hk.id;
-      teams[s.k].players[s.i].join = rk.id;
+      teams[s.k].players[s.i].join = lineupStart.id;
     });
   };
 
@@ -1309,22 +1431,32 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
 
   const homeForward = forwardOf('A');
   ball = [34, 52.5];
+  K(0, 0, 'full', copy(), {
+    lineupStart: true,
+    half: 1,
+    reset: true,
+    instant: true,
+    ball: [34, 52.5],
+    comment: { type: 'info', text: 'First-half starting formation' }
+  });
   const kickoff = copy();
   if (homeForward != null) kickoff.A[homeForward] = [34, 52.5];
-
-  K(0, 0, 'full', kickoff, {
+  K(0.1, 0, 'full', kickoff, {
     actor: homeForward == null ? null : P('A', homeForward),
     hold: homeForward == null ? null : P('A', homeForward),
     ball: [34, 52.5],
+    instant: true,
+    ...(homeForward == null ? {} : { zoneExempt: { [P('A', homeForward)]: 'kickoff' } }),
     comment: {
       type: 'info',
       text: `Kick-off: ${name.A} (${L.A.formation}) v ${name.B} (${L.B.formation})`
     },
+    kickoff: true,
     initial: true,
     half: 1
   });
   const firstRealEvent = evs.find((e) => e.m <= 3 && ['Goal', 'Card', 'subst'].includes(e.type));
-  const initialCount = Math.max(1, Math.round(initialSequenceSeconds));
+  const initialCount = initialPassCount;
   const homeKickoff = pickChain('A', initialCount, 17, null, homeForward);
   if (homeForward != null && homeKickoff.length === initialCount) {
     emitChain('A', homeKickoff, 0, firstRealEvent ? firstRealEvent.m : initialSequenceSeconds,
@@ -1846,26 +1978,40 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
   });
 
   ensureFormationResetKeyframes({ teams, kfs });
+  ensureIdleKeyframes({ teams, kfs, meta: { idleForwardBlend } }, idleForwardBlend);
 
   if (kfs.at(-1).t > REPLAY_LIMIT) {
-    const gaps = kfs.slice(1).map((kf, i) => kf.t - kfs[i].t);
-    const minimum = gaps.length * 0.1;
-    if (minimum > REPLAY_LIMIT) {
-      throw new Error(`Replay has ${kfs.length} keyframes; the 60 s limit cannot preserve 0.1 s gaps.`);
+    const gapFloors = () => kfs.slice(1).map((frame, index) =>
+      frame.generated?.source === 'time-filler' || frame.generated?.source === 'stat-filler' ||
+      frame.generated?.source === 'idle-event' ||
+      kfs[index].generated?.source === 'time-filler' ||
+      kfs[index].generated?.source === 'stat-filler' ||
+      kfs[index].generated?.source === 'idle-event'
+        ? 0.3 : 0.1
+    );
+    let floors = gapFloors();
+    while (floors.reduce((sum, value) => sum + value, 0) > REPLAY_LIMIT) {
+      const fillerIndex = kfs.findIndex((frame) => frame.generated?.source === 'time-filler');
+      if (fillerIndex < 0) break;
+      kfs.splice(fillerIndex, 1);
+      floors = gapFloors();
     }
-    const flexible = Math.max(0.1, gaps.reduce((sum, gap) => sum + gap - 0.1, 0));
-    const factor = Math.max(0, (REPLAY_LIMIT - minimum) / flexible);
-    let t = 0;
+    const minimum = Math.round(floors.reduce((sum, value) => sum + value, 0) * 10);
+    const limitTicks = Math.round(REPLAY_LIMIT * 10);
+    if (minimum > limitTicks) {
+      throw new Error(`Replay has ${kfs.length} keyframes; the 60 s limit cannot preserve protected event spacing.`);
+    }
+    const gaps = kfs.slice(1).map((kf, index) => Math.max(0, Math.round((kf.t - kfs[index].t) * 10)));
+    const floorsTicks = floors.map((value) => Math.round(value * 10));
+    const flexible = gaps.reduce((sum, gap, index) => sum + Math.max(0, gap - floorsTicks[index]), 0);
+    const available = limitTicks - minimum;
+    const factor = flexible ? Math.min(1, available / flexible) : 0;
+    let elapsed = 0;
     kfs[0].t = 0;
-    gaps.forEach((gap, i) => {
-      t += Math.max(0.1, +(0.1 + Math.max(0, gap - 0.1) * factor).toFixed(1));
-      kfs[i + 1].t = +t.toFixed(1);
+    gaps.forEach((gap, index) => {
+      elapsed += floorsTicks[index] + Math.floor(Math.max(0, gap - floorsTicks[index]) * factor);
+      kfs[index + 1].t = +(elapsed / 10).toFixed(1);
     });
-    while (kfs.at(-1).t > REPLAY_LIMIT) {
-      const i = gaps.findIndex((_, n) => kfs[n + 1].t - kfs[n].t > 0.1);
-      if (i < 0) break;
-      for (let j = i + 1; j < kfs.length; j++) kfs[j].t = +(kfs[j].t - 0.1).toFixed(1);
-    }
   }
 
   const keyframeIndex = new Map(kfs.map((kf, i) => [kf.id, i]));
@@ -1883,11 +2029,18 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       fit: 'stretch',
       bigLabel: 'Corners',
       fieldSemantics: 2,
+      initialSequenceSeconds,
+      initialPassCount,
+      idleForwardBlend,
+      autoFitOnSimulate: false,
+      idleSequenceSeconds,
+      idleMinimumShareSeconds: minimumIdleShareSeconds,
       simulationFrameVisibility: {
         firstHalfOpening: true,
         secondHalfOpening: true,
         goals: true,
-        fittingIdle: true
+        fittingIdle: true,
+        eventIdle: true
       },
       lineupWarnings,
       formationLayoutVersion: 1,
@@ -1922,19 +2075,42 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
   };
   applyMovementEngine(project, { dt: 0.1, seed: Number(project.match?.id || 0) });
   applySpecialMoves(project);
-  applyMovementEngine(project, { dt: 0.1, seed: Number(project.match?.id || 0) });
-  project.kfs.forEach((kf) => {
+  const visibilityGroups = new Map();
+  project.kfs.forEach((kf, kfIndex) => {
+    const group = kf.preset?.group || kf.evId || (kf.goalFor ? `goal:${kf.minute}` : null);
+    if (group) {
+      const state = visibilityGroups.get(group) || { indexes: [], needsFull: false };
+      state.indexes.push(kf);
+      if (kf.field === 'full') state.needsFull = true;
+      visibilityGroups.set(group, state);
+    }
     if (kf.field === 'full') return;
-    const visibleY = kf.field === 'away' ? [52.5, 105] : [0, 52.5];
+    const camera = view(kf.field, project.meta?.fit, !!kf.sw);
     const requiredIds = [...new Set([kf.actor, kf.hold].filter(Boolean))];
-    if (requiredIds.some((id) => {
-      const point = kf[id[0]]?.[+id.slice(1)];
-      return !point || point[1] < visibleY[0] || point[1] > visibleY[1];
-    })) kf.field = 'full';
+    const hiddenFromCamera = requiredIds.some((id) => {
+      const endTime = project.kfs[kfIndex + 1]?.t ?? kf.t;
+      const sampleCount = Math.ceil(Math.max(0, endTime - kf.t) * 30);
+      for (let sample = 0; sample <= sampleCount; sample++) {
+        const time = Math.min(endTime, kf.t + sample / 30);
+        const point = getBakedPosition(project, id, time) || kf[id[0]]?.[+id.slice(1)];
+        if (!point || !inView(camera, point, 2.5)) return true;
+      }
+      return false;
+    });
+    if (hiddenFromCamera) {
+      const state = group ? visibilityGroups.get(group) : null;
+      if (state) state.needsFull = true;
+      else kf.field = 'full';
+    }
   });
-  return enforceProjectFormations(project, {
+  visibilityGroups.forEach(({ indexes, needsFull }) => {
+    if (needsFull) indexes.forEach((kf) => { kf.field = 'full'; });
+  });
+  enforceProjectFormations(project, {
     markManual: false,
     preserveEventPlayers: true,
     preserveManualPlayers: true
   });
+  ensureIdleKeyframes(project);
+  return project;
 }

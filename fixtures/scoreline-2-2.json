@@ -9,9 +9,15 @@
     "motion": {
       "spinEnabled": false
     },
+    "initialPassCount": 3,
+    "idleForwardBlend": 0.65,
+    "autoFitOnSimulate": false,
     "simulationFrameVisibility": {
+      "firstHalfOpening": true,
+      "secondHalfOpening": true,
       "goals": true,
-      "fittingIdle": true
+      "fittingIdle": true,
+      "eventIdle": true
     }
   },
   "events": [
@@ -387,13 +393,16 @@
       ],
       "ball": [
         34,
-        38
+        52.5
       ],
-      "hold": "A6",
-      "actor": "A6",
+      "hold": null,
+      "actor": null,
+      "lineupStart": true,
+      "reset": true,
+      "instant": true,
       "comment": {
         "type": "info",
-        "text": "Kick-off · all role lines in formation"
+        "text": "First-half starting lineup · full view"
       },
       "hidden": [],
       "visiblePlayers": [
@@ -426,7 +435,493 @@
     },
     {
       "id": 2,
-      "t": 6.27,
+      "t": 0.55,
+      "minute": 0,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "1H",
+      "half": 1,
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        34,
+        38
+      ],
+      "hold": "A6",
+      "actor": "A6",
+      "initial": true,
+      "comment": {
+        "type": "pass",
+        "text": "Opening pass 1 · Northbridge Midfielder 7"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario-opening"
+      }
+    },
+    {
+      "id": 3,
+      "t": 1.1,
+      "minute": 0,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "1H",
+      "half": 1,
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        48,
+        42
+      ],
+      "hold": "A7",
+      "actor": "A7",
+      "initial": true,
+      "comment": {
+        "type": "pass",
+        "text": "Opening pass 2 · Northbridge Midfielder 8"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario-opening"
+      }
+    },
+    {
+      "id": 4,
+      "t": 1.65,
+      "minute": 0,
+      "score": [
+        0,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "1H",
+      "half": 1,
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "ball": [
+        14,
+        76
+      ],
+      "hold": "A8",
+      "actor": "A8",
+      "initial": true,
+      "comment": {
+        "type": "pass",
+        "text": "Opening pass 3 · Northbridge Forward 9"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario-opening"
+      }
+    },
+    {
+      "id": 5,
+      "t": 7.92,
       "minute": 18,
       "score": [
         0,
@@ -482,15 +977,15 @@
           38
         ],
         [
-          32,
+          14,
           54
         ],
         [
-          24,
+          34,
           54
         ],
         [
-          18,
+          14,
           54
         ],
         [
@@ -504,11 +999,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -516,7 +1011,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -687,28 +1182,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "setup"
+        "role": "setup",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -716,13 +1210,15 @@
         "B9",
         "B10"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 3,
-      "t": 7.38,
+      "id": 6,
+      "t": 9.03,
       "minute": 18,
       "score": [
         0,
@@ -778,11 +1274,11 @@
           38
         ],
         [
-          32,
+          22,
           57.4
         ],
         [
-          24,
+          30,
           58.6
         ],
         [
@@ -800,11 +1296,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -812,7 +1308,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -911,28 +1407,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -940,13 +1435,15 @@
         "B9",
         "B10"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 4,
-      "t": 8.48,
+      "id": 7,
+      "t": 10.13,
       "minute": 18,
       "score": [
         0,
@@ -1002,11 +1499,11 @@
           38
         ],
         [
-          32,
+          30,
           60.8
         ],
         [
-          24,
+          26,
           63.2
         ],
         [
@@ -1024,11 +1521,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -1036,7 +1533,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -1135,28 +1632,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -1164,13 +1660,15 @@
         "B9",
         "B10"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 5,
-      "t": 9.59,
+      "id": 8,
+      "t": 11.24,
       "minute": 18,
       "score": [
         0,
@@ -1248,11 +1746,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -1260,7 +1758,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -1359,28 +1857,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -1388,13 +1885,15 @@
         "B9",
         "B10"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 6,
-      "t": 10.7,
+      "id": 9,
+      "t": 12.35,
       "minute": 18,
       "score": [
         0,
@@ -1472,11 +1971,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -1484,7 +1983,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -1583,28 +2082,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -1612,13 +2110,15 @@
         "B9",
         "B10"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 7,
-      "t": 11.8,
+      "id": 10,
+      "t": 13.45,
       "minute": 18,
       "score": [
         0,
@@ -1696,11 +2196,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -1708,7 +2208,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -1807,28 +2307,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -1836,13 +2335,15 @@
         "B9",
         "B10"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 8,
-      "t": 12.4,
+      "id": 11,
+      "t": 14.05,
       "minute": 18,
       "score": [
         0,
@@ -1920,11 +2421,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -1932,7 +2433,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -1994,28 +2495,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "finish"
+        "role": "finish",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -2023,13 +2523,15 @@
         "B9",
         "B10"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 9,
-      "t": 13,
+      "id": 12,
+      "t": 14.65,
       "minute": 18,
       "score": [
         1,
@@ -2107,11 +2609,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -2119,7 +2621,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -2181,30 +2683,29 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "finish"
+        "role": "finish",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
       "goalFor": "A",
       "outcome": "goal",
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -2212,14 +2713,16 @@
         "B9",
         "B10"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       },
       "evId": 1
     },
     {
-      "id": 10,
-      "t": 13.6,
+      "id": 13,
+      "t": 15.25,
       "minute": 18,
       "score": [
         1,
@@ -2379,8 +2882,176 @@
       }
     },
     {
-      "id": 11,
-      "t": 19.33,
+      "id": 48,
+      "t": 18.12,
+      "minute": 18,
+      "score": [
+        1,
+        0
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "1H",
+      "half": 1,
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          79.9
+        ],
+        [
+          34,
+          80.6
+        ],
+        [
+          54,
+          79.9
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          25.099999999999994
+        ],
+        [
+          34,
+          24.400000000000006
+        ],
+        [
+          14,
+          25.099999999999994
+        ]
+      ],
+      "ball": [
+        34,
+        52.5
+      ],
+      "hold": null,
+      "comment": {
+        "type": "info",
+        "text": "Players settle into shape before play resumes"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "idle-event"
+      },
+      "actor": null,
+      "movements": {},
+      "manual": {
+        "modified": false,
+        "source": "idle-event"
+      },
+      "zoneExempt": {},
+      "instant": true
+    },
+    {
+      "id": 14,
+      "t": 20.98,
       "minute": 41,
       "score": [
         1,
@@ -2424,7 +3095,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -2486,15 +3157,15 @@
           51
         ],
         [
-          44,
+          34,
           51
         ],
         [
-          18,
+          14,
           51
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -2641,17 +3312,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "setup"
+        "role": "setup",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -2663,20 +3338,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 12,
-      "t": 20.43,
+      "id": 15,
+      "t": 22.08,
       "minute": 41,
       "score": [
         1,
@@ -2720,7 +3392,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -2782,7 +3454,7 @@
           47.6
         ],
         [
-          44,
+          30,
           46.4
         ],
         [
@@ -2790,7 +3462,7 @@
           43.6
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -2865,17 +3537,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -2887,20 +3563,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 13,
-      "t": 21.54,
+      "id": 16,
+      "t": 23.19,
       "minute": 41,
       "score": [
         1,
@@ -2944,7 +3617,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -3006,7 +3679,7 @@
           44.2
         ],
         [
-          44,
+          26,
           41.8
         ],
         [
@@ -3014,7 +3687,7 @@
           36.2
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -3089,17 +3762,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -3111,20 +3788,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 14,
-      "t": 22.65,
+      "id": 17,
+      "t": 24.3,
       "minute": 41,
       "score": [
         1,
@@ -3168,7 +3842,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -3226,19 +3900,19 @@
           67
         ],
         [
-          36,
+          38,
           40.8
         ],
         [
-          44,
+          22,
           37.2
         ],
         [
           26,
-          28.799999999999997
+          28.8
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -3313,17 +3987,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -3335,20 +4013,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 15,
-      "t": 23.75,
+      "id": 18,
+      "t": 25.4,
       "minute": 41,
       "score": [
         1,
@@ -3392,7 +4067,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -3450,19 +4125,19 @@
           67
         ],
         [
-          36,
-          37.400000000000006
+          46,
+          37.4
         ],
         [
-          44,
+          18,
           32.599999999999994
         ],
         [
           30,
-          21.400000000000006
+          21.4
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -3537,17 +4212,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -3559,20 +4238,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 16,
-      "t": 24.86,
+      "id": 19,
+      "t": 26.51,
       "minute": 41,
       "score": [
         1,
@@ -3616,7 +4292,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -3674,11 +4350,11 @@
           67
         ],
         [
-          36,
+          54,
           34
         ],
         [
-          44,
+          14,
           28
         ],
         [
@@ -3686,7 +4362,7 @@
           14
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -3761,17 +4437,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -3783,20 +4463,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 17,
-      "t": 25.46,
+      "id": 20,
+      "t": 27.11,
       "minute": 41,
       "score": [
         1,
@@ -3840,7 +4517,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -3898,11 +4575,11 @@
           67
         ],
         [
-          36,
+          54,
           34
         ],
         [
-          44,
+          14,
           28
         ],
         [
@@ -3910,7 +4587,7 @@
           14
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -3948,17 +4625,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "finish"
+        "role": "finish",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -3970,20 +4651,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 18,
-      "t": 26.06,
+      "id": 21,
+      "t": 27.71,
       "minute": 41,
       "score": [
         1,
@@ -4027,7 +4705,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -4085,11 +4763,11 @@
           67
         ],
         [
-          36,
+          54,
           34
         ],
         [
-          44,
+          14,
           28
         ],
         [
@@ -4097,7 +4775,7 @@
           14
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -4135,19 +4813,23 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "finish"
+        "role": "finish",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
       "goalFor": "B",
       "outcome": "goal",
-      "hidden": [],
-      "ph": "1H",
-      "half": 1,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -4159,21 +4841,18 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "1H",
+      "half": 1,
       "generated": {
         "source": "preset"
       },
       "evId": 2
     },
     {
-      "id": 19,
-      "t": 26.66,
+      "id": 22,
+      "t": 28.31,
       "minute": 45,
       "score": [
         1,
@@ -4333,8 +5012,176 @@
       }
     },
     {
-      "id": 20,
-      "t": 27.26,
+      "id": 47,
+      "t": 28.61,
+      "minute": 45,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "HT",
+      "half": 1,
+      "field": "full",
+      "sw": false,
+      "A": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          79.9
+        ],
+        [
+          34,
+          80.6
+        ],
+        [
+          54,
+          79.9
+        ]
+      ],
+      "B": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          25.099999999999994
+        ],
+        [
+          34,
+          24.400000000000006
+        ],
+        [
+          14,
+          25.099999999999994
+        ]
+      ],
+      "ball": [
+        34,
+        52.5
+      ],
+      "hold": null,
+      "comment": {
+        "type": "info",
+        "text": "Players settle into shape before play resumes"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "idle-event"
+      },
+      "actor": null,
+      "movements": {},
+      "manual": {
+        "modified": false,
+        "source": "idle-event"
+      },
+      "zoneExempt": {},
+      "instant": true
+    },
+    {
+      "id": 23,
+      "t": 28.91,
       "minute": 45,
       "score": [
         1,
@@ -4460,9 +5307,11 @@
       ],
       "hold": null,
       "reset": true,
+      "lineupStart": true,
+      "instant": true,
       "comment": {
         "type": "info",
-        "text": "Second-half kick-off · sides switched"
+        "text": "Second-half starting lineup · sides switched"
       },
       "hidden": [],
       "visiblePlayers": [
@@ -4494,8 +5343,494 @@
       }
     },
     {
-      "id": 21,
-      "t": 32.99,
+      "id": 24,
+      "t": 29.46,
+      "minute": 45,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "H2",
+      "half": 2,
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        34,
+        38
+      ],
+      "hold": "B6",
+      "actor": "B6",
+      "initial": true,
+      "comment": {
+        "type": "pass",
+        "text": "Opening pass 1 · Riverside Midfielder 7"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario-opening"
+      }
+    },
+    {
+      "id": 25,
+      "t": 30.01,
+      "minute": 45,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "H2",
+      "half": 2,
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        48,
+        42
+      ],
+      "hold": "B7",
+      "actor": "B7",
+      "initial": true,
+      "comment": {
+        "type": "pass",
+        "text": "Opening pass 2 · Riverside Midfielder 8"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario-opening"
+      }
+    },
+    {
+      "id": 26,
+      "t": 30.56,
+      "minute": 45,
+      "score": [
+        1,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "H2",
+      "half": 2,
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          29
+        ],
+        [
+          34,
+          27
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          76
+        ],
+        [
+          34,
+          78
+        ],
+        [
+          54,
+          76
+        ]
+      ],
+      "ball": [
+        14,
+        76
+      ],
+      "hold": "B8",
+      "actor": "B8",
+      "initial": true,
+      "comment": {
+        "type": "pass",
+        "text": "Opening pass 3 · Riverside Forward 9"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "scenario-opening"
+      }
+    },
+    {
+      "id": 27,
+      "t": 36.29,
       "minute": 62,
       "score": [
         1,
@@ -4555,15 +5890,15 @@
           51
         ],
         [
-          44,
+          34,
           51
         ],
         [
-          18,
+          14,
           51
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -4585,7 +5920,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -4756,28 +6091,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "setup"
+        "role": "setup",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -4785,13 +6119,15 @@
         "B9",
         "B10"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 22,
-      "t": 34.09,
+      "id": 28,
+      "t": 37.39,
       "minute": 62,
       "score": [
         1,
@@ -4851,7 +6187,7 @@
           47.6
         ],
         [
-          44,
+          30,
           46.4
         ],
         [
@@ -4859,7 +6195,7 @@
           43.6
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -4881,7 +6217,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -4980,28 +6316,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -5009,13 +6344,15 @@
         "B9",
         "B10"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 23,
-      "t": 35.2,
+      "id": 29,
+      "t": 38.5,
       "minute": 62,
       "score": [
         1,
@@ -5075,7 +6412,7 @@
           44.2
         ],
         [
-          44,
+          26,
           41.8
         ],
         [
@@ -5083,7 +6420,7 @@
           36.2
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -5105,7 +6442,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -5204,28 +6541,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -5233,13 +6569,15 @@
         "B9",
         "B10"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 24,
-      "t": 36.31,
+      "id": 30,
+      "t": 39.61,
       "minute": 62,
       "score": [
         1,
@@ -5295,19 +6633,19 @@
           67
         ],
         [
-          36,
+          38,
           40.8
         ],
         [
-          44,
+          22,
           37.2
         ],
         [
           26,
-          28.799999999999997
+          28.8
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -5329,7 +6667,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -5428,28 +6766,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -5457,13 +6794,15 @@
         "B9",
         "B10"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 25,
-      "t": 37.41,
+      "id": 31,
+      "t": 40.71,
       "minute": 62,
       "score": [
         1,
@@ -5519,19 +6858,19 @@
           67
         ],
         [
-          36,
-          37.400000000000006
+          46,
+          37.4
         ],
         [
-          44,
+          18,
           32.599999999999994
         ],
         [
           30,
-          21.400000000000006
+          21.4
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -5553,7 +6892,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -5652,28 +6991,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -5681,13 +7019,15 @@
         "B9",
         "B10"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 26,
-      "t": 38.52,
+      "id": 32,
+      "t": 41.82,
       "minute": 62,
       "score": [
         1,
@@ -5743,11 +7083,11 @@
           67
         ],
         [
-          36,
+          54,
           34
         ],
         [
-          44,
+          14,
           28
         ],
         [
@@ -5755,7 +7095,7 @@
           14
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -5777,7 +7117,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -5876,28 +7216,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -5905,13 +7244,15 @@
         "B9",
         "B10"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 27,
-      "t": 39.12,
+      "id": 33,
+      "t": 42.42,
       "minute": 62,
       "score": [
         1,
@@ -5967,11 +7308,11 @@
           67
         ],
         [
-          36,
+          54,
           34
         ],
         [
-          44,
+          14,
           28
         ],
         [
@@ -5979,7 +7320,7 @@
           14
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -6001,7 +7342,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -6063,28 +7404,27 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "finish"
+        "role": "finish",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -6092,13 +7432,15 @@
         "B9",
         "B10"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 28,
-      "t": 39.72,
+      "id": 34,
+      "t": 43.02,
       "minute": 62,
       "score": [
         2,
@@ -6154,11 +7496,11 @@
           67
         ],
         [
-          36,
+          54,
           34
         ],
         [
-          44,
+          14,
           28
         ],
         [
@@ -6166,7 +7508,7 @@
           14
         ],
         [
-          24,
+          54,
           51
         ]
       ],
@@ -6188,7 +7530,7 @@
           38
         ],
         [
-          48,
+          46,
           40
         ],
         [
@@ -6250,30 +7592,29 @@
           "scorer": "A9",
           "outcome": "goal"
         },
-        "role": "finish"
+        "role": "finish",
+        "participants": {
+          "A5": true,
+          "A7": true,
+          "A8": true,
+          "A9": true,
+          "A10": true,
+          "B0": true,
+          "B1": true,
+          "B2": true,
+          "B3": true,
+          "B4": true
+        }
       },
       "goalFor": "A",
       "outcome": "goal",
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
+      "hidden": [
         "A0",
         "A1",
         "A2",
         "A3",
         "A4",
-        "A5",
         "A6",
-        "A7",
-        "A8",
-        "A9",
-        "A10",
-        "B0",
-        "B1",
-        "B2",
-        "B3",
-        "B4",
         "B5",
         "B6",
         "B7",
@@ -6281,14 +7622,16 @@
         "B9",
         "B10"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       },
       "evId": 3
     },
     {
-      "id": 29,
-      "t": 40.32,
+      "id": 35,
+      "t": 43.62,
       "minute": 62,
       "score": [
         2,
@@ -6448,8 +7791,176 @@
       }
     },
     {
-      "id": 30,
-      "t": 46.59,
+      "id": 46,
+      "t": 46.75,
+      "minute": 62,
+      "score": [
+        2,
+        1
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "ph": "H2",
+      "half": 2,
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          58,
+          81
+        ],
+        [
+          43,
+          85
+        ],
+        [
+          25,
+          85
+        ],
+        [
+          10,
+          81
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          25.099999999999994
+        ],
+        [
+          34,
+          24.400000000000006
+        ],
+        [
+          14,
+          25.099999999999994
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          20,
+          42
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          48,
+          42
+        ],
+        [
+          14,
+          79.9
+        ],
+        [
+          34,
+          80.6
+        ],
+        [
+          54,
+          79.9
+        ]
+      ],
+      "ball": [
+        34,
+        52.5
+      ],
+      "hold": null,
+      "comment": {
+        "type": "info",
+        "text": "Players settle into shape before play resumes"
+      },
+      "hidden": [],
+      "visiblePlayers": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6",
+        "B7",
+        "B8",
+        "B9",
+        "B10"
+      ],
+      "generated": {
+        "source": "idle-event"
+      },
+      "actor": null,
+      "movements": {},
+      "manual": {
+        "modified": false,
+        "source": "idle-event"
+      },
+      "zoneExempt": {},
+      "instant": true
+    },
+    {
+      "id": 36,
+      "t": 49.89,
       "minute": 84,
       "score": [
         2,
@@ -6481,11 +7992,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -6493,7 +8004,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -6551,15 +8062,15 @@
           38
         ],
         [
-          32,
+          14,
           54
         ],
         [
-          24,
+          34,
           54
         ],
         [
-          18,
+          14,
           54
         ],
         [
@@ -6710,17 +8221,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "setup"
+        "role": "setup",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -6732,20 +8247,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 31,
-      "t": 47.7,
+      "id": 37,
+      "t": 51,
       "minute": 84,
       "score": [
         2,
@@ -6777,11 +8289,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -6789,7 +8301,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -6847,11 +8359,11 @@
           38
         ],
         [
-          32,
+          22,
           57.4
         ],
         [
-          24,
+          30,
           58.6
         ],
         [
@@ -6934,17 +8446,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -6956,20 +8472,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 32,
-      "t": 48.8,
+      "id": 38,
+      "t": 52.1,
       "minute": 84,
       "score": [
         2,
@@ -7001,11 +8514,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -7013,7 +8526,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -7071,11 +8584,11 @@
           38
         ],
         [
-          32,
+          30,
           60.8
         ],
         [
-          24,
+          26,
           63.2
         ],
         [
@@ -7158,17 +8671,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -7180,20 +8697,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 33,
-      "t": 49.91,
+      "id": 39,
+      "t": 53.21,
       "minute": 84,
       "score": [
         2,
@@ -7225,11 +8739,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -7237,7 +8751,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -7382,17 +8896,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -7404,20 +8922,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 34,
-      "t": 51.02,
+      "id": 40,
+      "t": 54.32,
       "minute": 84,
       "score": [
         2,
@@ -7449,11 +8964,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -7461,7 +8976,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -7606,17 +9121,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -7628,20 +9147,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 35,
-      "t": 52.12,
+      "id": 41,
+      "t": 55.42,
       "minute": 84,
       "score": [
         2,
@@ -7673,11 +9189,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -7685,7 +9201,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -7830,17 +9346,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "delivery"
+        "role": "delivery",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -7852,20 +9372,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 36,
-      "t": 52.72,
+      "id": 42,
+      "t": 56.02,
       "minute": 84,
       "score": [
         2,
@@ -7897,11 +9414,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -7909,7 +9426,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -8017,17 +9534,21 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "finish"
+        "role": "finish",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -8039,20 +9560,17 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       }
     },
     {
-      "id": 37,
-      "t": 53.32,
+      "id": 43,
+      "t": 56.62,
       "minute": 84,
       "score": [
         2,
@@ -8084,11 +9602,11 @@
           99.5
         ],
         [
-          48,
+          10,
           67
         ],
         [
-          31,
+          22,
           65
         ],
         [
@@ -8096,7 +9614,7 @@
           67
         ],
         [
-          20,
+          46,
           65
         ],
         [
@@ -8204,19 +9722,23 @@
           "scorer": "B9",
           "outcome": "goal"
         },
-        "role": "finish"
+        "role": "finish",
+        "participants": {
+          "A0": true,
+          "A1": true,
+          "A2": true,
+          "A3": true,
+          "A4": true,
+          "B5": true,
+          "B7": true,
+          "B8": true,
+          "B9": true,
+          "B10": true
+        }
       },
       "goalFor": "B",
       "outcome": "goal",
-      "hidden": [],
-      "ph": "H2",
-      "half": 2,
-      "visiblePlayers": [
-        "A0",
-        "A1",
-        "A2",
-        "A3",
-        "A4",
+      "hidden": [
         "A5",
         "A6",
         "A7",
@@ -8228,21 +9750,175 @@
         "B2",
         "B3",
         "B4",
-        "B5",
-        "B6",
-        "B7",
-        "B8",
-        "B9",
-        "B10"
+        "B6"
       ],
+      "ph": "H2",
+      "half": 2,
       "generated": {
         "source": "preset"
       },
       "evId": 4
     },
     {
-      "id": 38,
-      "t": 53.92,
+      "id": 45,
+      "t": 56.92,
+      "minute": 84,
+      "score": [
+        2,
+        2
+      ],
+      "stats": {
+        "poss": [
+          50,
+          50
+        ],
+        "shots": [
+          0,
+          0
+        ],
+        "sot": [
+          0,
+          0
+        ],
+        "big": [
+          0,
+          0
+        ]
+      },
+      "field": "full",
+      "sw": true,
+      "A": [
+        [
+          34,
+          99.5
+        ],
+        [
+          48,
+          67
+        ],
+        [
+          31,
+          65
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          65
+        ],
+        [
+          48,
+          63
+        ],
+        [
+          34,
+          67
+        ],
+        [
+          20,
+          63
+        ],
+        [
+          54,
+          25.099999999999994
+        ],
+        [
+          34,
+          24.400000000000006
+        ],
+        [
+          14,
+          25.099999999999994
+        ]
+      ],
+      "B": [
+        [
+          34,
+          5.5
+        ],
+        [
+          10,
+          24
+        ],
+        [
+          25,
+          20
+        ],
+        [
+          43,
+          20
+        ],
+        [
+          58,
+          24
+        ],
+        [
+          34,
+          55
+        ],
+        [
+          34,
+          38
+        ],
+        [
+          54,
+          71
+        ],
+        [
+          14,
+          77
+        ],
+        [
+          34,
+          91
+        ],
+        [
+          54,
+          60.5
+        ]
+      ],
+      "ball": [
+        34,
+        52.5
+      ],
+      "hold": null,
+      "actor": null,
+      "movements": {},
+      "comment": {
+        "type": "info",
+        "text": "Players settle into shape before play resumes"
+      },
+      "hidden": [
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B6"
+      ],
+      "ph": "H2",
+      "half": 2,
+      "generated": {
+        "source": "idle-event"
+      },
+      "manual": {
+        "modified": false,
+        "source": "idle-event"
+      },
+      "zoneExempt": {},
+      "instant": true
+    },
+    {
+      "id": 44,
+      "t": 57.22,
       "minute": 90,
       "score": [
         2,

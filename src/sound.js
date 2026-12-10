@@ -84,6 +84,7 @@ function hidden(D, frame) {
   if (frame.initial && visibility.secondHalfOpening === false && frameSw(frame)) return true;
   if ((frame.goalFor || frame.comment?.type === 'goal' || frame.ev === 'goal') && visibility.goals === false) return true;
   if (frame.fittingIdle && visibility.fittingIdle === false) return true;
+  if (frame.generated?.source === 'idle-event' && visibility.eventIdle === false) return true;
   return false;
 }
 

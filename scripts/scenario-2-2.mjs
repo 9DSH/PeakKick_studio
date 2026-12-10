@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { buildPreset } from '../src/presets.js';
 import { formationSlots, positionForFormationSlot } from '../src/simulation.js';
 import { validateFrames, zoneFor } from '../src/roleZones.js';
+import { ensureIdleKeyframes } from '../src/importer.js';
 
 const formation = '4-3-3';
 const slots = formationSlots(formation);
@@ -41,7 +42,16 @@ const D = {
     showLineupDebug: true,
     fieldSemantics: 2,
     motion: { spinEnabled: false },
-    simulationFrameVisibility: { goals: true, fittingIdle: true }
+    initialPassCount: 3,
+    idleForwardBlend: 0.65,
+    autoFitOnSimulate: false,
+    simulationFrameVisibility: {
+      firstHalfOpening: true,
+      secondHalfOpening: true,
+      goals: true,
+      fittingIdle: true,
+      eventIdle: true
+    }
   },
   events: [],
   match: { id: 'scenario-2-2', league: 'PeakKick Studio case study', date: '2026-12-10', venue: 'Northbridge Ground' },
@@ -65,16 +75,53 @@ D.kfs.push({
   field: 'full',
   sw: false,
   ...kickoffPositions,
-  ball: [...kickoffPositions.A[6]],
-  hold: 'A6',
-  actor: 'A6',
-  comment: { type: 'info', text: 'Kick-off · all role lines in formation' },
+  ball: [34, 52.5],
+  hold: null,
+  actor: null,
+  lineupStart: true,
+  reset: true,
+  instant: true,
+  comment: { type: 'info', text: 'First-half starting lineup · full view' },
   hidden: [],
   visiblePlayers: [...allPlayers],
   generated: { source: 'scenario' }
 });
 
-const reset = (minute, half, sw, text) => {
+const addOpeningPasses = (side, half, sw) => {
+  const carriers = [`${side}6`, `${side}7`, `${side}8`];
+  carriers.forEach((carrier, passIndex) => {
+    const framePositions = positions(sw);
+    const team = carrier[0];
+    const playerIndex = Number(carrier.slice(1));
+    const point = framePositions[team][playerIndex];
+    const frame = {
+      id: id++,
+      t: +(time + 0.55).toFixed(2),
+      minute: half === 1 ? 0 : 45,
+      score: [...score],
+      stats: structuredClone(stats),
+      ph: half === 1 ? '1H' : 'H2',
+      half,
+      field: 'full',
+      sw,
+      ...framePositions,
+      ball: [...point],
+      hold: carrier,
+      actor: carrier,
+      initial: true,
+      comment: { type: 'pass', text: `Opening pass ${passIndex + 1} · ${teams[team].players[playerIndex].name}` },
+      hidden: [],
+      visiblePlayers: [...allPlayers],
+      generated: { source: 'scenario-opening' }
+    };
+    D.kfs.push(frame);
+    time = frame.t;
+  });
+};
+
+addOpeningPasses('A', 1, false);
+
+const reset = (minute, half, sw, text, lineupStart = false) => {
   const framePositions = positions(sw);
   const frame = {
     id: id++,
@@ -90,6 +137,7 @@ const reset = (minute, half, sw, text) => {
     ball: [34, 52.5],
     hold: null,
     reset: true,
+    ...(lineupStart ? { lineupStart: true, instant: true } : {}),
     comment: { type: 'info', text },
     hidden: [],
     visiblePlayers: [...allPlayers],
@@ -139,11 +187,12 @@ goals.forEach((event, eventIndex) => {
     frame.ph = event.half === 1 ? '1H' : 'H2';
     frame.half = event.half;
     frame.field = 'full';
-    frame.hidden = [];
-    frame.visiblePlayers = [...allPlayers];
     frame.generated = { source: 'preset' };
     frame.comment.text = `${event.text} · ${frame.comment.text}`;
     if (frame.goalFor) {
+      assert.equal(frame.preset.participants?.[frame.actor], true,
+        'the scorer remains an active preset participant');
+      assert.ok(!frame.hidden?.includes(frame.actor), 'the scorer is visible in the goal preset');
       frame.evId = eventId;
       D.events.push({
         id: eventId,
@@ -166,8 +215,9 @@ goals.forEach((event, eventIndex) => {
     const halfTime = reset(45, 1, false, 'Half-time · score 1-1');
     halfTime.ph = 'HT';
     halfTime.half = 1;
-    const secondHalf = reset(45, 2, true, 'Second-half kick-off · sides switched');
+    const secondHalf = reset(45, 2, true, 'Second-half starting lineup · sides switched', true);
     secondHalf.ph = 'H2';
+    addOpeningPasses('B', 2, true);
   } else if (eventIndex < goals.length - 1) {
     reset(event.minute, event.half, event.sw, 'Formation reset · all roles return to their slots');
   }
@@ -193,11 +243,35 @@ D.kfs.push({
   generated: { source: 'scenario' }
 });
 
+ensureIdleKeyframes(D);
 assert.deepEqual(score, [2, 2], 'scenario finishes 2-2');
 assert.equal(D.events.filter((event) => event.side === 'A').length, 2);
 assert.equal(D.events.filter((event) => event.side === 'B').length, 2);
 assert.deepEqual(D.kfs.find((frame) => frame.ph === 'HT')?.score, [1, 1], 'half-time score is 1-1');
-assert.ok(D.kfs.at(-1).t < 60, 'scenario fits the replay time limit');
+for (const half of [1, 2]) {
+  const lineup = D.kfs.find((frame) => frame.lineupStart && frame.half === half);
+  assert.ok(lineup, `half ${half} has a first-lineup keyframe`);
+  assert.equal(lineup.field, 'full');
+  assert.equal(lineup.hold, null);
+  assert.equal(lineup.visiblePlayers.length, 22, `half ${half} lineup includes all 22 players`);
+  assert.deepEqual(lineup.hidden, [], `half ${half} lineup hides no players`);
+  for (const teamName of ['A', 'B']) {
+    teams[teamName].players.forEach((player, index) => {
+      const slot = slots.find((candidate) =>
+        candidate.row === player.row && candidate.col === player.col && candidate.role === player.role
+      );
+      assert.ok(slot, `${teamName}${index} has a formation slot`);
+      assert.deepEqual(lineup[teamName][index], positionForFormationSlot(slot, teamName, half === 2),
+        `${teamName}${index} starts half ${half} in its formation slot`);
+    });
+  }
+  const openings = D.kfs.filter((frame) => frame.initial && frame.half === half);
+  assert.equal(openings.length, 3, `half ${half} has three opening passes`);
+  assert.ok(openings.every((frame) => frame.field === 'full'));
+}
+assert.equal(D.kfs.filter((frame) => frame.generated?.source === 'idle-event').length, 4,
+  'an idle keyframe follows each of the four goal presets');
+assert.ok(D.kfs.at(-1).t <= 58.8, 'scenario fits the 58.8-second replay cap');
 const violations = validateFrames(D);
 assert.deepEqual(violations, [], `all scenario keyframes stay inside their role zones: ${JSON.stringify(violations.slice(0, 3).map((violation) => ({
   ...violation,

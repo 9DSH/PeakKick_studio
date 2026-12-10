@@ -294,6 +294,10 @@ export function createEmptyKeyframe(source, teams, id, t) {
   frame.comment = { type: 'info', text: '' };
   frame.manual = { modified: true, source: 'manual' };
   frame.generated = { source: 'manual' };
+  frame.hidden = [
+    ...teams.A.players.map((_, index) => `A${index}`),
+    ...teams.B.players.map((_, index) => `B${index}`)
+  ];
   frame.empty = true;
   RESET_EVENT_KEYS.forEach((key) => delete frame[key]);
   ['hidden', 'visiblePlayers', 'ballMovement', 'reset', 'instant', 'ph'].forEach((key) => delete frame[key]);

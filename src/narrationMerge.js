@@ -1,4 +1,4 @@
-import { MAX_SECONDS } from './importer.js';
+import { ensureIdleKeyframes, MAX_SECONDS } from './importer.js';
 import { buildPreset, PRESETS } from './presets.js';
 import { normalizeNarration, resolvePlayer, validateNarration } from './narration.js';
 import { ensureFormationResetKeyframes } from './simulation.js';
@@ -17,7 +17,8 @@ const clone = (value) => structuredClone(value);
 const sideKey = (side) => side === 'A' || side === 'home' ? 'A' : side === 'B' || side === 'away' ? 'B' : null;
 const frameTeam = (frame) => frame?.goalFor || frame?.evTeam || null;
 const isFixedFrame = (frame) => Boolean(
-  frame?.reset || frame?.goalFor || ['goal', 'card', 'sub'].includes(frame?.ev) ||
+  frame?.reset || frame?.initial || frame?.goalFor || ['goal', 'card', 'sub'].includes(frame?.ev) ||
+  frame?.generated?.source === 'idle-event' ||
   frame?.pen && frame?.comment?.type === 'shot' ||
   frame?.htSubs || ['HT', 'H2', 'FT'].includes(frame?.ph) ||
   ['yellow', 'red', 'sub', 'goal'].includes(frame?.comment?.type)
@@ -542,20 +543,42 @@ export function allocateReplayBudget(D) {
     D.kfs = candidate;
     warnings.push(`Removed ${removed.size} low-priority idle keyframe(s) to fit the replay budget.`);
   }
-  const gaps = D.kfs.slice(1).map((frame, index) => Math.max(0.1, frame.t - D.kfs[index].t));
-  const minimum = gaps.length * 0.1;
-  if (minimum > maxFramesEnd) {
+  const floorGaps = () => D.kfs.slice(1).map((frame, index) =>
+    frame.generated?.source === 'time-filler' || frame.generated?.source === 'stat-filler' ||
+    D.kfs[index].generated?.source === 'time-filler' || D.kfs[index].generated?.source === 'stat-filler'
+      ? 0.3 : 0.1
+  );
+  let minimumGaps = floorGaps();
+  while (minimumGaps.reduce((sum, gap) => sum + gap, 0) > maxFramesEnd) {
+    const removable = idle.find((item) => !removed.has(item.frame.id));
+    if (!removable) break;
+    removed.add(removable.frame.id);
+    candidate = candidate.filter((frame) => !removed.has(frame.id));
+    D.kfs = candidate;
+    minimumGaps = floorGaps();
+  }
+  if (removed.size && !warnings.some((warning) => warning.startsWith('Removed '))) {
+    warnings.push(`Removed ${removed.size} low-priority idle keyframe(s) to fit the replay budget.`);
+  }
+  const floors = minimumGaps.map((gap) => Math.round(gap * 10));
+  const minimum = floors.reduce((sum, gap) => sum + gap, 0);
+  const maxTicks = Math.round(maxFramesEnd * 10);
+  if (minimum > maxTicks) {
     warnings.push('Replay remains over 60 seconds after removing idle keyframes. Protected events and opening sequences were kept; edit the timeline to shorten it.');
     return warnings;
   }
-  const start = Math.min(Math.max(0, Number(D.kfs[0].t) || 0), maxFramesEnd - minimum);
-  const flexible = gaps.reduce((sum, gap) => sum + Math.max(0, gap - 0.1), 0);
-  const scale = flexible ? (maxFramesEnd - start - minimum) / flexible : 0;
-  let elapsed = 0;
-  D.kfs[0].t = +start.toFixed(2);
+  const startTicks = Math.round(Math.min(Math.max(0, Number(D.kfs[0].t) || 0), maxFramesEnd - minimum / 10) * 10);
+  const gaps = D.kfs.slice(1).map((frame, index) =>
+    Math.max(0, Math.round((frame.t - D.kfs[index].t) * 10))
+  );
+  const flexible = gaps.reduce((sum, gap, index) => sum + Math.max(0, gap - floors[index]), 0);
+  const available = Math.max(0, maxTicks - startTicks - minimum);
+  const scale = flexible ? Math.min(1, available / flexible) : 0;
+  let elapsed = startTicks;
+  D.kfs[0].t = +(startTicks / 10).toFixed(2);
   gaps.forEach((gap, index) => {
-    elapsed += 0.1 + Math.max(0, gap - 0.1) * scale;
-    D.kfs[index + 1].t = +(start + elapsed).toFixed(2);
+    elapsed += floors[index] + Math.floor(Math.max(0, gap - floors[index]) * scale);
+    D.kfs[index + 1].t = +(elapsed / 10).toFixed(1);
   });
   warnings.push(`Replay times were fitted to ${MAX_SECONDS} seconds while preserving event order.`);
   return warnings;
@@ -611,6 +634,7 @@ export function mergeNarration(matchD, narration) {
   addStatFiller(D, warnings);
   D.kfs = normalizeSecondHalfFrames(D.kfs);
   ensureFormationResetKeyframes(D);
+  ensureIdleKeyframes(D);
   if (D.meta?.autoFitOnSimulate !== false) {
     allocateReplayBudget(D).forEach((warning) => warnings.push(warning));
   }

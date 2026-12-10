@@ -59,6 +59,16 @@ function checkPreset(definition, params, label, testCtx = ctx) {
     assert.ok(frame.preset.role, `${label}: keyframe has a role`);
     assert.ok(Array.isArray(frame.stats.poss), `${label}: renderer stats are present`);
     assert.ok(Array.isArray(frame.hidden), `${label}: preset visibility is explicit`);
+    assert.ok(frame.preset.participants && typeof frame.preset.participants === 'object',
+      `${label}: active preset participants are identified for playback`);
+    for (const team of ['A', 'B']) {
+      frame[team].forEach((_, index) => {
+        const id = `${team}${index}`;
+        if (!frame.hidden.includes(id) && testCtx.teams[team].players[index].join !== 'never') {
+          assert.ok(frame.preset.participants[id], `${label}: visible active participant ${id} is exempt from role-zone projection`);
+        }
+      });
+    }
     for (const side of ['A', 'B']) {
       const keeper = frame.hidden.includes(`${side}0`);
       if (testCtx.teams[side].players[0].role === 'GK') {

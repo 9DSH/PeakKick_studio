@@ -1,5 +1,6 @@
-import { attackerForField, depthOf, yAtDepth } from './orientation.js';
+import { attackerForField, depthOf } from './orientation.js';
 import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from './roleZones.js';
+import { compact, cover, defenderFollow, maxSpeed, offsideLine, reactionDelayByRole, recovery, setPiece, supportRun } from './behaviorConfig.js';
 
 export const MAX_PLAYER_SPEED = 8;
 
@@ -94,8 +95,8 @@ function isPinned(D, a, b, id) {
   if (a.actor === id || b.actor === id) return true;
   if (a.hold === id || b.hold === id) return true;
   if (a.preset || b.preset) {
-    const start = a.preset?.participants?.[id] != null;
-    const end = b.preset?.participants?.[id] != null;
+    const start = a.preset?.participants?.[id] != null || a.preset && !a.hidden?.includes(id);
+    const end = b.preset?.participants?.[id] != null || b.preset && !b.hidden?.includes(id);
     if (start || end) return true;
   }
   if (a.subs?.some((sub) => sub.o === id || sub.i === id) ||
@@ -113,7 +114,7 @@ function isPinned(D, a, b, id) {
   return false;
 }
 
-export function bakeSegment(D, startIndex, endIndex) {
+function bakeSegmentCore(D, startIndex, endIndex) {
   const kfs = D.kfs || [];
   const a = kfs[startIndex], b = kfs[endIndex];
   if (!a || !b) return null;
@@ -123,107 +124,254 @@ export function bakeSegment(D, startIndex, endIndex) {
     cache.set(D, projectCache);
   }
   const segmentKey = `${startIndex}:${endIndex}`;
-  const cachedHash = projectCache.segments.get(segmentKey);
-  if (cachedHash && projectCache.tracks.has(cachedHash)) return projectCache.tracks.get(cachedHash);
   const settings = normalizeMotionSettings(D.meta);
   const seed = seedFrom(D.match?.id || D.id || 'match', a.id ?? startIndex);
+  const previousSegmentKey = `${startIndex - 1}:${startIndex}`;
+  const previousTrackKey = projectCache.segments.get(previousSegmentKey);
+  const previousTrack = startIndex > 0 ? projectCache.tracks.get(previousTrackKey) : null;
   const key = stableHash({
     segment: [startIndex, endIndex],
-    start: [a.A, a.B, a.ball, a.hold],
-    end: [b.A, b.B, b.ball, b.hold],
+    start: a,
+    end: b,
     specials: [a.specials, b.specials],
     players: ['A', 'B'].map((team) => D.teams?.[team]?.players?.map((player) => [player.role, player.grid])),
+    previousPositions: previousTrack
+      ? Object.entries(previousTrack.players).map(([id, track]) => [id, track.samples.at(-1)])
+      : null,
     settings,
     seed
   });
   const cacheKey = `${segmentKey}:${key}`;
-  if (projectCache.tracks.has(cacheKey)) return projectCache.tracks.get(cacheKey);
+  if (projectCache.segments.get(segmentKey) === cacheKey && projectCache.tracks.has(cacheKey)) {
+    return projectCache.tracks.get(cacheKey);
+  }
 
   const dt = 1 / 30;
   const duration = Math.max(dt, b.t - a.t);
-  const count = Math.ceil(duration / dt) + 1;
+  const regularCount = Math.floor(duration / dt + 1e-9) + 1;
+  const regularEnd = (regularCount - 1) * dt;
+  const hasTailSample = duration - regularEnd > 1e-9;
+  const count = regularCount + (hasTailSample ? 1 : 0);
+  const sampleTimes = Array.from({ length: count }, (_, index) =>
+    index < regularCount ? index * dt : duration
+  );
+  const sampleIndexAt = (time) => {
+    let index = 0;
+    while (index < count - 2 && sampleTimes[index + 1] <= time) index++;
+    return index;
+  };
   const players = {};
   const ids = ['A', 'B'].flatMap((team) => (D.teams[team]?.players || []).map((_, i) => `${team}${i}`));
   const rng = mulberry32(seed);
   const specialEvents = [];
   const initialHolder = a.hold || null;
   const receiver = b.hold || null;
+  const carrierId = initialHolder || receiver;
+  const carrierTeam = carrierId?.[0] || null;
+  const setPieceFrame = ['corner', 'freekick', 'free-kick'].includes(String(a.comment?.type || b.comment?.type || '').toLowerCase());
+  const followerLimit = setPieceFrame ? setPiece.maxDefenders : defenderFollow.maxFollowersPerCarrier;
+  const carrierStart = carrierId ? a[carrierId[0]]?.[+carrierId.slice(1)] : null;
+  const carrierEnd = carrierId ? b[carrierId[0]]?.[+carrierId.slice(1)] : null;
+  const followerIds = carrierTeam && carrierStart
+    ? ids.filter((id) => {
+      if (id[0] === carrierTeam || roleOf(D, id) === 'GK' ||
+          a.manual?.players?.includes(id) || b.manual?.players?.includes(id)) return false;
+      const role = roleOf(D, id);
+      return defenderFollow.eligibleRoles.includes(role) || role === 'DEF' || role === 'MID';
+    }).map((id) => {
+      const point = a[id[0]]?.[+id.slice(1)] || b[id[0]]?.[+id.slice(1)];
+      return { id, distance: point ? dist(point, carrierStart) : Infinity };
+    }).filter(({ distance }) => distance <= Math.max(defenderFollow.triggerDistance, settings.defenderAttractRadius))
+      .sort((left, right) => left.distance - right.distance)
+      .slice(0, followerLimit)
+      .map(({ id }) => id)
+    : [];
+  const supportIds = carrierTeam && String(b.comment?.type || a.comment?.type || '').toLowerCase() === 'pass'
+    ? ids.filter((id) => id[0] === carrierTeam && id !== carrierId && roleOf(D, id) !== 'GK' &&
+      !a.manual?.players?.includes(id) && !b.manual?.players?.includes(id))
+      .sort((left, right) => dist(a[left[0]]?.[+left.slice(1)] || [34, 52.5], carrierEnd || carrierStart) -
+        dist(a[right[0]]?.[+right.slice(1)] || [34, 52.5], carrierEnd || carrierStart))
+      .slice(0, supportRun.maxRunners)
+    : [];
   let holder = initialHolder;
   let ball = [...(a.ball || [34, 52.5])];
-  const needsPreviousTrack = startIndex > 0 && ids.some((id) => !isPinned(D, a, b, id));
-  const previousTrack = needsPreviousTrack
-    ? bakeSegment(D, startIndex - 1, startIndex)
-    : null;
-
   ids.forEach((id) => {
     const team = id[0], playerIndex = +id.slice(1);
     const player = D.teams?.[team]?.players?.[playerIndex];
     const manual = a.manual?.players?.includes(id) || b.manual?.players?.includes(id);
+    const instantStart = !!(a.reset || a.instant);
+    const instantEnd = !!(b.reset || b.instant);
+    const allowOutsideZone = manual || [a, b].some((frame) =>
+      frame.generated?.formationPinnedPlayers?.includes(id) ||
+      frame.zoneExempt?.[id] === 'kickoff' ||
+      frame.preset && (frame.preset.participants?.[id] != null || !frame.hidden?.includes(id)) ||
+      frame.goalFor && (frame.actor === id || frame.hold === id)
+    );
     const projectForFrame = (point, frame) => {
-      if (!point || manual || !player) return [...(point || [34, 52.5])];
+      if (!point || allowOutsideZone || !player) return [...(point || [34, 52.5])];
       const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
       return pointWorld(team, projectIntoZone(zone, pointTeamFrame(team, point, !!frame.sw)), !!frame.sw);
     };
     const scriptedStart = projectForFrame(a[team]?.[playerIndex], a);
     const scriptedEnd = projectForFrame(b[team]?.[playerIndex], b);
     const pinned = isPinned(D, a, b, id);
-    const previousPosition = !pinned ? previousTrack?.players[id]?.samples.at(-1) : null;
-    const start = previousPosition ? projectForFrame(previousPosition, a) : scriptedStart;
+    const previousPosition = previousTrack?.players[id]?.samples.at(-1);
+    const start = previousPosition ? [...previousPosition] : scriptedStart;
     const samples = [];
     let position = [...start];
-    const phaseRng = mulberry32(seedFrom(D.match?.id || D.id, id));
-    const wanderPhase = phaseRng() * Math.PI * 2;
     const role = roleOf(D, id);
-    const radius = settings.roamRadius[role] ?? settings.idleWanderRadius;
     const roleHome = projectForFrame(roleAnchor(D, id, a, b, scriptedStart), a);
-    const cameraField = a.field !== 'full' ? a.field : b.field !== 'full' ? b.field : 'full';
-    const cameraSw = a.field !== 'full' ? !!a.sw : !!b.sw;
-    const cameraTeam = cameraField === 'full' ? null : attackerForField(cameraField, cameraSw);
-    const anchor = projectForFrame(teamCameraAnchor(D, id, role, roleHome, cameraTeam, cameraSw), a);
+    const home = pointTeamFrame(team, roleHome, !!a.sw);
+    const hasScriptedTravel = dist(scriptedStart, scriptedEnd) > 0.25;
+    const idleRng = mulberry32(seedFrom(D.match?.id || D.id, id));
+    const idlePhase = idleRng() * Math.PI * 2;
+    const followRank = followerIds.indexOf(id);
     for (let n = 0; n < count; n++) {
-      const t = n * dt;
-      const absoluteTime = a.t + t;
-      const useEndOrientation = a.sw !== b.sw && t >= duration / 2;
+      const t = sampleTimes[n];
+      const stepDt = n > 0 ? sampleTimes[n] - sampleTimes[n - 1] : dt;
+      const useEndOrientation = a.sw !== b.sw && n === count - 1;
       const sampleFrame = useEndOrientation ? b : a;
-      let next;
-      if (pinned) {
-        const end = scriptedEnd;
-        const u = clamp(t / duration, 0, 1);
-        next = [start[0] + (end[0] - start[0]) * u, start[1] + (end[1] - start[1]) * u];
-      } else {
-        const waveX = Math.sin(wanderPhase + absoluteTime * 0.55);
-        const waveY = Math.cos(wanderPhase * 0.7 + absoluteTime * 0.43);
-        const wander = Math.min(radius, settings.idleWanderRadius);
-        next = [
-          anchor[0] + waveX * wander,
-          anchor[1] + waveY * wander
-        ];
-
-        if (holder && holder[0] !== id[0]) {
-          const carrier = holder;
-          const carrierPos = a[carrier[0]]?.[+carrier.slice(1)];
-          if (carrierPos && dist(next, carrierPos) < settings.defenderAttractRadius) {
-            const strength = 1 - dist(next, carrierPos) / settings.defenderAttractRadius;
-            next[0] += (carrierPos[0] - next[0]) * 0.18 * strength;
-            next[1] += (carrierPos[1] - next[1]) * 0.18 * strength;
+      if (n === 0 && previousPosition) {
+        position = instantStart ? [...scriptedStart] : [...previousPosition];
+        samples.push([...position]);
+        continue;
+      }
+      if (instantEnd && n === count - 1) {
+        position = [...scriptedEnd];
+        samples.push([...position]);
+        continue;
+      }
+      const u = clamp(t / duration, 0, 1);
+      const ballAtTick = [
+        (a.ball || [34, 52.5])[0] + ((b.ball || a.ball || [34, 52.5])[0] - (a.ball || [34, 52.5])[0]) * u,
+        (a.ball || [34, 52.5])[1] + ((b.ball || a.ball || [34, 52.5])[1] - (a.ball || [34, 52.5])[1]) * u
+      ];
+      const zone = zoneFor(player, team, D.teams[team].formation, !!sampleFrame.sw,
+        pointTeamFrame(team, ballAtTick, !!sampleFrame.sw));
+      const baseStart = zoneFor(player, team, D.teams[team].formation, !!a.sw,
+        pointTeamFrame(team, a.ball || [34, 52.5], !!a.sw)).anchor;
+      const baseEnd = zoneFor(player, team, D.teams[team].formation, !!b.sw,
+        pointTeamFrame(team, b.ball || [34, 52.5], !!b.sw)).anchor;
+      const baseAnchor = [
+        baseStart.u + (baseEnd.u - baseStart.u) * u,
+        baseStart.d + (baseEnd.d - baseStart.d) * u
+      ];
+      const scripted = hasScriptedTravel || pinned
+        ? (() => {
+          const startTeam = pointTeamFrame(team, scriptedStart, !!sampleFrame.sw);
+          const endTeam = pointTeamFrame(team, scriptedEnd, !!sampleFrame.sw);
+          return [
+            startTeam[0] + (endTeam[0] - startTeam[0]) * u,
+            startTeam[1] + (endTeam[1] - startTeam[1]) * u
+          ];
+        })()
+        : home;
+      let desiredTeam = [
+        scripted[0] + zone.anchor.u - baseAnchor[0],
+        scripted[1] + zone.anchor.d - baseAnchor[1]
+      ];
+      const carrierPoint = carrierStart && carrierEnd
+        ? [
+          carrierStart[0] + (carrierEnd[0] - carrierStart[0]) * u,
+          carrierStart[1] + (carrierEnd[1] - carrierStart[1]) * u
+        ]
+        : carrierStart || ballAtTick;
+      const carrierTF = pointTeamFrame(team, carrierPoint, !!sampleFrame.sw);
+      if (carrierTeam && carrierTeam !== team && followRank >= 0) {
+        const delay = Math.max(defenderFollow.reactionDelay, reactionDelayByRole[role] ?? 0);
+        const followTime = Math.min(defenderFollow.followDuration, settings.defenderFollowSeconds);
+        if (t >= delay && t <= followTime && dist(position, carrierPoint) > defenderFollow.releaseDistance) {
+          if (followRank === 0) {
+            const fraction = defenderFollow.followFraction;
+            desiredTeam = [
+              desiredTeam[0] + (carrierTF[0] - desiredTeam[0]) * fraction,
+              desiredTeam[1] + (carrierTF[1] - desiredTeam[1]) * fraction
+            ];
+          } else if (followRank === 1 && defenderFollow.handoff && t >= cover.delay) {
+            const receiverPoint = receiver ? b[receiver[0]]?.[+receiver.slice(1)] : ballAtTick;
+            const receiverTF = pointTeamFrame(team, receiverPoint || carrierPoint, !!sampleFrame.sw);
+            desiredTeam = [
+              carrierTF[0] + (receiverTF[0] - carrierTF[0]) * cover.lanePosition,
+              carrierTF[1] + (receiverTF[1] - carrierTF[1]) * cover.lanePosition
+            ];
           }
+        } else if (t > followTime && t < followTime + defenderFollow.cooldown) {
+          desiredTeam = [zone.anchor.u, zone.anchor.d];
         }
-
-        const fromAnchor = dist(next, anchor);
-        if (fromAnchor > radius && fromAnchor > 0) {
-          next = [
-            anchor[0] + (next[0] - anchor[0]) * radius / fromAnchor,
-            anchor[1] + (next[1] - anchor[1]) * radius / fromAnchor
+      } else if (carrierTeam && carrierTeam !== team && !hasScriptedTravel) {
+        desiredTeam[0] = 34 + (desiredTeam[0] - 34) * (1 - compact.widthCompression) +
+          (carrierTF[0] - 34) * compact.lineShiftFactor;
+        const halfSpacing = (compact.lineSpacing[0] + compact.lineSpacing[1]) / 2;
+        desiredTeam[1] = zone.anchor.d + clamp(desiredTeam[1] - zone.anchor.d, -halfSpacing, halfSpacing);
+      }
+      if (supportIds.includes(id) && supportRun.leadTime > 0 && supportRun.onlyZoneTarget) {
+        desiredTeam[1] += Math.min(supportRun.leadTime * 2, Math.max(0, zone.d[1] - desiredTeam[1]));
+      }
+      const nearbyThreat = carrierTeam === team && role !== 'GK' && ids.some((opponentId) =>
+        opponentId[0] !== team && roleOf(D, opponentId) !== 'GK' &&
+        dist(carrierPoint, a[opponentId[0]]?.[+opponentId.slice(1)] || b[opponentId[0]]?.[+opponentId.slice(1)] || [0, 0]) <= settings.attackerThreatRadius
+      );
+      if (id === carrierId && nearbyThreat && t >= settings.attackerReactionSeconds &&
+          t <= settings.attackerReactionSeconds + settings.attackerCarrySeconds) {
+        const carryProgress = (t - settings.attackerReactionSeconds) / settings.attackerCarrySeconds;
+        desiredTeam[1] += Math.min(settings.passMaxDistance * 0.2, 6) * carryProgress;
+      }
+      if (offsideLine.enabled && carrierTeam === team && role !== 'GK') {
+        const defenderDepths = D.teams[team === 'A' ? 'B' : 'A']?.players
+          ?.map((candidate, candidateIndex) => String(candidate.role || '').toUpperCase() === 'GK'
+            ? null
+            : pointTeamFrame(team, D.kfs[startIndex]?.[team === 'A' ? 'B' : 'A']?.[candidateIndex] || [34, 52.5], !!sampleFrame.sw)[1])
+          .filter(Number.isFinite) || [];
+        if (defenderDepths.length) desiredTeam[1] = Math.min(desiredTeam[1], Math.max(...defenderDepths) - offsideLine.depthTolerance);
+      }
+      if (setPieceFrame && carrierTeam === team && !setPiece.allowExtendedZone) {
+        desiredTeam[1] = Math.min(desiredTeam[1], setPiece.cornerDepth);
+      }
+      if (!hasScriptedTravel && !pinned) {
+        const wander = Math.min(settings.roamRadius[role] ?? settings.idleWanderRadius, settings.idleWanderRadius) * 0.1;
+        const absoluteTime = Math.min(a.t + t, b.t);
+        desiredTeam[0] += Math.sin(idlePhase + absoluteTime * 0.55) * wander;
+        desiredTeam[1] += Math.cos(idlePhase + absoluteTime * 0.43) * wander;
+      }
+      let target = manual
+        ? [
+          scriptedStart[0] + (scriptedEnd[0] - scriptedStart[0]) * u,
+          scriptedStart[1] + (scriptedEnd[1] - scriptedStart[1]) * u
+        ]
+        : allowOutsideZone
+          ? pointWorld(team, desiredTeam, !!sampleFrame.sw)
+          : pointWorld(team, projectIntoZone(zone, desiredTeam), !!sampleFrame.sw);
+      if (!hasScriptedTravel && !allowOutsideZone) {
+        const radius = Math.min(settings.roamRadius[role] ?? 7, 7);
+        const offsetX = target[0] - roleHome[0], offsetY = target[1] - roleHome[1];
+        const offset = Math.hypot(offsetX, offsetY);
+        if (offset > radius && offset > 0) {
+          target = [
+            roleHome[0] + offsetX * radius / offset,
+            roleHome[1] + offsetY * radius / offset
           ];
         }
-        const maxStep = settings.maxSpeed * dt;
-        const dx = next[0] - position[0], dy = next[1] - position[1];
-        const step = Math.hypot(dx, dy);
-        if (step > maxStep) next = [position[0] + dx / step * maxStep, position[1] + dy / step * maxStep];
-        next = [clamp(next[0], 0, 68), clamp(next[1], 0, 105)];
       }
-      next = projectForFrame(next, sampleFrame);
-      position = next;
+      const returning = !hasScriptedTravel && !pinned && !allowOutsideZone;
+      if (returning) {
+        const recoveryBlend = 1 - Math.exp(-stepDt / recovery.returnTimeConstant);
+        target = [
+          position[0] + (target[0] - position[0]) * recoveryBlend,
+          position[1] + (target[1] - position[1]) * recoveryBlend
+        ];
+      }
+      const speed = role === 'GK' ? maxSpeed.GK : Math.min(maxSpeed.outfield, settings.maxSpeed);
+      const maxStep = speed * (returning ? recovery.returnSpeedFraction : 1) * stepDt;
+      const dx = target[0] - position[0], dy = target[1] - position[1];
+      const step = Math.hypot(dx, dy);
+      const bounded = step > maxStep && step > 0
+        ? [position[0] + dx / step * maxStep, position[1] + dy / step * maxStep]
+        : target;
+      position = manual
+        ? n === count - 1 ? scriptedEnd : bounded
+        : allowOutsideZone
+          ? bounded
+        : pointWorld(team, projectIntoZone(zone, pointTeamFrame(team, bounded, !!sampleFrame.sw)), !!sampleFrame.sw);
       samples.push([...position]);
     }
     players[id] = { samples };
@@ -247,7 +395,7 @@ export function bakeSegment(D, startIndex, endIndex) {
   const forcedType = forced?.type;
   const hasNearbyDefenderAt = (time) => {
     if (!initialHolder) return false;
-    const sample = Math.min(count - 1, Math.floor(time / dt));
+    const sample = Math.min(count - 1, sampleIndexAt(time));
     const carrier = players[initialHolder]?.samples[sample];
     return !!carrier && ids.some((id) =>
       id[0] !== initialHolder[0] &&
@@ -267,6 +415,7 @@ export function bakeSegment(D, startIndex, endIndex) {
       revolutions: Math.max(1, +forced.revolutions || 2),
       dir: forced.dir || 'forward',
       vfx: forced.vfx !== false,
+      vfxIntensity: settings.spinVfxIntensity,
       sound: forced.sound !== false
     });
   } else if (initialHolder &&
@@ -282,6 +431,7 @@ export function bakeSegment(D, startIndex, endIndex) {
         revolutions: Math.max(1, +forced?.revolutions || 2),
         dir: 'forward',
         vfx: true,
+        vfxIntensity: settings.spinVfxIntensity,
         sound: settings.spinSound
       });
     }
@@ -307,10 +457,23 @@ export function bakeSegment(D, startIndex, endIndex) {
     holderSamples.push(holder);
   }
 
-  const result = { start: a.t, end: b.t, duration, players, ball: ballSamples, holder: receiver, holderSamples, possession: [], specialEvents };
+  const result = { start: a.t, end: b.t, duration, sampleTimes, players, ball: ballSamples, holder: receiver, holderSamples, possession: [], specialEvents };
+  const staleCacheKey = projectCache.segments.get(segmentKey);
+  if (staleCacheKey && staleCacheKey !== cacheKey) projectCache.tracks.delete(staleCacheKey);
   projectCache.segments.set(segmentKey, cacheKey);
   projectCache.tracks.set(cacheKey, result);
   return result;
+}
+
+export function bakeSegment(D, startIndex, endIndex) {
+  for (let index = 0; index < startIndex; index++) bakeSegmentCore(D, index, index + 1);
+  return bakeSegmentCore(D, startIndex, endIndex);
+}
+
+function cachedSegment(D, startIndex, endIndex) {
+  const projectCache = cache.get(D);
+  const key = projectCache?.segments.get(`${startIndex}:${endIndex}`);
+  return key ? projectCache.tracks.get(key) || null : null;
 }
 
 function roleAnchor(D, id, a, b, fallback) {
@@ -325,12 +488,6 @@ function roleAnchor(D, id, a, b, fallback) {
   return point ? [...point] : [...fallback];
 }
 
-function teamCameraAnchor(D, id, role, home, attackingTeam, sw) {
-  if (!attackingTeam || id[0] !== attackingTeam || role === 'GK') return [...home];
-  const depth = Math.max(55, depthOf(attackingTeam, home, sw));
-  return [home[0], yAtDepth(attackingTeam, depth, sw)];
-}
-
 export function bakeAllTracks(D) {
   const tracks = [];
   for (let i = 0; i < (D.kfs?.length || 0) - 1; i++) tracks.push(bakeSegment(D, i, i + 1));
@@ -343,16 +500,17 @@ export function getBakedPosition(D, id, t) {
 
 export function getBakedState(D, id, t) {
   const kfs = D.kfs || [];
-  if (!kfs.length || t < kfs[0].t || t > kfs.at(-1).t) return null;
+  if (!kfs.length || t < kfs[0].t || kfs.length < 2) return null;
   let index = 0;
-  while (index < kfs.length - 1 && t >= kfs[index + 1].t) index++;
-  if (index >= kfs.length - 1) return null;
-  const track = bakeSegment(D, index, index + 1);
+  while (index < kfs.length - 2 && t >= kfs[index + 1].t) index++;
+  if (t >= kfs.at(-1).t) index = kfs.length - 2;
+  const track = cachedSegment(D, index, index + 1) || bakeSegment(D, index, index + 1);
   if (!track) return null;
-  const u = Math.max(0, Math.min(1, (t - track.start) / track.duration));
-  const samplePosition = u * (track.ball.length - 1);
-  const n = Math.floor(samplePosition);
-  const sampleFraction = samplePosition - n;
+  const elapsed = Math.max(0, Math.min(track.duration, t - track.start));
+  let n = 0;
+  while (n < track.sampleTimes.length - 2 && track.sampleTimes[n + 1] <= elapsed) n++;
+  const nextTime = track.sampleTimes[Math.min(n + 1, track.sampleTimes.length - 1)];
+  const sampleFraction = (elapsed - track.sampleTimes[n]) / Math.max(1e-9, nextTime - track.sampleTimes[n]);
   const samples = id === 'ball' ? track.ball : track.players[id]?.samples;
   const current = samples?.[n];
   const next = samples?.[Math.min(n + 1, samples.length - 1)] || current;
@@ -361,7 +519,7 @@ export function getBakedState(D, id, t) {
     : null;
   return {
     position,
-    holder: track.holderSamples[n] || null,
+    holder: track.holderSamples[sampleFraction >= 0.5 ? Math.min(n + 1, track.holderSamples.length - 1) : n] || null,
     track,
     sampleIndex: n,
     frame: kfs[index]
@@ -372,7 +530,9 @@ export function getBakedSpecialAt(D, t, playerId = null) {
   const kfs = D.kfs || [];
   let index = 0;
   while (index < kfs.length - 1 && t >= kfs[index + 1].t) index++;
-  const track = index < kfs.length - 1 ? bakeSegment(D, index, index + 1) : null;
+  const track = index < kfs.length - 1
+    ? cachedSegment(D, index, index + 1) || bakeSegment(D, index, index + 1)
+    : null;
   return track?.specialEvents.find((event) =>
     (!playerId || event.playerId === playerId) &&
     t >= event.t && t <= event.t + event.duration

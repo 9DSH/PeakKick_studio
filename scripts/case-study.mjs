@@ -1,12 +1,28 @@
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { auditProject } from '../src/simulationAudit.js';
 
 const root = process.cwd();
 const output = join(root, 'case-studies', '2026-12-10', 'scoreline-2-2');
 const fixturePath = join(root, 'fixtures', 'scoreline-2-2.json');
 const scenario = JSON.parse(await readFile(fixturePath, 'utf8'));
 await mkdir(output, { recursive: true });
+assert.equal(scenario.events.filter((event) => event.type === 'goal').length, 4,
+  'the 2-2 demo contains all four goal events');
+assert.equal(scenario.kfs.filter((frame) => frame.lineupStart).length, 2,
+  'the demo contains both half-opening lineup snapshots');
+for (const half of [1, 2]) {
+  const passes = scenario.kfs.filter((frame) => frame.initial && frame.half === half);
+  assert.equal(passes.length, 3, `half ${half} contains three opening passes`);
+  assert.ok(passes.every((frame) => frame.field === 'full'), `half ${half} opening passes use full view`);
+}
+assert.equal(scenario.kfs.filter((frame) => frame.generated?.source === 'idle-event').length, 4,
+  'the demo has one idle frame after each goal preset');
+const audit = auditProject(scenario, { hz: 10 });
+assert.deepEqual(audit.rules.filter((rule) => !rule.pass).map((rule) => rule.id), [],
+  'the 2-2 demo passes the simulation audit');
 
 let chromium;
 try {
@@ -17,8 +33,9 @@ try {
 
 const port = '5174';
 const url = `http://127.0.0.1:${port}`;
-const server = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', [
-  'run', 'dev', '--', '--host', '127.0.0.1', '--port', port, '--strictPort'
+const server = spawn(process.execPath, [
+  join(root, 'node_modules', 'vite', 'bin', 'vite.js'),
+  '--host', '127.0.0.1', '--port', port, '--strictPort'
 ], { cwd: root, stdio: 'ignore' });
 let browser;
 
@@ -36,8 +53,14 @@ try {
   }
   if (!ready) throw new Error(`Vite did not become ready at ${url}.`);
 
-  browser = await chromium.launch({ headless: true });
+  const executablePath = process.env.PEAKKICK_BROWSER_PATH;
+  browser = await chromium.launch({
+    headless: true,
+    ...(executablePath ? { executablePath } : {})
+  });
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error));
   scenario.meta.showZoneDebug = true;
   scenario.meta.showLineupDebug = true;
   await page.addInitScript((project) => {
@@ -47,6 +70,7 @@ try {
 
   const captures = [];
   const captureFrame = async (frame, name, label, expectedText) => {
+    assert.equal(frame.field, 'full', `${label} uses full view`);
     const index = scenario.kfs.indexOf(frame);
     await page.locator(`[data-i="${index}"]`).dispatchEvent('pointerdown', {
       pointerType: 'mouse', button: 0, buttons: 1, clientX: 1, clientY: 1
@@ -64,6 +88,20 @@ try {
     captures.push(`- ${label}: [${file}](./${file})`);
   };
 
+  const firstLineup = scenario.kfs.find((frame) => frame.lineupStart && frame.half === 1);
+  const secondLineup = scenario.kfs.find((frame) => frame.lineupStart && frame.half === 2);
+  await captureFrame(firstLineup, 'h1-lineup', 'First-half opening lineup', 'First-half starting lineup');
+  for (const [half, name] of [[1, 'h1'], [2, 'h2']]) {
+    const openingPasses = scenario.kfs.filter((frame) => frame.initial && frame.half === half);
+    for (let index = 0; index < openingPasses.length; index++) {
+      await captureFrame(openingPasses[index], `${name}-opening-pass-${index + 1}`,
+        `Half ${half} opening pass ${index + 1}`, `Opening pass ${index + 1}`);
+    }
+    if (half === 1) {
+      await captureFrame(secondLineup, 'h2-lineup', 'Second-half opening lineup', 'Second-half starting lineup');
+    }
+  }
+
   for (let index = 0; index < scenario.events.length; index++) {
     const event = scenario.events[index];
     const frame = scenario.kfs.find((keyframe) =>
@@ -76,23 +114,32 @@ try {
       event.text);
   }
 
+  const idleFrames = scenario.kfs.filter((frame) => frame.generated?.source === 'idle-event');
+  for (let index = 0; index < idleFrames.length; index++) {
+    await captureFrame(idleFrames[index], `event-idle-${index + 1}`,
+      `Full-view event idle ${index + 1}`, 'Players settle into shape before play resumes');
+  }
+
   const halfTime = scenario.kfs.find((frame) => frame.ph === 'HT');
   const fullTime = scenario.kfs.find((frame) => frame.ph === 'FT');
   if (!halfTime || !fullTime) throw new Error('Scenario is missing a half-time or full-time frame.');
   await captureFrame(halfTime, 'half-time-1-1', 'Half-time (1-1)', 'Half-time');
   await captureFrame(fullTime, 'full-time-2-2', 'Full time (2-2)', 'Full time');
+  assert.deepEqual(pageErrors, [], `the case study rendered without browser errors: ${pageErrors.join('; ')}`);
 
   const report = [
     '# 2-2 role-zone case study',
     '',
     'Synthetic match: Northbridge 2-2 Riverside, with a 1-1 half-time score.',
-    'Each capture shows the complete pitch, all 22 players, role-zone envelopes, and lineup role labels.',
+    'Lineup, opening-pass, and idle captures show all 22 players in full view; event captures show the preset participants.',
+    '',
+    `Audit: ${audit.rules.map((rule) => `${rule.id}: ${rule.summary}`).join('; ')}.`,
     '',
     ...captures,
     ''
   ].join('\n');
   await writeFile(join(output, 'report.md'), report);
-  console.log(`Captured ${captures.length} event/scoreline screenshots in ${output}.`);
+  console.log(`Captured ${captures.length} lineup, opening-pass, event-idle, and scoreline screenshots in ${output}.`);
 } finally {
   await browser?.close();
   server.kill('SIGTERM');
