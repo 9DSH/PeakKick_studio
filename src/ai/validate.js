@@ -1,0 +1,146 @@
+import { fieldForAttacker } from '../orientation.js';
+import { isInZone, pointTeamFrame, zoneFor } from '../roleZones.js';
+import { EVENT_TYPES } from '../engine.js';
+import { formationSlots, positionForFormationSlot } from '../simulation.js';
+
+const playerExists = (D, id) => /^[AB]\d+$/.test(id || '') &&
+  !!D.teams[id[0]]?.players?.[Number(id.slice(1))];
+
+export function validateChunk(D, frames, options = {}) {
+  const errors = [];
+  const push = (code, frame, message, details = {}) =>
+    errors.push({ code, frameId: frame?.id ?? null, t: frame?.t ?? null, message, ...details });
+  const prior = options.previousFrames || [];
+  const combined = [...prior, ...(frames || [])].sort((a, b) => a.t - b.t);
+  let passesSinceShot = 0;
+  let halfSw = new Map();
+  for (let index = 0; index < combined.length; index++) {
+    const frame = combined[index];
+    if (!Number.isFinite(frame.t) || frame.t < 0 || frame.t > 58.8) push('time', frame, 'Frame time must be between 0 and 58.8 seconds.');
+    if (!Number.isFinite(frame.minute) || !['full', 'home', 'away'].includes(frame.field)) push('frame', frame, 'Invalid minute or camera field.');
+    const half = frame.half || (frame.sw ? 2 : 1);
+    if (halfSw.has(half) && halfSw.get(half) !== frame.sw) push('orientation', frame, 'sw must remain constant within a half.');
+    halfSw.set(half, frame.sw);
+    if (frame.actor && !playerExists(D, frame.actor)) push('player-id', frame, 'Unknown actor id.', { id: frame.actor });
+    if (frame.hold && !playerExists(D, frame.hold)) push('player-id', frame, 'Unknown holder id.', { id: frame.hold });
+    if (frame.hold && frame.ball) push('ball', frame, 'Frame must specify hold or ball, not both.');
+    if (frame.comment?.type && !EVENT_TYPES.includes(frame.comment.type)) push('event-type', frame, 'Unknown comment type.');
+    if (frame.goalFor && frame.actor !== (frame.scorer || frame.actor)) push('goal-scorer', frame, 'Goal actor must be the API scorer.');
+    if (frame.attackingSide && frame.field !== fieldForAttacker(frame.attackingSide, frame.sw)) push('field-rule', frame, 'Attacking event camera field does not match the attacker.');
+    if (frame.comment?.type === 'pass' || frame.pass) passesSinceShot++;
+    if (frame.comment?.type === 'shot' || frame.shot) {
+      if (frame.goalFor && passesSinceShot < 3) push('goal-passes', frame, 'Goal sequence needs at least three completed passes before the shot.');
+      passesSinceShot = 0;
+    }
+    ['A', 'B'].forEach((team) => {
+      (D.teams[team]?.players || []).forEach((player, playerIndex) => {
+        const id = `${team}${playerIndex}`;
+        const point = frame[team]?.[playerIndex] || frame.mv?.[id];
+        if (!point) return;
+        if (!Array.isArray(point) || point.length !== 2 || point.some((value) => !Number.isFinite(value)) ||
+            point[0] < 0 || point[0] > 68 || point[1] < 0 || point[1] > 105) {
+          push('coordinate', frame, `Invalid world coordinate for ${id}.`, { id });
+          return;
+        }
+        if (frame.zoneExempt?.[id] === 'goal-involvement') {
+          const goalEvent = (D.events || []).find((event) =>
+            event.kind === 'goal' && Math.abs(Number(event.m) - Number(frame.minute)) <= 1
+          );
+          if (!goalEvent || ![goalEvent.player, goalEvent.scorer, goalEvent.assister].includes(id)) {
+            push('zone-exemption', frame, `${id} is not an API-confirmed goal participant.`, { id });
+          }
+          return;
+        }
+        const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
+        if (!isInZone(zone, pointTeamFrame(team, point, !!frame.sw))) {
+          push('zone', frame, `${id} is outside its role zone.`, { id });
+        }
+        const previous = combined[index - 1];
+        const previousPoint = previous?.[team]?.[playerIndex] || previous?.mv?.[id];
+        const elapsed = frame.t - (previous?.t ?? frame.t);
+        if (previousPoint && elapsed > 0 && !frame.instant && !previous.instant &&
+            !frame.subs?.some((sub) => sub.i === id || sub.o === id)) {
+          const speed = Math.hypot(point[0] - previousPoint[0], point[1] - previousPoint[1]) / elapsed;
+          const limit = String(player.role).toUpperCase() === 'GK' ? 5 : 8;
+          if (speed > limit + 0.02) push('speed', frame, `${id} exceeds ${limit} m/s.`, { id, speed, limit });
+        }
+      });
+    });
+    if (frame.actor || frame.hold) {
+      const camera = frame.field;
+      if (camera !== 'full') {
+        const id = frame.actor || frame.hold;
+        const position = frame[id[0]]?.[Number(id.slice(1))] || frame.mv?.[id];
+        const inCamera = camera === 'home' ? position?.[1] >= 52.5 : position?.[1] <= 52.5;
+        if (position && !inCamera) push('visibility', frame, `${id} is outside the event camera.`);
+      }
+    }
+  }
+  if (options.project) {
+    const expectedPasses = Math.max(3, Number(D.meta?.initialPassCount) || 3);
+    for (const half of [1, 2]) {
+    const opening = combined.find((frame) => frame.lineupStart && (frame.half || (frame.sw ? 2 : 1)) === half);
+    if (!opening) {
+      push('lineup-start', null, `Half ${half} is missing its deterministic lineupStart frame.`, { half });
+      continue;
+    }
+    if (opening.field !== 'full') push('lineup-start', opening, 'lineupStart must use field="full".');
+    const slots = ['A', 'B'].flatMap((team) =>
+      (D.teams[team]?.players || []).map((player, index) => {
+        const formation = D.teams[team].formation;
+        const slot = formationSlots(formation).find((entry) =>
+          entry.row === Number(player.row) && entry.col === Number(player.col)
+        );
+        if (!slot || player.bench || player.join === 'never') return null;
+        return { team, index, expected: positionForFormationSlot(slot, team, half === 2) };
+      }).filter(Boolean)
+    );
+    slots.forEach(({ team, index, expected }) => {
+      const actual = opening[team]?.[index];
+      if (!actual || Math.hypot(actual[0] - expected[0], actual[1] - expected[1]) > 0.01) {
+        push('lineup-slot', opening, `${team}${index} is not on its deterministic formation slot.`, { id: `${team}${index}` });
+      }
+    });
+    const openingPasses = combined.filter((frame) =>
+      (frame.half || (frame.sw ? 2 : 1)) === half &&
+      frame.t > opening.t && frame.t <= opening.t + (Number(D.meta?.initialSequenceSeconds) || 3) &&
+      (frame.pass || frame.comment?.type === 'pass')
+    );
+    if (openingPasses.length < expectedPasses) {
+      push('initial-passes', opening, `Half ${half} has ${openingPasses.length} initial passes; ${expectedPasses} are required.`, { half });
+    }
+    }
+    for (const event of D.events || []) {
+    const frame = combined.find((item) => item.evId === event.id);
+    if (!frame) {
+      push('api-fact', null, `API ${event.kind} ${event.id} is missing from the project.`, { eventId: event.id });
+      continue;
+    }
+    if (Number(frame.minute) !== Number(event.m)) {
+      push('api-fact', frame, `API event ${event.id} minute changed.`, { eventId: event.id });
+    }
+    if (event.kind === 'goal' && event.outcome === 'goal') {
+      if (frame.goalFor !== event.team || frame.actor !== (event.player || event.scorer) ||
+          event.score && JSON.stringify(frame.score) !== JSON.stringify(event.score)) {
+        push('api-fact', frame, `API goal ${event.id} scorer, side, or score changed.`, { eventId: event.id });
+      }
+      const before = combined.filter((item) => item.t < frame.t && (item.half || (item.sw ? 2 : 1)) === (frame.half || 1));
+      const shotIndex = before.map((item) => item.comment?.type).lastIndexOf('shot');
+      const passesBeforeShot = shotIndex < 0 ? [] : before.slice(0, shotIndex).filter((item) => item.comment?.type === 'pass');
+      if (shotIndex < 0 || passesBeforeShot.length < 3) {
+        push('goal-sequence', frame, 'API goal needs at least three completed passes followed by a shot.', { eventId: event.id });
+      }
+    }
+    const eventIndex = combined.indexOf(frame);
+    const nextEventIndex = combined.findIndex((item, index) => index > eventIndex && item.apiFact);
+    const idle = combined.slice(eventIndex + 1, nextEventIndex < 0 ? undefined : nextEventIndex)
+      .some((item) => item.idle === true);
+    if (!idle) push('idle-sequence', frame, `API ${event.kind} ${event.id} has no following idle sequence.`, { eventId: event.id });
+    }
+  }
+  return errors;
+}
+
+export function validateProject(D) {
+  return validateChunk(D, D?.kfs || [], { project: true });
+}

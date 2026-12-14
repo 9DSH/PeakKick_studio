@@ -16,7 +16,7 @@ import {
   repairSubs,
   setTeamFormation
 } from './simulation.js';
-import { MAX_SECONDS, buildMatch } from './importer.js';
+import { MAX_SECONDS } from './importer.js';
 import { buildPreset } from './presets.js';
 import {
   fieldForAttacker,
@@ -28,10 +28,14 @@ import {
   sideDefendingHalf,
   yAtDepth
 } from './orientation.js';
-import { allocateReplayBudget, mergeNarration } from './narrationMerge.js';
 import { createCuePlayer, getAudio, normalizeSoundSettings } from './sound.js';
 import { normalizeVisualSettings } from './visualEffects.js';
-import { normalizeMotionSettings } from './motion.js';
+import { generateMatch } from './ai/pipeline.js';
+import { buildMatchContext } from './ai/context.js';
+import { callOpenAI } from './ai/openaiClient.js';
+import { PresetSwapSchema } from './ai/schemas.js';
+import { chunkPrompt, SYSTEM_PROMPT } from './ai/prompts.js';
+import { swapPreset } from './ai/presetSwap.js';
 
 const LS = 'peakkick-studio-v3';
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
@@ -55,14 +59,16 @@ export default function App() {
         s.meta = s.meta || {};
         s.meta.sound = normalizeSoundSettings(s.meta);
         s.meta.visual = normalizeVisualSettings(s.meta);
-        s.schemaVersion = 3;
-        s.meta.motion = normalizeMotionSettings(s.meta);
+        s.schemaVersion = 4;
+        delete s.meta.motion;
         s.meta.initialPassCount = cl(Math.round(Number.isFinite(+s.meta.initialPassCount) ? s.meta.initialPassCount : 3), 3, 7);
         s.meta.initialSequenceSeconds = cl(Number.isFinite(+s.meta.initialSequenceSeconds) ? s.meta.initialSequenceSeconds : 3, s.meta.initialPassCount * 0.6, 15);
         s.meta.idleSequenceSeconds = Number.isFinite(+s.meta.idleSequenceSeconds) ? s.meta.idleSequenceSeconds : 3;
-        s.meta.idleMinimumShareSeconds = Number.isFinite(+s.meta.idleMinimumShareSeconds) ? s.meta.idleMinimumShareSeconds : 0.5;
         s.meta.idleForwardBlend = Number.isFinite(+s.meta.idleForwardBlend) ? s.meta.idleForwardBlend : 0.65;
-        s.meta.autoFitOnSimulate = s.meta.autoFitOnSimulate === true;
+        delete s.meta.idleMinimumShareSeconds;
+        delete s.meta.autoFitOnSimulate;
+        s.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(s.meta.ai || {}) };
+        if (s.narrationDocument?.version === 2) s.narrationDocument.version = 3;
         if (s.source?.lineups && s.meta?.formationLayoutVersion !== 1) {
           enforceProjectFormations(s, {
             markManual: false,
@@ -73,19 +79,20 @@ export default function App() {
         return repairSubs(s);
       }
       const d = ensureRoles(demo());
-      d.schemaVersion = 3;
+      d.schemaVersion = 4;
       d.meta.fieldSemantics = 2;
       d.narration = [];
       d.pendingNarration = null;
       d.meta.sound = normalizeSoundSettings(d.meta);
       d.meta.visual = normalizeVisualSettings(d.meta);
-      d.meta.motion = normalizeMotionSettings(d.meta);
       d.meta.initialPassCount = d.meta.initialPassCount ?? 3;
       d.meta.initialSequenceSeconds = cl(d.meta.initialSequenceSeconds ?? 3, d.meta.initialPassCount * 0.6, 15);
       d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
-      d.meta.idleMinimumShareSeconds = d.meta.idleMinimumShareSeconds ?? 0.5;
       d.meta.idleForwardBlend = d.meta.idleForwardBlend ?? 0.65;
-      d.meta.autoFitOnSimulate = d.meta.autoFitOnSimulate === true;
+      d.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(d.meta.ai || {}) };
+      delete d.meta.motion;
+      delete d.meta.idleMinimumShareSeconds;
+      delete d.meta.autoFitOnSimulate;
       return d;
     } catch {
       const d = ensureRoles(demo());
@@ -93,13 +100,14 @@ export default function App() {
       d.meta.fieldSemantics = 2;
       d.meta.sound = normalizeSoundSettings(d.meta);
       d.meta.visual = normalizeVisualSettings(d.meta);
-      d.meta.motion = normalizeMotionSettings(d.meta);
       d.meta.initialPassCount = d.meta.initialPassCount ?? 3;
       d.meta.initialSequenceSeconds = cl(d.meta.initialSequenceSeconds ?? 3, d.meta.initialPassCount * 0.6, 15);
       d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
-      d.meta.idleMinimumShareSeconds = d.meta.idleMinimumShareSeconds ?? 0.5;
       d.meta.idleForwardBlend = d.meta.idleForwardBlend ?? 0.65;
-      d.meta.autoFitOnSimulate = d.meta.autoFitOnSimulate === true;
+      d.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(d.meta.ai || {}) };
+      delete d.meta.motion;
+      delete d.meta.idleMinimumShareSeconds;
+      delete d.meta.autoFitOnSimulate;
       return d;
     }
   });
@@ -117,6 +125,9 @@ export default function App() {
   const [msg, setMsg] = useState(
     'Click a dot, then click the pitch to move it. To give the ball to a player: click the ball, then click the player. Right-click or Esc deselects.'
   );
+  const [aiProgress, setAiProgress] = useState(null);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const aiAbort = useRef(null);
 
   const cv = useRef();
   const ph = useRef();
@@ -450,12 +461,11 @@ export default function App() {
     ) {
       return;
     }
-    const resetMeta = { showNames: true, fit: 'stretch', bigLabel: 'Corners', fieldSemantics: 2, initialSequenceSeconds: 3, initialPassCount: 3, idleSequenceSeconds: 3, idleMinimumShareSeconds: 0.5, idleForwardBlend: 0.65, autoFitOnSimulate: false, simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true, eventIdle: true } };
+    const resetMeta = { showNames: true, fit: 'stretch', bigLabel: 'Corners', fieldSemantics: 2, initialSequenceSeconds: 3, initialPassCount: 3, idleSequenceSeconds: 3, idleForwardBlend: 0.65, ai: { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90 }, simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true, eventIdle: true } };
     resetMeta.sound = structuredClone(D.meta.sound || normalizeSoundSettings(resetMeta));
     resetMeta.visual = structuredClone(D.meta.visual || normalizeVisualSettings(resetMeta));
-    resetMeta.motion = normalizeMotionSettings(resetMeta);
     const empty = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       meta: resetMeta,
       teams: {
         A: { name: 'HOME', color: '#00e5ff', players: [] },
@@ -787,37 +797,107 @@ export default function App() {
     }
 
     nd.subFix = 2;
-    nd.schemaVersion = 3;
+    nd.schemaVersion = 4;
     nd.meta = nd.meta || {};
     nd.meta.sound = normalizeSoundSettings(D.meta);
     nd.meta.visual = normalizeVisualSettings(D.meta);
-    nd.meta.motion = normalizeMotionSettings(D.meta);
     nd.meta.initialPassCount = D.meta.initialPassCount ?? 3;
     nd.meta.initialSequenceSeconds = cl(D.meta.initialSequenceSeconds ?? 3, nd.meta.initialPassCount * 0.6, 15);
     nd.meta.idleSequenceSeconds = D.meta.idleSequenceSeconds ?? 3;
-    nd.meta.idleMinimumShareSeconds = D.meta.idleMinimumShareSeconds ?? 0.5;
     nd.meta.idleForwardBlend = D.meta.idleForwardBlend ?? 0.65;
-    nd.meta.autoFitOnSimulate = D.meta.autoFitOnSimulate === true;
-    const narration = D.pendingNarration;
-    const merged = mergeNarration(nd, narration || { version: 2, narration: [] });
-    merged.pendingNarration = null;
-    setD(merged);
+    nd.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(D.meta.ai || {}) };
+    nd.narration = D.pendingNarration?.narration || D.narration || [];
+    nd.narrationDocument = D.pendingNarration || D.narrationDocument || { version: 3, narration: [] };
+    nd.pendingNarration = null;
+    setD(nd);
     setSel(0);
     setSe(null);
     setMode('kf');
 
     setMsg(
-      `Imported ${merged.teams.A.name} v ${merged.teams.B.name}: real lineups, subs, goals and cards. Press Play for the draft, then refine it. In-play stats are estimates; the full-time numbers are real.${merged.narrationWarnings?.length ? ` Narration has ${merged.narrationWarnings.length} warning(s); see Import.` : ''}`
+      `Imported ${nd.teams.A.name} v ${nd.teams.B.name}: lineups, events and stats are ready. Generate with AI to create the replay.`
     );
   };
 
   const mergeCurrentNarration = (narration) => {
     if (!D.match) return setMsg('Import a match before merging narration.');
-    const merged = mergeNarration(D, narration);
-    setD(merged);
-    setSel(0);
-    setMode('kf');
-    setMsg(`Narration merged: ${merged.narration.length} event(s). Review the Narration check in Import.${merged.narrationWarnings.length ? ` ${merged.narrationWarnings.length} warning(s).` : ''}`);
+    upd((d) => {
+      d.narration = narration?.narration || [];
+      d.narrationDocument = structuredClone(narration);
+    });
+    setMsg(`Narration saved as generation context (${narration?.narration?.length || 0} event(s)).`);
+  };
+
+  const generateWithAI = async () => {
+    if (!D.source) return setMsg('Import a PitchAPI match before generating with AI.');
+    const controller = new AbortController();
+    aiAbort.current = controller;
+    setAiGenerating(true);
+    setAiProgress({ stage: 'preparing', current: 0, total: 4, phase: 'preparing' });
+    setMsg('Generating match keyframes with AI…');
+    try {
+      const generated = await generateMatch(D, {
+        ...D.meta?.ai,
+        initialPassCount: D.meta?.initialPassCount,
+        signal: controller.signal
+      }, setAiProgress);
+      setD(generated);
+      setSel(0);
+      setMode('kf');
+      setMsg(`AI match generated and cached locally. ${generated.validationReport.length} validation issue(s) remain; see Behaviours & validation.`);
+    } catch (error) {
+      setMsg(error.name === 'AbortError' ? 'AI generation cancelled.' : error.message);
+    } finally {
+      aiAbort.current = null;
+      setAiGenerating(false);
+      setAiProgress(null);
+    }
+  };
+
+  const cancelAIGeneration = () => aiAbort.current?.abort();
+
+  const copyAIContext = () => {
+    navigator.clipboard.writeText(JSON.stringify(buildMatchContext(D), null, 2))
+      .then(() => setMsg('AI context copied.'))
+      .catch((error) => setMsg(`Could not copy AI context: ${error.message}`));
+  };
+
+  const switchPresetType = async (group, presetId) => {
+    try {
+      const next = await swapPreset(D, group, presetId, {
+        generate: async ({ core, presetId: requestedPreset, frames }) => {
+          const response = await callOpenAI({
+            model: D.meta?.ai?.model || 'gpt-4.1-mini',
+            maxRetries: D.meta?.ai?.maxRetries ?? 1,
+            timeoutSec: D.meta?.ai?.timeoutSec ?? 90,
+            schema: PresetSwapSchema,
+            system: SYSTEM_PROMPT,
+            prompt: chunkPrompt({
+              kind: 'presetSwap',
+              context: buildMatchContext(D),
+              previousPositions: frames,
+              detail: {
+                core,
+                presetId: requestedPreset,
+                preserveEveryFrameIdAndTime: true,
+                preserveMinuteSideGroupScorerOutcomeScoreAndApiFacts: true
+              }
+            })
+          });
+          return response.data;
+        }
+      });
+      setD(next);
+      setMsg(`Preset group switched to ${presetId}; its timing and API facts were preserved.`);
+    } catch (error) {
+      try {
+        const fallback = await swapPreset(D, group, presetId);
+        setD(fallback);
+        setMsg(`AI preset swap failed (${error.message}); switched with the offline preset builder. Preserved core and API facts remain unchanged.`);
+      } catch (fallbackError) {
+        setMsg(`Could not switch preset: ${fallbackError.message}`);
+      }
+    }
   };
 
   const insertPreset = (presetId, side, params) => {
@@ -953,78 +1033,6 @@ export default function App() {
       if (frame.preset?.group === group) delete frame.preset;
     }));
     setMsg('Preset detached; keyframes are now independent.');
-  };
-
-  const resimulate = () => {
-    if (!D.source) return setMsg('Re-simulation requires an imported match with saved API source data.');
-    const manualGroups = [...new Set(D.kfs.filter((frame) => frame.preset && frame.manual?.modified).map((frame) => frame.preset.group))];
-    const keepManual = manualGroups.length > 0 &&
-      window.confirm(`${manualGroups.length} preset group(s) contain manual edits. Keep those groups? Choose Cancel to regenerate them.`);
-    const source = structuredClone(D.source);
-    const roleOverrides = { A: {}, B: {} };
-    ['A', 'B'].forEach((team) => D.teams[team].players.forEach((player, index) => {
-      if (player.roleLocked) roleOverrides[team][index] = player.role;
-    }));
-    const fresh = buildMatch(source.fx, source.lineups, source.events, source.stats, roleOverrides, {
-      initialSequenceSeconds: D.meta?.initialSequenceSeconds ?? 3,
-      idleSequenceSeconds: D.meta?.idleSequenceSeconds ?? 3,
-      idleMinimumShareSeconds: D.meta?.idleMinimumShareSeconds ?? 0.5,
-      idleForwardBlend: D.meta?.idleForwardBlend ?? 0.65,
-      initialPassCount: D.meta?.initialPassCount ?? 3
-    });
-    fresh.source = source;
-    fresh.meta = { ...fresh.meta, ...D.meta };
-    ['A', 'B'].forEach((team) => {
-      fresh.teams[team].badge = D.teams[team].badge;
-      fresh.teams[team].players.forEach((player, index) => {
-        const old = D.teams[team].players[index];
-        if (old) ['photo', 'size', 'zoom', 'x', 'y'].forEach((key) => {
-          if (old[key] !== undefined) player[key] = old[key];
-        });
-      });
-    });
-    let next = mergeNarration(fresh, D.narrationDocument || { version: 2, narration: D.narration || [] });
-    if (keepManual) {
-      manualGroups.forEach((group) => {
-        const oldFrames = D.kfs.filter((frame) => frame.preset?.group === group);
-        const existing = next.kfs.map((frame, index) => frame.preset?.group === group ? index : -1).filter((index) => index >= 0);
-        if (!existing.length) {
-          const minute = Number(oldFrames[0]?.minute || 0);
-          const insertion = next.kfs.findIndex((frame) => Number(frame.minute || 0) >= minute);
-          const at = insertion < 0 ? next.kfs.length : insertion;
-          const previousTime = next.kfs[at - 1]?.t ?? 0;
-          const timeShift = previousTime + 0.1 - oldFrames[0].t;
-          const restored = oldFrames.map((frame) => ({
-            ...structuredClone(frame),
-            t: +(frame.t + timeShift).toFixed(2)
-          }));
-          const usedIds = new Set(next.kfs.map((frame) => frame.id));
-          let id = newId(next);
-          restored.forEach((frame) => {
-            if (usedIds.has(frame.id)) frame.id = id++;
-            usedIds.add(frame.id);
-          });
-          const resumeAt = next.kfs[at]?.t;
-          next.kfs.splice(at, 0, ...restored);
-          if (resumeAt != null) {
-            const delta = Math.max(0, restored.at(-1).t + 0.1 - resumeAt);
-            for (let cursor = at + restored.length; cursor < next.kfs.length; cursor++) {
-              next.kfs[cursor].t = +(next.kfs[cursor].t + delta).toFixed(2);
-            }
-          }
-          return;
-        }
-        const start = existing[0], count = existing.length;
-        next.kfs.splice(start, count, ...oldFrames.map((frame) => structuredClone(frame)));
-      });
-      next.kfs.sort((a, b) => a.t - b.t);
-    }
-    ensureFormationResetKeyframes(next);
-    if (D.meta?.autoFitOnSimulate === true) allocateReplayBudget(next);
-    setD(next);
-    setSel(0);
-    setMode('kf');
-    setMsg(`Match re-simulated from API data.${keepManual ? ` Kept ${manualGroups.length} manually edited preset group(s).` : ''}${next.narrationWarnings?.length ? ` ${next.narrationWarnings.length} warning(s); see Import.` : ''}`);
   };
 
   const setField = (f) => {
@@ -1181,7 +1189,12 @@ export default function App() {
           });
         }}
         onMergeNarration={mergeCurrentNarration}
-        onResimulate={resimulate}
+        onGenerateAI={generateWithAI}
+        onCancelAI={cancelAIGeneration}
+        onCopyAIContext={copyAIContext}
+        aiGenerating={aiGenerating}
+        aiProgress={aiProgress}
+        onSwapPreset={switchPresetType}
         onInsertPreset={insertPreset}
         onRegeneratePreset={regeneratePreset}
         onDetachPreset={detachPreset}

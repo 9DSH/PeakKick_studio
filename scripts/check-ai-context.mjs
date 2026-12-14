@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { buildMatchContext } from '../src/ai/context.js';
+
+const player = (role, row, col) => ({ role, row, col, grid: `${row}:${col}`, name: `${role} ${row}`, n: row });
+const D = {
+  teams: {
+    A: { name: 'Home', formation: '4-3-3', players: [player('GK', 1, 1), player('FWD', 4, 2)] },
+    B: { name: 'Away', formation: '4-4-2', players: [player('GK', 1, 1)] }
+  },
+  events: [{ id: 'g1', kind: 'goal', m: 20, team: 'A', player: 'A1', score: [1, 0] }],
+  match: { id: 'fixture' },
+  narration: [{ minute: 20, tempo: 'fast', buildUp: 'counter', passOrder: ['A1'], pressure: 'high' }],
+  meta: { initialPassCount: 4 }
+};
+
+const context = buildMatchContext(D);
+assert.deepEqual(context.coordinatePack.world, { x: [0, 68], y: [0, 105] });
+assert.deepEqual(context.teams.A.players[1].zone.u.length, 2);
+assert.equal(context.immutableFacts.events[0].source, 'PitchAPI');
+assert.equal(context.timeBudget.initialPassCount, 4);
+assert.equal(context.narration.events[0].buildUp, 'counter');
+assert.ok(context.behaviours.some((item) => item.id === 'press_carrier'));
+console.log('AI context checks passed.');

@@ -19,7 +19,8 @@ Your work is saved automatically in the browser (localStorage). Recording gives 
 - `src/styles.css`
 - `src/presets.js` shared event preset registry and builders
 - `src/narration.js` narration parsing, player resolution and validation
-- `src/narrationMerge.js` API/narration merge and replay budget fitting
+- `src/behaviours.js` behaviour catalogue used by AI context and validation UI
+- `src/ai/` OpenAI client, schemas, context, prompts, generation pipeline and validation
 
 ## Using it
 - Click a dot, then click the pitch to move it in the selected keyframe.
@@ -65,17 +66,17 @@ Use **⇄ Swap sides** in the selected keyframe's Timing & view section or in th
 2. Copy `.env.example` to `.env` and paste your key after `PITCHAPI_KEY=`.
 3. Restart `npm run dev` (the key is only read at start). The dev server adds it to the requests; the browser never sees it.
 4. Open the Import tab, pick a date, press Find finished matches, click a match (or type a match ID like m_B8x2K9).
-5. To get the most accurate simulation, import the match first. The app supplies the real lineup, formation/grid positions, scorers, goals, cards, substitutions, and stats as context.
-6. Open **AI / JSON** and choose **Copy narration prompt**. Give the prompt and your account of the important moments to a local AI, then paste its version-2 narration JSON back into the app. Narration can also be pasted before importing; it stays pending until the match is loaded.
-7. Review the **Narration check** in Import, use **Re-simulate** after changing narration or filler settings, and refine keyframes and player positions by hand. Narration pending before import is consumed once; it is not silently reapplied to the next imported match. API facts win when narration conflicts with a real scorer, score, or event.
+5. Importing loads real lineups, events, and stats but does not create simulated keyframes.
+6. In **Import → Simulation**, configure the OpenAI model, pass counts, and idle timing, then choose **Generate with AI**. The project is cached locally; playback does not call either API.
+7. Optional version-3 narration is generation context. API goals, cards, substitutions, scorers, minutes, score, and stats remain authoritative.
 
 Narration describes key moments, not every minute of play. Include the match minute, team, preset, and player references when known; omit details you are unsure about. References can be player ids such as `A3`, surnames, full names, or shirt numbers. Ambiguous and missing references are reported in Narration check.
 
-### Narration JSON version 2
+### Narration JSON version 3
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "match": { "home": "Real Madrid", "away": "Opponent" },
   "narration": [
     {
@@ -83,26 +84,26 @@ Narration describes key moments, not every minute of play. Include the match min
       "side": "home",
       "preset": "counter",
       "text": "Fast break finished by Mbappe",
-      "params": {
-        "attackers": 3,
-        "defenders": 3,
-        "sequence": ["A7", "A8", "A9"],
-        "lanes": { "A7": "left", "A8": "center", "A9": "right" },
-        "finisher": "A9",
-        "shotTarget": "right-low",
-        "outcome": "goal"
-      }
+      "tempo": "fast",
+      "buildUp": "counter",
+      "passOrder": ["A7", "A8", "A9"],
+      "pressure": "high",
+      "lane": "right",
+      "assistType": "through ball",
+      "finishType": "low shot",
+      "keeperAction": "dived",
+      "notes": "Third-man run"
     }
   ],
   "kfs": []
 }
 ```
 
-`narration` is required; `kfs` is optional and accepts raw keyframes (`mv` is supported). The parser accepts JSON in Markdown fences, with comments and trailing commas. Use `outcome: "offside"` for a disallowed goal, and omit unknown player references rather than writing placeholders such as `"FILL_ME_*"` or `"null"`. A narrated goal matched to an API goal uses the API scorer and score; unmatched narrated goals do not change the official score.
+`narration` is required; `kfs` remains optional for older project files. The parser accepts JSON in Markdown fences, with comments and trailing commas. Unknown details should be omitted rather than guessed. Narration informs generated build-up; it cannot change API facts.
 
 ### Preset reference
 
-The Presets tab inserts and edits the same preset definitions used by narration and automatic goal simulation. Preset keyframes share a group; timeline brackets show the group. Presets select attackers and defenders by their validated lineup roles, show the requested outfield count plus the defending goalkeeper, and keep defenders within the defending-half view. Use **Players → Lineup check** to inspect detected rows, roles, raw API coordinates, position IDs, and any fallback warnings; lock a corrected role there if needed. Manual role locks survive re-simulation. Kickoff frames use a validated own-half formation layout, and the second half rotates that same layout before applying half-time substitutions. The Formation panel maps players to canonical formation slots by validated role rather than roster order. Background players stay in formation across preset frames, while event actors and manually placed preset participants retain their intended positions. When adding an off-pitch player from the Players panel or Timeline, choose **Add in formation** or **Place on pitch** and click an empty pitch spot; roster additions beyond the formation capacity remain on the bench. Defensive preset players start in their imported formation positions and shift toward the ball over several frames. Goalkeepers stay near their own goal unless narration or a manual edit moves them. Automatic goal build-ups include at least three completed passes when two or more active outfield attackers are available. You can change parameters and regenerate that group, detach it, or add/remove a player from only the selected preset keyframe.
+The Presets tab inserts and edits preset definitions used as AI context and as an offline fallback. Preset keyframes share a group; timeline brackets show the group. Use the selected group's preset control to request a different preset while preserving its API facts and timing. Use **Players → Lineup check** to inspect detected rows, roles, raw API coordinates, position IDs, and fallback warnings; lock a corrected role there if needed. The Formation panel maps players to canonical formation slots by validated role rather than roster order. When adding an off-pitch player from the Players panel or Timeline, choose **Add in formation** or **Place on pitch** and click an empty pitch spot; roster additions beyond formation capacity remain on the bench.
 
 | Preset | Main parameters |
 | --- | --- |
@@ -113,19 +114,23 @@ The Presets tab inserts and edits the same preset definitions used by narration 
 | `freeKick` | Distance, lateral position, taker, wall and box counts, direct/cross, outcome |
 | `longShot` | Shooter, distance, angle, blockers, target, outcome |
 
-Unavailable or ambiguous players and invalid parameters produce warnings rather than aborting the import. Re-simulation uses the saved API source data. If a preset group has manual edits, the app asks whether to keep or regenerate it. The optional stat filler estimates a few quiet-period shots from final totals and possession; it does not represent real event locations.
+Preset builders remain available as an offline fallback when switching a group's preset type. AI-generated preset changes preserve the group's API facts and timing.
 
 Notes: lineups, subs, goals, cards and the full-time stats are real. In-play stats are estimates (the API has no per-minute stats), and the third row shows Corners. Not every competition has lineups; the Import tab tells you when one is missing. Check API-Football's terms before using the data in a monetized channel.
 
-Generated replays are kept to 60 seconds or less. The Match tab controls auto-fitting after simulation; inserting or regenerating a preset never removes existing keyframes. Manual edits and event switches can exceed the limit; the Timeline flags overlong projects and **Fit to 60 s** rescales keyframe times while preserving their order and half-time markers.
+Generated replays target a maximum 58.8-second keyframe time (60 seconds including the renderer tail). Cached projects remain playable offline; generation reports a clear configuration/API error if no OpenAI key is available.
 
 ### Behaviour motion
 
-Keyframe segments are simulated at 30 Hz with seeded deterministic player tracks. Motion settings live in `D.meta.motion`, with configurable defender/attacker timing and radius values in Import → Simulation. World-space radii are in metres; approximate on-screen size varies with the camera and pitch depth. Starting and idle keyframes remain editable, while manually edited players, preset actors and substitution movers stay pinned to their scripted targets.
+AI keyframes are authoritative. Playback deterministically interpolates keyframes and movement waypoints, attaches the ball to its holder, clamps players to their role zones, and enforces the 8 m/s outfield and 5 m/s goalkeeper limits (except substitution paths and instant frames).
+
+### OpenAI development proxy
+
+Set `OPENAI_API_KEY` in `.env` alongside `PITCHAPI_KEY` and restart `npm run dev`. The Vite-only `/openai` proxy adds the bearer credential server-side; it is never exposed to browser code. This proxy is development-only. A production deployment must provide an authenticated backend proxy and must not ship the API key to the browser.
 
 The Timeline's **Copy to next** action copies player positions, ball position/attachment, and frame-local visibility into the next keyframe while preserving its timing and event details.
 
-The Timeline can add an **Empty keyframe** (players off-pitch) or a **Reset lineup** keyframe (active players return to their formation). **Copy previous** optionally copies the prior frame's player and ball positions into the selected keyframe. Preset simulations automatically get an ungrouped formation reset after the preset; scored goals also receive a reset keyframe.
+The Timeline can add an **Empty keyframe** (players off-pitch) or a **Reset lineup** keyframe (active players return to their formation). **Copy previous** optionally copies the prior frame's player and ball positions into the selected keyframe. AI generation inserts idle sequences after events, presets, and substitutions.
 
 ## PitchAPI lineup mapping
 
@@ -147,25 +152,22 @@ and then applies silent half-time substitutions. In development, imports print e
 team's raw starters and detected rows to the console. **Match → Display → Show lineup
 debug** adds row:column, role, and position ID labels beside players while editing.
 
-## Automatic simulation rules
+## AI generation and validation
 
-Imported automatic simulation uses presets only for penalties and missed penalties.
-Corner, counter, build-up, free-kick, long-shot, and stat-filler presets are never
-selected automatically. All other goals use generic pass/shot/goal keyframes. Presets
-remain available for narration events and manual insertion.
+The **Behaviours & validation** panel lists the shared movement catalogue and the latest
+validation report. The generated replay starts with deterministic lineup and kickoff
+frames in each half; API goals, cards, substitutions, scorers, minutes, scores, and stats
+remain authoritative. Generation validates role zones, speed, half orientation, opening
+passes, goal sequences, and replay duration, then applies deterministic repair only as a
+last resort. Select a validation error to seek its keyframe.
 
-Imported matches begin with Home kick-off passes and include an Away kick-off sequence
-after the second-half restart. Real goal/card/substitution events are never removed to
-fit the replay; initial and idle keyframes shrink first. The replay target is 58.8 s.
-
-Run the focused checks with `npm run check:importer`, `npm run check:presets`,
-`npm run check:narration`, `npm run check:timeline`, `npm run check:lineups`, and
-`npm run check:sim`, `npm run check:orientation`, `npm run check:sound`, and
-`npm run check:visual`.
+Run checks with `npm run build`, `npm run check:ai-context`, `npm run check:ai-validate`,
+`npm run check:ai-pipeline`, and the focused importer, preset, narration, timeline,
+lineup, orientation, sound, and visual checks.
 
 ## Stadium flash effects
 
-Match > **Visual** controls photographer flashes and crowd flashes independently, including frequency, brightness, and size. Frequency `0` disables that source. The goal reaction multiplier briefly increases both flash rates after either team scores, then smoothly returns them to baseline. Scrubbing and recordings use the same deterministic schedule; **Preview flashes while editing** enables a live preview without changing project state. Settings are stored in project metadata and kept through reset, demo loading, match import, and re-simulation.
+Match > **Visual** controls photographer flashes and crowd flashes independently, including frequency, brightness, and size. Frequency `0` disables that source. The goal reaction multiplier briefly increases both flash rates after either team scores, then smoothly returns them to baseline. Scrubbing and recordings use the same deterministic schedule; **Preview flashes while editing** enables a live preview without changing project state. Settings are stored in project metadata and kept through reset, demo loading, match import, and AI generation.
 
 Flash locations are source-image pixel coordinates in [`src/visualZones.js`](./src/visualZones.js), separated for the full, home, and away backgrounds. When artwork changes, adjust the photographer anchors and crowd polygons against the matching `public/bg-*.png`; points follow stretch/crop automatically. The away-half artwork has usable crowd only in narrow side strips below the header overlay, so flashes are restricted to those edges. In development, Match > Display > **Show visual flash zones** outlines the configured areas and anchors.
 

@@ -6,12 +6,11 @@ import { FORMATIONS, firstVacantFormationSlot, positionForFormationSlot, setTeam
 import { parseNarration, validateNarration } from './narration.js';
 import { PRESET_LIST, PRESETS, presetPromptSchema } from './presets.js';
 import { frameSw, sideDefendingHalf } from './orientation.js';
-import { DEFAULT_MOTION_SETTINGS, normalizeMotionSettings } from './motion.js';
 import SoundPanel from './SoundPanel.jsx';
 import VisualPanel from './VisualPanel.jsx';
 import { normalizeVisualSettings } from './visualEffects.js';
-import { auditProject } from './simulationAudit.js';
-import { getSettingAudit, liveRuleParams, RULES } from './simulationRules.js';
+import { BEHAVIOURS } from './behaviours.js';
+import { validateProject } from './ai/validate.js';
 // Resize an uploaded photo to max 256px and return a small data URL.
 const readPhoto = (file, png) => new Promise((res) => {
   const im = new Image(), u = URL.createObjectURL(file);
@@ -35,6 +34,58 @@ function PhotoControls({ obj, onChange }) {
 }
 
 const STATS = [['poss', 'Possession %'], ['shots', 'Total shots'], ['sot', 'On target'], ['big', 'Big chances']];
+const AI_GENERATION_STEPS = [
+  ['opening-first-half', '1st-half opening'],
+  ['opening-second-half', '2nd-half opening'],
+  ['match-build-up', 'Match build-up'],
+  ['finalizing', 'Final checks']
+];
+
+function AIGenerationProgress({ progress }) {
+  const activeIndex = progress.stage === 'preparing' ? -1
+    : AI_GENERATION_STEPS.findIndex(([stage]) => stage === progress.stage);
+  const completed = progress.stage === 'finalizing' ? 3 : Math.max(0, progress.current - 1);
+  const activeLabel = AI_GENERATION_STEPS[activeIndex]?.[1] || 'Preparing match context';
+  const status = progress.phase === 'preparing'
+    ? 'Preparing match data and instructions…'
+    : progress.phase === 'validating'
+      ? 'Checking the AI response against match rules…'
+      : progress.phase === 'retrying'
+        ? 'The response needs a correction. Retrying with validation feedback…'
+        : progress.phase === 'finalizing'
+          ? 'Assembling the replay and running final checks…'
+          : `Waiting for AI: ${activeLabel}. This can take a little while…`;
+
+  return <div className="ai-generation-status">
+    <div className="ai-generation-heading">
+      <span className="ai-spinner" aria-hidden="true" />
+      <b>Generating replay</b>
+      <span>Step {Math.max(1, progress.current)} of {progress.total}</span>
+    </div>
+    <div
+      className="ai-progress-track"
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={4}
+      aria-valuenow={completed}
+      aria-valuetext={status}
+    >
+      {AI_GENERATION_STEPS.map(([stage], index) => <span
+        key={stage}
+        className={`ai-progress-step${index < completed ? ' complete' : ''}${index === activeIndex ? ' active' : ''}`}
+      />)}
+    </div>
+    <ol className="ai-generation-steps" aria-label="AI generation steps">
+      {AI_GENERATION_STEPS.map(([stage, label], index) => <li
+        key={stage}
+        className={index < completed ? 'complete' : index === activeIndex ? 'active' : ''}
+      >
+        <span aria-hidden="true">{index < completed ? '✓' : index + 1}</span>{label}
+      </li>)}
+    </ol>
+    <p className="ai-generation-message" aria-live="polite" aria-atomic="true">{status}</p>
+  </div>;
+}
 
 function Section({ title, children }) {
   return <section className="editor-section"><div className="section-title">{title}</div><div className="section-body">{children}</div></section>;
@@ -45,54 +96,45 @@ function SubTabs({ items, value, onChange }) {
 }
 
 function RulesPanel({ D, onSelectKeyframe, onOpenKeyframes }) {
-  const [audit, setAudit] = useState(null);
-  const deadSettings = getSettingAudit(D);
-  const seek = (time) => {
-    const index = D.kfs.reduce((best, frame, i) =>
-      Math.abs(frame.t - time) < Math.abs(D.kfs[best].t - time) ? i : best, 0);
+  const [report, setReport] = useState(D.validationReport || null);
+  const seek = (error) => {
+    const index = error.frameId == null
+      ? D.kfs.reduce((best, frame, i) =>
+        Math.abs(frame.t - (error.t || 0)) < Math.abs(D.kfs[best].t - (error.t || 0)) ? i : best, 0)
+      : Math.max(0, D.kfs.findIndex((frame) => frame.id === error.frameId));
     onSelectKeyframe?.(index);
     onOpenKeyframes?.();
   };
   return <>
-    <Section title="Simulation rules">
-      <p className="hint">Rule parameters are read from the current project and engine configuration. “Not wired” settings do not currently affect playback.</p>
-      {RULES.map((rule) => <details className="mrow" key={rule.id}>
-        <summary><b>{rule.id} · {rule.title}</b><small> · {rule.status.toUpperCase()} · {rule.area}</small></summary>
-        <p className="hint">{rule.description}</p>
-        <small>Parameters: <code>{JSON.stringify(liveRuleParams(rule, D))}</code></small>
-        <small>Implemented in: {rule.implementedIn.join(', ')}</small>
-        <small>{rule.consumedBy.length ? `Consumed by: ${rule.consumedBy.join(', ')}` : 'Not wired'}</small>
+    <Section title="Behaviours">
+      <p className="hint">AI build-up is guided by these triggers and constrained by role zones and the validator.</p>
+      {BEHAVIOURS.map((behaviour) => <details className="mrow" key={behaviour.id}>
+        <summary><b>{behaviour.label}</b><small> · priority {behaviour.priority}</small></summary>
+        <small>Trigger: {behaviour.trigger}</small>
+        <small>Who: {behaviour.who}</small>
+        <small>Effect: {behaviour.effect}</small>
+        <small>Limits: {behaviour.limits}</small>
       </details>)}
     </Section>
-    <Section title={`Unwired settings · ${deadSettings.length}`}>
-      {deadSettings.map((setting) => <div className="mrow" key={setting.key}>
-        <b>{setting.key}</b><small>Not wired · {JSON.stringify(setting.value)}</small>
-      </div>)}
-    </Section>
-    <Section title="Baked-track audit">
-      <div className="r"><button className="pri" onClick={() => setAudit(auditProject(D, { hz: 10 }))}>Run audit</button></div>
-      {!audit && <small className="hint">Samples the current baked tracks at 10 Hz. Run it to see violations and click a result to seek.</small>}
-      {audit?.rules.map((result) => <div className="mrow" key={result.id}>
-        <b>{result.pass ? 'PASS' : 'FAIL'} · {result.title}</b>
-        <small>{result.summary}</small>
-        {result.offenders.slice(0, 6).map((offender, index) => <button
+    <Section title={`Validation report · ${report?.length ?? 'not run'}`}>
+      <div className="r"><button className="pri" onClick={() => setReport(validateProject(D))}>Run validation</button></div>
+      {report === null && <small className="hint">Run validation to inspect keyframe violations. Click an issue to seek.</small>}
+      {report?.length === 0 && <small className="hint">No validation issues.</small>}
+      {report?.map((error, index) => <button
           className="mrow"
-          key={`${offender.id}-${offender.time}-${index}`}
-          onClick={() => seek(offender.time)}
+          key={`${error.code}-${error.frameId}-${index}`}
+          onClick={() => seek(error)}
         >
-          {offender.id} · {offender.time}s · {offender.reason}
+          <b>{error.code}</b><small>{error.message} · {error.t ?? 0}s</small>
         </button>)}
-        {result.offenders.length > 6 && <small>+{result.offenders.length - 6} more</small>}
-        {result.id === 'A-SUBS' && result.metrics?.structuralOnly &&
-          <small>Actual canvas exceptions are checked by npm run check:render.</small>}
-      </div>)}
     </Section>
   </>;
 }
 
-export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onResimulate, onInsertPreset, onRegeneratePreset, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
+export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onRegeneratePreset, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
   const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [importSub, setImportSub] = useState('match'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
+  const [swapPresetId, setSwapPresetId] = useState(kf.preset?.id || 'counter');
   const [presetInputError, setPresetInputError] = useState('');
   const [groupInputError, setGroupInputError] = useState('');
   const [presetObjectText, setPresetObjectText] = useState('{}');
@@ -129,6 +171,7 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
     setGroupParams(structuredClone(kf.preset?.params || {}));
     setGroupObjectText(JSON.stringify(kf.preset?.params?.lanes || {}));
     setGroupInputError('');
+    if (kf.preset?.id) setSwapPresetId(kf.preset.id);
   }, [kf.preset?.group]);
 
   const find = async () => {
@@ -138,7 +181,7 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
       else { const r = await listRecent(days, (n, tot) => setIst(`Scanning… ${n}/${tot} days`)); setRows(r.rows); setIst(`${r.rows.length} matches in the last ${days} days${r.failed ? ` (${r.failed} days could not be loaded, press Find again)` : ''}. Type a team name in the filter to see only its matches.`); }
     } catch (e) { setIst(e.message); }
   };
-  const load = async (id) => { if (!id) return; setIst('Loading match…'); try { const r = await loadMatch(id, { initialSequenceSeconds: D.meta?.initialSequenceSeconds ?? 3, initialPassCount: D.meta?.initialPassCount ?? 3, idleSequenceSeconds: D.meta?.idleSequenceSeconds ?? 3, idleMinimumShareSeconds: D.meta?.idleMinimumShareSeconds ?? 0.5, idleForwardBlend: D.meta?.idleForwardBlend ?? 0.65 }); setIst(r.D.match.statsSrc === 'api' ? 'Loaded. First-half and second-half stats came from the API.' : 'Loaded. No half-by-half stats were found, so the halves are estimated from the full-match totals.'); onImport(r.D); } catch (e) { setIst(e.message); } };
+  const load = async (id) => { if (!id) return; setIst('Loading match…'); try { const r = await loadMatch(id); setIst(r.D.match.statsSrc === 'api' ? 'Loaded. First-half and second-half stats came from the API.' : 'Loaded. No half-by-half stats were found, so the halves are estimated from the full-match totals.'); onImport(r.D); } catch (e) { setIst(e.message); } };
   const setN = (k, n) => upd((d) => {
     const T = d.teams[k], P = T.players; n = cl(n, 0, 26);
     while (P.length < n) {
@@ -216,43 +259,6 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
     });
     setJson(null); setMsg('JSON merged into the current project. Press Play to watch it.');
   } catch (e) { alert(`Could not apply JSON: ${e?.message || 'invalid JSON'}`); } };
-  const prompt = () => `You are building a football match replay for PeakKick Replay Studio. I will describe a match. Return ONLY valid JSON in the format below.
-
-PITCH: world coordinates in metres, x 0-68 (left to right), y 0-105. Team A = Home and Team B = Away. The physical bottom half is y 0-52.5 with the goal at y=0 and uses the "home" background. The physical top half is y 52.5-105 with the goal at y=105 and uses the "away" background. Players are numbered by their position in each list: A0 = first home player, B3 = fourth away player.
-FIELD: "field" names a physical half, not a team. For every attacking event, show the defender's half for the whole event, even if the ball crosses halfway: defender goal at y=0 -> "home"; defender goal at y=105 -> "away". Never rotate or flip the field view. "full" is for whole-pitch moments such as kick-off, half-time, restart, full time and substitutions.
-HALF-TIME CAMERA TABLE:
-Half | sw | Attacker | Defender | Defender goal | field | Attack direction on screen
-1st | false | A | B | top (y=105) | away | up
-1st | false | B | A | bottom (y=0) | home | down
-2nd | true | A | B | bottom (y=0) | home | down
-2nd | true | B | A | top (y=105) | away | up
-Mapping: otherTeam(t) = t === "A" ? "B" : "A"; fieldForDefender(defTeam, sw) = ownGoalY(defTeam, sw) === 0 ? "home" : "away"; fieldForAttacker(atkTeam, sw) = fieldForDefender(otherTeam(atkTeam), sw); attackerForField(field, sw) returns the attacker whose defender's goal is at y=0 for "home", or y=105 for "away".
-
-FORMAT:
-{"teams":{"A":{"name":"","color":"#00e5ff","players":[{"n":9,"name":"Name","role":"FWD"}]},"B":{"name":"","color":"#f5c542","players":[{"n":1,"name":"Name","role":"GK"}]}},
-"kfs":[{"t":0,"minute":10,"score":[0,0],"field":"away","actor":"A3","hold":"A3","ball":[34,60],"mv":{"A3":[36,70],"B2":[30,80]},"stats":{"poss":[55,45],"shots":[3,1],"sot":[1,0],"big":[0,0]},"comment":{"type":"pass","text":"Short commentary line"}}]}
-
-RULES:
-- Each keyframe's "sw" is the orientation source of truth. Normally set it to false in the first half and true from the second-half restart; a manually swapped keyframe may override that. Home and Away attack the opposite goal from the one they defend.
-- "sl" says which numbers the scoreboard shows: "1H" in the first half, "2H" in the second half (second-half numbers only), "FT" at full time.
-- t = seconds in the video, starting at 0. A pass takes 0.6-1.2 s, a shot 0.4-0.8 s, a run 0.8-2 s. One keyframe per moment.
-- The first keyframe must place everyone with full arrays "A":[[x,y],...] and "B":[[x,y],...]. In later keyframes list in "mv" only the players (and "ball") that moved; everyone else stays where they were.
-- "hold" = id of the player with the ball (the ball is glued to him), otherwise null and give "ball":[x,y]. A pass = a keyframe where hold changes to the receiver.
-- "actor" = the player this moment is about. For a goal, actor MUST be the scorer: the scoreboard lists scorers and minutes from the goal keyframes.
-- "minute" = match minute at that moment. "score" = [home, away] so far. "stats" are totals so far, each [home, away]: poss = possession %, shots, sot = shots on target, big = big chances.
-- comment.type is one of: ${EVENT_TYPES.join(', ')}. For a goal, use type "goal", the new score, and put the ball about 1.2 m behind the opponent's goal line, using the keyframe's "sw" orientation.
-- Every player has a "role": "GK", "DEF", "MID" or "FWD". Derive it from the formation row and keep it on the player object; use "MID" for a new manual player unless their position is known.
-- Keep realistic team shape around the ball. Lines move together; defending teams compact and shift toward the ball, while attacking teams stretch. In an attacking half view keep centre-backs around or behind halfway (at most one full-back joins); in a defended-half view keep the goalkeeper, defenders and deeper midfielders in that half, but keep forwards and the striker line at or beyond halfway.
-- Before every pass, move the nearest opposing player about 65% of the way toward the current carrier, send the second nearest to cover the receiver or passing lane, and compact the rest toward the ball side. Record these in "movements" with type "press" and "cover". Start the receiver's run one keyframe before the pass and send one or two teammates forward; start the scorer's run into the box early.
-- No player should travel faster than about 8 metres/second between keyframes (except a goalkeeper's dive, substitution path, half-time/restart instant, or manual edit). Passes take at least 0.6 seconds.
-- Keep the total replay length at 60 seconds or less (last keyframe t <= 58.8). A real goal must retain at least three completed passes, a shot and a goal keyframe; do not remove real goals, cards or substitutions to fit the limit.
-- Behaviour motion settings (read-only context): ${JSON.stringify(D.meta.motion || DEFAULT_MOTION_SETTINGS)}. Opening seconds: ${D.meta.initialSequenceSeconds ?? 3}; idle seconds: ${D.meta.idleSequenceSeconds ?? 3}.
-- Keep my player names and numbers unless I give new ones. If the JSON came from a real match import, KEEP every real fact (lineups, substitutions, goals, cards, minutes, score, stats) and keep each player's join, leave and bench fields, every keyframe id, and goalFor / og on goals. Only improve the movement: add extra keyframes between the real events for build-up play, passes (hold changes) and shots, following my description below.
-
-MY MATCH DESCRIPTION: [WRITE WHAT HAPPENED HERE: teams, lineups, then moment by moment with minutes]
-
-CURRENT JSON:
-${noPhotos(D)}`;
   const narrationPrompt = () => {
     const lineup = ['A', 'B'].map((team) =>
       `${team} (${team === 'A' ? 'home' : 'away'}): ${D.teams[team].players.map((p, i) =>
@@ -277,18 +283,17 @@ ${lineup}
 REAL API EVENTS:
 ${matchEvents}
 
-Include only described key moments; it is fine to omit quiet periods. Use version 2. A narrated goal should use outcome "goal"; the API still controls the official scorer and score. Unknown details should be omitted rather than guessed. Use an actual player id/name or omit a player field; never use placeholders such as "null" or "FILL_ME_*". For a disallowed chance, use outcome "offside", countsAsGoal:false, and a concise disallowReason. Examples:
+Include only described key moments; it is fine to omit quiet periods. Use version 3. Include optional tempo, buildUp, passOrder, pressure, lane, assistType, finishType, keeperAction, and notes only when supported by the account. A narrated goal should use outcome "goal"; the API still controls the official scorer and score. Unknown details should be omitted rather than guessed. Use an actual player id/name or omit a player field; never use placeholders such as "null" or "FILL_ME_*". Examples:
 ${JSON.stringify({
-  version: 2,
+  version: 3,
   narration: [
-    { minute: 56, side: 'home', preset: 'counter', text: 'Fast break finished by the striker', params: { attackers: 3, defenders: 3, sequence: ['A7', 'A8', 'A9'], lanes: { 'A7': 'left', 'A8': 'center', 'A9': 'right' }, finisher: 'A9', shotTarget: 'right-low', outcome: 'goal' } },
-    { minute: 72, side: 'away', preset: 'corner', text: 'Inswinging corner headed wide', params: { side: 'right', taker: 'B2', target: 'B9', attackersInBox: 5, defendersInBox: 6, outcome: 'cleared' } },
-    { minute: 84, side: 'home', preset: 'penalty', text: 'Penalty saved to the left', params: { taker: 'A9', keeper: 'B0', side: 'left', outcome: 'saved' } }
+    { minute: 56, side: 'home', preset: 'counter', text: 'Fast break finished by the striker', tempo: 'fast', buildUp: 'counter', passOrder: ['A7', 'A8', 'A9'], pressure: 'high', lane: 'right', assistType: 'through ball', finishType: 'low shot', keeperAction: 'dived', notes: 'Third-man run' },
+    { minute: 72, side: 'away', preset: 'corner', text: 'Inswinging corner headed wide', tempo: 'measured', buildUp: 'cross', lane: 'left', finishType: 'header' }
   ]
 }, null, 2)}
 
 Return this shape (add your described narration events):
-{"version":2,"match":{"home":"${D.teams.A.name}","away":"${D.teams.B.name}"},"narration":[{"minute":56,"side":"home","preset":"counter","text":"Describe the action","params":{}}],"kfs":[]}`;
+{"version":3,"match":{"home":"${D.teams.A.name}","away":"${D.teams.B.name}"},"narration":[{"minute":56,"side":"home","preset":"counter","text":"Describe the action","tempo":"fast","buildUp":"counter","passOrder":["A7","A8"],"pressure":"high","lane":"right","assistType":"through ball","finishType":"low shot","keeperAction":"dived","notes":"Only details known from the account"}],"kfs":[]}`;
   };
   const tabs = [['kf', 'Keyframe'], ['fo', 'Formation'], ['pl', 'Players'], ['ev', 'Events'], ['im', 'Import'], ['pr', 'Presets'], ['ma', 'Match']];
   const updatePresetParam = (key, value) => setPresetParams((params) => ({ ...params, [key]: value }));
@@ -395,35 +400,40 @@ Return this shape (add your described narration events):
         <p className="hint">Needs a free PitchAPI key in the .env file (see README). No request limit. Importing replaces the current project.</p>
         <SubTabs items={[['match','Match import'],['simulation','Simulation']]} value={importSub} onChange={setImportSub}/>
         {importSub === 'simulation' && <>
+          <Section title="AI generation">
+            <label>OpenAI model
+              <input value={D.meta.ai?.model || 'gpt-4.1-mini'} onChange={(e) => upd(d => {
+                d.meta.ai = { ...(d.meta.ai || {}), model: e.target.value };
+              })} />
+            </label>
+            <div className="f">
+              <label>Retries (0–2)<input type="number" min="0" max="2" step="1" value={D.meta.ai?.maxRetries ?? 1} onChange={(e) => upd(d => {
+                d.meta.ai = { ...(d.meta.ai || {}), maxRetries: cl(Math.round(+e.target.value), 0, 2) };
+              })} /></label>
+              <label>Timeout seconds<input type="number" min="5" max="300" step="5" value={D.meta.ai?.timeoutSec ?? 90} onChange={(e) => upd(d => {
+                d.meta.ai = { ...(d.meta.ai || {}), timeoutSec: cl(+e.target.value, 5, 300) };
+              })} /></label>
+            </div>
+            <div className="r">
+              <button className="pri" disabled={!D.source || aiGenerating} onClick={onGenerateAI}>
+                {aiGenerating ? 'Generating…' : 'Generate with AI'}
+              </button>
+              {aiGenerating && <button className="dng" onClick={onCancelAI}>Cancel</button>}
+              <button onClick={onCopyAIContext}>Copy AI context (debug)</button>
+            </div>
+            {aiGenerating && aiProgress && <AIGenerationProgress progress={aiProgress} />}
+            {!D.source && <small className="hint">Import a match before generation. Cached keyframes play without an API key.</small>}
+          </Section>
           <Section title="Opening and idle sequences">
             <div className="f">
               <label>Opening sequence seconds<input type="number" min={Math.max(1.8,(D.meta.initialPassCount ?? 3)*0.6)} max="15" step="0.5" value={D.meta.initialSequenceSeconds ?? 3} onChange={(e)=>upd(d=>{d.meta.initialSequenceSeconds=cl(+e.target.value,(d.meta.initialPassCount ?? 3)*0.6,15)})}/></label>
               <label>Initial pass keyframes per half<input type="number" min="3" max="7" step="1" value={D.meta.initialPassCount ?? 3} onChange={(e)=>upd(d=>{d.meta.initialPassCount=cl(Math.round(+e.target.value),3,7);d.meta.initialSequenceSeconds=Math.max(d.meta.initialSequenceSeconds ?? 3,d.meta.initialPassCount*0.6)})}/></label>
               <label>Idle sequence seconds<input type="number" min="0" max="20" step="0.5" value={D.meta.idleSequenceSeconds ?? 3} onChange={(e)=>upd(d=>{d.meta.idleSequenceSeconds=+e.target.value})}/></label>
-              <label>Minimum idle share per gap<input type="number" min="0" max="5" step="0.1" value={D.meta.idleMinimumShareSeconds ?? 0.5} onChange={(e)=>upd(d=>{d.meta.idleMinimumShareSeconds=+e.target.value})}/></label>
             </div>
             <label>Forward-to-opponent-line blend
               <input type="range" min="0" max="1" step="0.05" value={D.meta.idleForwardBlend ?? 0.65} onChange={(e)=>upd(d=>{d.meta.idleForwardBlend=+e.target.value})}/>
               <small>{Math.round((D.meta.idleForwardBlend ?? 0.65) * 100)}%</small>
             </label>
-          </Section>
-          <Section title="Behaviour timing">
-            {[
-              ['defenderFollowSeconds','Defender follow','seconds'],
-              ['attackerCarrySeconds','Attacker carry','seconds'],
-              ['attackerReactionSeconds','Attacker reaction','seconds'],
-              ['defenderAttractRadius','Defender attract radius','metres'],
-              ['attackerThreatRadius','Attacker threat radius','metres'],
-              ['passMaxDistance','Maximum pass distance','metres'],
-              ['maxSpeed','Maximum player speed','m/s'],
-              ['idleWanderRadius','Idle wander radius','metres']
-            ].map(([key,label,unit]) => <label key={key}>{label} ({unit})<input type="range" min={key.includes('Radius')||key==='passMaxDistance'?1:key==='attackerReactionSeconds'?0:0.1} max={key==='maxSpeed'?8:key==='passMaxDistance'?68:key.includes('Radius')?30:10} step="0.1" value={(D.meta.motion || DEFAULT_MOTION_SETTINGS)[key] ?? DEFAULT_MOTION_SETTINGS[key]} onChange={(e)=>upd(d=>{d.meta.motion=normalizeMotionSettings(d.meta);d.meta.motion[key]=+e.target.value})}/><small>{((D.meta.motion || DEFAULT_MOTION_SETTINGS)[key] ?? DEFAULT_MOTION_SETTINGS[key]).toFixed?.(1)}</small></label>)}
-            <p className="hint">World metres. Defender/attacker radii are pitch metres, approximately 9–11 pixels at the centre of the full view.</p>
-          </Section>
-          <Section title="Spin movement">
-            <label className="hint toggle-row"><input type="checkbox" checked={(D.meta.motion || DEFAULT_MOTION_SETTINGS).spinEnabled !== false} onChange={(e)=>upd(d=>{d.meta.motion=normalizeMotionSettings(d.meta);d.meta.motion.spinEnabled=e.target.checked})}/>Enable automatic spins</label>
-            <label className="hint toggle-row"><input type="checkbox" checked={(D.meta.motion || DEFAULT_MOTION_SETTINGS).spinSound !== false} onChange={(e)=>upd(d=>{d.meta.motion=normalizeMotionSettings(d.meta);d.meta.motion.spinSound=e.target.checked})}/>Spin sound</label>
-            <div className="r"><button onClick={()=>upd(d=>{d.meta.motion=normalizeMotionSettings({})})}>Reset to defaults</button><button className="pri" onClick={onResimulate} disabled={!D.source}>Re-simulate</button></div>
           </Section>
         </>}
         {D.pendingNarration && <Section title={`Pending narration · ${D.pendingNarration.narration?.length || 0} event(s)`}>
@@ -446,12 +456,6 @@ Return this shape (add your described narration events):
           </div>)}
           {(D.narrationWarnings || []).filter((warning) => !/^Event \d+:/.test(warning)).map((warning, index) => <small className="narration-warning" key={index}>{warning}</small>)}
         </Section>}
-        <Section title="Simulation">
-          <div className="r">
-            <button className="pri" onClick={onResimulate} disabled={!D.source}>Re-simulate</button>
-            {!D.source && <small className="hint">Re-simulation is available after importing a match with saved API source data.</small>}
-          </div>
-        </Section>
         <div className="f">
           <label className="toggle-row"><input type="checkbox" checked={useDate} onChange={(e) => setUseDate(e.target.checked)} />Only one date</label>
           {useDate
@@ -475,7 +479,6 @@ Return this shape (add your described narration events):
             <button className="pri" onClick={apply} disabled={json === null}>Apply JSON</button>
             <button onClick={() => copy(noPhotos(D), 'JSON copied.')}>Copy JSON</button>
             <button onClick={() => copy(narrationPrompt(), 'Narration prompt copied.')}>Copy narration prompt</button>
-            <button onClick={() => copy(prompt(), 'Full-keyframe prompt copied.')}>Copy full-keyframe prompt</button>
           </div>
           <p className="hint">Pasting narration JSON uses the import-match merge flow. Plain keyframe JSON uses merge-aware apply. Photos stay in the app.</p>
         </Section>
@@ -500,8 +503,15 @@ Return this shape (add your described narration events):
           </div>
           <p className="hint">Player dropdowns show players on the pitch at the selected keyframe. Presets start from the current positions and keep their group metadata.</p>
         </Section>
-        {kf.preset && <Section title={`Selected group · ${PRESETS[kf.preset.id]?.label || kf.preset.id}`}>
+        {kf.preset &&         <Section title={`Selected group · ${PRESETS[kf.preset.id]?.label || kf.preset.id}`}>
           <p className="hint">{kf.preset.group} · {kf.preset.role}{kf.manual?.modified ? ' · contains a manual edit' : ''}</p>
+          <label>Change preset type
+            <select value={swapPresetId} onChange={(e) => setSwapPresetId(e.target.value)}>
+              {PRESET_LIST.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
+            </select>
+          </label>
+          <button className="pri" disabled={swapPresetId === kf.preset.id}
+            onClick={() => onSwapPreset?.(kf.preset.group, swapPresetId)}>Switch preset type</button>
           <Section title="Players in this keyframe">
             {['A', 'B'].map((team) => <div key={team}>
               <small className="hint">{D.teams[team].name}</small>
@@ -988,16 +998,6 @@ Return this shape (add your described narration events):
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showLineupDebug} onChange={(e)=>upd(d=>{d.meta.showLineupDebug=e.target.checked})}/>Show lineup debug</label>}
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showPitchDebug} onChange={(e)=>upd(d=>{d.meta.showPitchDebug=e.target.checked})}/>Show pitch boundary + calibration</label>}
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showVisualDebug} onChange={(e)=>upd(d=>{d.meta.showVisualDebug=e.target.checked})}/>Show visual flash zones</label>}
-              </Section>
-              <Section title="Opening sequences">
-                <label>Kick-off sequence duration (seconds)
-                  <input type="number" min={Math.max(1.8,(D.meta.initialPassCount ?? 3)*0.6)} max="15" step="0.5" value={D.meta.initialSequenceSeconds ?? 3}
-                    onChange={(e)=>upd(d=>{d.meta.initialSequenceSeconds=cl(+e.target.value,(d.meta.initialPassCount ?? 3)*0.6,15)})}/>
-                </label>
-              </Section>
-              <Section title="Replay fitting">
-                <label className="hint toggle-row"><input type="checkbox" checked={D.meta.autoFitOnSimulate===true} onChange={(e)=>upd(d=>{d.meta.autoFitOnSimulate=e.target.checked})}/>Auto-fit after match simulation</label>
-                <p className="hint">Auto-fit is off by default. Review the generated simulation first, then use the Timeline’s Fit to 60 s button when ready.</p>
               </Section>
             </> : matchSub === 'sound'
               ? <SoundPanel D={D} upd={upd} setMsg={setMsg}/>

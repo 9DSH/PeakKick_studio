@@ -21,6 +21,9 @@
     "check:movement": "node scripts/check-movement.mjs",
     "check:render": "node scripts/check-render.mjs",
     "check:rules": "node scripts/check-rules.mjs",
+    "check:ai-context": "node scripts/check-ai-context.mjs",
+    "check:ai-validate": "node scripts/check-ai-validate.mjs",
+    "check:ai-pipeline": "node scripts/check-ai-pipeline.mjs",
     "case-study": "node scripts/case-study.mjs",
     "scenario:2-2": "node scripts/scenario-2-2.mjs"
   },

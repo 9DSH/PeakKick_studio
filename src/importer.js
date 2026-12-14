@@ -509,7 +509,7 @@ export async function loadMatch(id, options = {}) {
     : [];
 
   const matchEvents = toEvents(ev, lineups, fx.teams.home, fx.teams.away, live);
-  const D = buildMatch(fx, lineups, matchEvents, stats, {}, options);
+  const D = buildMatch(fx, lineups, matchEvents, stats, {}, { ...options, shellOnly: true });
   D.source = { fx, lineups, events: matchEvents, stats };
   return { D };
 }
@@ -756,6 +756,74 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       !e.time.extra &&
       (e.time.elapsed === 45 || e.time.elapsed === 46)
   );
+
+  if (options.shellOnly) {
+    const apiEvents = [];
+    const score = [0, 0];
+    evs.forEach((event, index) => {
+      const team = event.team?.id === L.A.team.id ? 'A'
+        : event.team?.id === L.B.team.id ? 'B' : null;
+      const playerIndex = team ? idx[team][event.player?.id] : undefined;
+      const playerId = team && playerIndex != null ? `${team}${playerIndex}` : null;
+      const isGoal = event.type === 'Goal' && event.detail !== 'Missed Penalty';
+      const ownGoal = isGoal && /own/i.test(event.detail || '');
+      const scoringTeam = ownGoal ? (team === 'A' ? 'B' : 'A') : team;
+      if (isGoal && scoringTeam) score[scoringTeam === 'A' ? 0 : 1]++;
+      if (event.type === 'Goal') {
+        apiEvents.push({
+          id: `g${index}`, kind: 'goal', m: event.m, h: event.half,
+          team: scoringTeam || team, player: playerId, scorer: playerId,
+          assister: event.assist?.id != null && scoringTeam
+            ? `${scoringTeam}${idx[scoringTeam][event.assist.id]}` : null,
+          ownGoal, penalty: /Penalty/.test(event.detail || ''),
+          outcome: event.detail === 'Missed Penalty' ? 'missed' : isGoal ? 'goal' : 'missed',
+          score: [...score], text: event.detail || 'Goal event'
+        });
+      } else if (event.type === 'Card') {
+        apiEvents.push({
+          id: `c${index}`, kind: 'card', m: event.m, h: event.half,
+          team, player: playerId, red: /red/i.test(event.detail || ''),
+          text: `${playerId || 'Player'} shown a ${/red/i.test(event.detail || '') ? 'red' : 'yellow'} card`
+        });
+      } else if (event.type === 'subst') {
+        const incomingIndex = team ? idx[team][event.assist?.id] : undefined;
+        apiEvents.push({
+          id: `s${index}`, kind: 'sub', m: event.m, h: event.half, team,
+          player: playerId, incoming: team && incomingIndex != null ? `${team}${incomingIndex}` : null,
+          swaps: team && playerId && incomingIndex != null
+            ? [{ k: team, o: playerId, i: `${team}${incomingIndex}`, m: event.m }]
+            : [],
+          text: `${playerId || 'Player'} substituted`
+        });
+      }
+    });
+    const opening = {
+      id: 1, t: 0, minute: 0, score: [0, 0], field: 'full', sw: false,
+      sl: '1H', half: 1, lineupStart: true, instant: true,
+      A: base.A.map((point) => [...point]), B: base.B.map((point) => [...point]),
+      ball: [34, 52.5], actor: null, hold: null, comment: { type: 'info', text: 'Starting lineups' }
+    };
+    const shell = {
+      meta: {
+        showNames: true, fit: 'stretch', bigLabel: 'Corners', fieldSemantics: 2,
+        initialSequenceSeconds, initialPassCount, idleForwardBlend,
+        idleSequenceSeconds, formationLayoutVersion: 1, lineupWarnings,
+        lineupRepaired: { A: layouts.A.repaired, B: layouts.B.repaired },
+        lineupDiagnostics: { A: layouts.A.diagnostics, B: layouts.B.diagnostics },
+        ai: { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90 }
+      },
+      evOn: { sub: true, card: true },
+      events: apiEvents,
+      match: {
+        id: fx.fixture.id, league: fx.league.name, date: fx.fixture.date,
+        venue: fx.fixture.venue?.name || '', statsSrc,
+        statsKeys: Object.keys(stats[0] || {})
+      },
+      teams, kfs: [opening]
+    };
+    ['A', 'B'].forEach((team) => { shell.teams[team].stats = structuredClone(fin[team]); });
+    return shell;
+  }
 
   const lastM = Math.max(90, ...evs.filter((e) => e.half === 2).map((e) => e.m));
   const passPlan = replayBudget(evs, htEvs, lastM, idleSequenceSeconds, minimumIdleShareSeconds);

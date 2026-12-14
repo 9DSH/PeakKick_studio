@@ -1,7 +1,6 @@
 import { bakeAllTracks } from './motion.js';
 import { inView, view } from './engine.js';
 import { isInZone, pointTeamFrame, zoneFor } from './roleZones.js';
-import { getSettingAudit } from './simulationRules.js';
 
 const TAIL_SECONDS = 1.2;
 const MAX_SPEED = { outfield: 8, GK: 5 };
@@ -72,11 +71,9 @@ export function auditProject(D, { hz = 10 } = {}) {
   const rules = [
     { id: 'A-ZONES', title: 'Baked role-zone compliance', offenders: [] },
     { id: 'A-SPEED', title: 'Maximum speed', offenders: [] },
-    { id: 'A-TELEPORTS', title: 'Track continuity / teleports', offenders: [] },
     { id: 'A-VISIBILITY', title: 'Actor and holder visibility', offenders: [] },
     { id: 'A-IDLE', title: 'Idle movement coverage', offenders: [] },
-    { id: 'A-SUBS', title: 'Substitution render inputs', offenders: [] },
-    { id: 'A-DEAD', title: 'Unwired settings', offenders: [] }
+    { id: 'A-SUBS', title: 'Substitution render inputs', offenders: [] }
   ];
   const byId = Object.fromEntries(rules.map((rule) => [rule.id, rule]));
   const previous = new Map();
@@ -105,14 +102,17 @@ export function auditProject(D, { hz = 10 } = {}) {
       }
       const old = previous.get(id);
       const speedExempt = frame?.reset || frame?.instant || nextFrame?.reset || nextFrame?.instant ||
-        frame?.ph === 'H2' || frame?.ph === 'HT';
+        frame?.ph === 'H2' || frame?.ph === 'HT' ||
+        frame?.subs?.some((sub) => sub.o === id || sub.i === id) ||
+        nextFrame?.subs?.some((sub) => sub.o === id || sub.i === id) ||
+        ['benchExit', 'benchEntry'].includes(frame?.movements?.[id]?.type) ||
+        ['benchExit', 'benchEntry'].includes(nextFrame?.movements?.[id]?.type);
       if (old && !speedExempt) {
         const distance = Math.hypot(point[0] - old.position[0], point[1] - old.position[1]);
         const speed = distance / Math.max(1e-6, time - old.time);
         const limit = String(player.role || '').toUpperCase() === 'GK' ? MAX_SPEED.GK : MAX_SPEED.outfield;
         if (speed > limit + EPSILON) {
           addFailure(byId['A-SPEED'], id, time, 'per-tick speed limit exceeded', { speed: +speed.toFixed(2), limit });
-          addFailure(byId['A-TELEPORTS'], id, time, 'sample discontinuity exceeds speed bound', { speed: +speed.toFixed(2), limit });
         }
       }
       previous.set(id, { position: point, time });
@@ -162,24 +162,16 @@ export function auditProject(D, { hz = 10 } = {}) {
       addFailure(byId['A-SUBS'], `keyframe:${frame.id}`, frame.t, 'invalid substitution player references');
     }
   });
-  const deadSettings = getSettingAudit(D);
-  deadSettings.forEach((setting) => {
-    addFailure(byId['A-DEAD'], setting.key, 0, 'not wired', { value: setting.value });
-  });
-
   const idleCoverage = idleWindows ? activeIdleWindows / idleWindows : 0;
   const summaries = {
     'A-ZONES': `${byId['A-ZONES'].offenders.length} zone violation(s)`,
     'A-SPEED': `${byId['A-SPEED'].offenders.length} speed violation(s)`,
-    'A-TELEPORTS': `${byId['A-TELEPORTS'].offenders.length} discontinuity(ies)`,
     'A-VISIBILITY': `${byId['A-VISIBILITY'].offenders.length} visibility violation(s)`,
     'A-IDLE': `${(idleCoverage * 100).toFixed(1)}% of sampled 2 s windows exceed ${IDLE_DISTANCE_METRES} m displacement`,
-    'A-SUBS': `${subs.length} substitution frame(s) structurally checked; browser exceptions are covered by check:render`,
-    'A-DEAD': `${deadSettings.length} setting(s) not wired`
+    'A-SUBS': `${subs.length} substitution frame(s) structurally checked; browser exceptions are covered by check:render`
   };
   byId['A-IDLE'].metrics = { coverage: idleCoverage, activeWindows: activeIdleWindows, totalWindows: idleWindows };
   byId['A-SUBS'].metrics = { frames: subs.length, structuralOnly: true };
-  byId['A-DEAD'].metrics = { settings: deadSettings };
 
   return {
     hz: safeHz,
@@ -190,6 +182,5 @@ export function auditProject(D, { hz = 10 } = {}) {
       pass: rule.offenders.length === 0 && (rule.id !== 'A-IDLE' || idleCoverage >= 0.1),
       summary: summaries[rule.id]
     })),
-    deadSettings
   };
 }

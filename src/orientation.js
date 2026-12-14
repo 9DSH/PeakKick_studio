@@ -49,8 +49,6 @@ function orientFrameGeometry(frame, sw) {
     return oriented;
   }
   oriented.sw = !!sw;
-  if (oriented.field === 'home') oriented.field = 'away';
-  else if (oriented.field === 'away') oriented.field = 'home';
   ['A', 'B'].forEach((team) => {
     oriented[team] = (oriented[team] || []).map(mirrorPoint);
   });

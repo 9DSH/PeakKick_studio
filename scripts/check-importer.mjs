@@ -41,6 +41,25 @@ const match = buildMatch({
   teams: { home: { id: 1, name: 'Home' }, away: { id: 2, name: 'Away' } }
 }, lineups, [], []);
 
+const shell = buildMatch({
+  fixture: { id: 2, date: '2026-01-01' },
+  league: { name: 'Test League' },
+  teams: { home: { id: 1, name: 'Home' }, away: { id: 2, name: 'Away' } }
+}, lineups, [{
+  type: 'Goal', detail: 'Normal Goal', time: { elapsed: 12, extra: 0 },
+  team: { id: 1 }, player: { id: '1-8' }, assist: { id: '1-5' }
+}, {
+  type: 'Card', detail: 'Yellow Card', time: { elapsed: 20, extra: 0 },
+  team: { id: 2 }, player: { id: '2-1' }
+}], [], {}, { shellOnly: true });
+assert.equal(shell.kfs.length, 1, 'API import returns only the deterministic lineup shell');
+assert.equal(shell.events.find((event) => event.kind === 'goal').player, 'A8',
+  'shell keeps the API goal scorer as an immutable player id');
+assert.deepEqual(shell.events.find((event) => event.kind === 'goal').score, [1, 0],
+  'shell records the authoritative score at the goal');
+assert.equal(shell.events.find((event) => event.kind === 'card').player, 'B1',
+  'shell keeps the API card recipient');
+
 assert.equal(match.teams.A.players[0].role, 'DEF', 'roster order does not turn a defender into a goalkeeper');
 assert.equal(match.teams.A.players[10].role, 'GK', 'API goalkeeper position is honored even when listed last');
 assert.equal(match.teams.B.players[0].role, 'DEF', 'grid inference does not treat the first roster entry as goalkeeper');

@@ -238,9 +238,18 @@ export function validateNarration(D, document) {
     return { events, warnings: ['Narration JSON must contain a narration array.'] };
   }
   document = normalizeNarration(document);
-  if (document.version !== 2) warnings.push(`Expected narration version 2; received ${document.version ?? 'none'}.`);
+  if (document.version !== 3) warnings.push(`Expected narration version 3; received ${document.version ?? 'none'}.`);
   document.narration.forEach((event, index) => {
     const eventWarnings = [];
+    for (const field of ['tempo', 'buildUp', 'pressure', 'lane', 'assistType', 'finishType', 'keeperAction', 'notes']) {
+      if (event?.[field] != null && typeof event[field] !== 'string') {
+        eventWarnings.push(`${field} must be text when provided.`);
+      }
+    }
+    if (event?.passOrder != null &&
+        (!Array.isArray(event.passOrder) || event.passOrder.some((player) => typeof player !== 'string'))) {
+      eventWarnings.push('passOrder must be an array of player ids or names.');
+    }
     if (event?.minute == null || String(event.minute).trim() === '' ||
       !Number.isFinite(Number(event.minute)) || Number(event.minute) < 0) {
       eventWarnings.push('Minute must be a non-negative number.');

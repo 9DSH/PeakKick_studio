@@ -122,11 +122,26 @@ function localSoundStorage() {
   };
 }
 
+function openAIKeyGuard(env) {
+  return {
+    name: 'peakkick-openai-key-guard',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url?.startsWith('/openai/')) return next();
+        if (env.OPENAI_API_KEY) return next();
+        res.statusCode = 503;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ error: { message: 'Set OPENAI_API_KEY in .env and restart the Vite dev server.' } }));
+      });
+    }
+  };
+}
+
 // The PitchAPI key is read from the .env file and added by the dev server, so it never reaches the browser.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   return {
-    plugins: [react(), localSoundStorage()],
+    plugins: [react(), localSoundStorage(), openAIKeyGuard(env)],
     server: {
       proxy: {
         '/pitchapi': {
@@ -134,6 +149,14 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           rewrite: (p) => p.replace(/^\/pitchapi/, ''),
           headers: { 'X-API-KEY': env.PITCHAPI_KEY || '' },
+        },
+        '/openai': {
+          target: 'https://api.openai.com',
+          changeOrigin: true,
+          rewrite: (p) => p.replace(/^\/openai/, ''),
+          headers: env.OPENAI_API_KEY
+            ? { Authorization: `Bearer ${env.OPENAI_API_KEY}` }
+            : {},
         },
       },
     },

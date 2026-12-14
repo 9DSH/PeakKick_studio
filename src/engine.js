@@ -667,7 +667,9 @@ function commentatorAt(D, t, edit, sel) {
 
 function ui(ctx, D, t, edit, sel) {
   ctx.save();
-  const st = stAt(D, t), TA = D.teams.A, TB = D.teams.B, sc = st.score, s = st.stats, tot = D.kfs.at(-1).t + 1.2;
+  const st = stAt(D, t), TA = D.teams.A, TB = D.teams.B;
+  const sc = Array.isArray(st.score) && st.score.length === 2 ? st.score : [0, 0];
+  const s = st.stats || STAT0(), tot = D.kfs.at(-1).t + 1.2;
   panel(ctx, 40, 6, 1000, 285);
 
   const minute = `${Math.floor(minuteAt(D, t))}'`;
@@ -734,7 +736,8 @@ function ui(ctx, D, t, edit, sel) {
     ctx.restore();
   };
   stats.forEach(({ key, label, suffix }, i) => {
-    const y = 140 + i * 35, a = +s[key][0] || 0, b = +s[key][1] || 0;
+    const values = Array.isArray(s[key]) ? s[key] : [0, 0];
+    const y = 140 + i * 35, a = +values[0] || 0, b = +values[1] || 0;
     ctx.fillStyle = TA.color; ctx.beginPath(); ctx.roundRect(288, y, 80, 32, 10); ctx.fill();
     ctx.fillStyle = TB.color; ctx.beginPath(); ctx.roundRect(712, y, 80, 32, 10); ctx.fill();
     statValue(`${a}${suffix}`, 327, y + 16, TA.color);
