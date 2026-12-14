@@ -20,7 +20,6 @@ export default function Timeline({
   onAdd,
   onCopyPrevious,
   onCopyToNext,
-  onFit,
   onDel,
   onLeave,
   onAttach,
@@ -476,7 +475,6 @@ export default function Timeline({
           <span className={tot > maxSeconds ? 'length-over' : ''}>
             Length {tot.toFixed(1)} s · {k.length} keyframes
           </span>
-          <button className="fit-limit" onClick={onFit} disabled={tot <= maxSeconds}>Fit to {maxSeconds} s</button>
         </span>
       </div>
 

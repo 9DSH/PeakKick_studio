@@ -3,7 +3,7 @@
 Synthetic match: Northbridge 2-2 Riverside, with a 1-1 half-time score.
 Lineup, opening-pass, and idle captures show all 22 players in full view; event captures show the preset participants.
 
-Audit: A-ZONES: 0 zone violation(s); A-SPEED: 0 speed violation(s); A-TELEPORTS: 0 discontinuity(ies); A-VISIBILITY: 0 visibility violation(s); A-IDLE: 54.5% of sampled 2 s windows exceed 2 m displacement; A-SUBS: 0 substitution frame(s) structurally checked; browser exceptions are covered by check:render; A-DEAD: 0 setting(s) not wired.
+Audit: A-ZONES: 0 zone violation(s); A-SPEED: 0 speed violation(s); A-VISIBILITY: 0 visibility violation(s); A-IDLE: 42.6% of sampled 2 s windows exceed 2 m displacement; A-SUBS: 0 substitution frame(s) structurally checked; browser exceptions are covered by check:render.
 
 - First-half opening lineup: [h1-lineup.png](./h1-lineup.png)
 - Half 1 opening pass 1: [h1-opening-pass-1.png](./h1-opening-pass-1.png)

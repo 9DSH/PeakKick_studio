@@ -34,20 +34,18 @@ const capped = structuredClone(D);
 capped.kfs[1].A[1] = [50, 80];
 capped.kfs[1].ball = [50, 80];
 const cappedTrack = bakeSegment(capped, 0, 1);
-assert.ok(Math.hypot(
-  cappedTrack.players.A1.samples.at(-1)[0] - cappedTrack.players.A1.samples[0][0],
-  cappedTrack.players.A1.samples.at(-1)[1] - cappedTrack.players.A1.samples[0][1]
-) <= 8.001, 'outfield movement is limited to 8 m/s');
+assert.deepEqual(cappedTrack.players.A1.samples.at(-1), [50, 80],
+  'playback follows authoritative keyframes without reapplying movement speed caps');
 
 const gk = structuredClone(D);
 gk.kfs[1].A[0] = [42, 5.5];
 const keeperTrack = bakeSegment(gk, 0, 1);
-assert.ok(keeperTrack.players.A0.samples.at(-1)[0] <= 39.001,
-  'goalkeeper movement is limited to 5 m/s');
+assert.deepEqual(keeperTrack.players.A0.samples.at(-1), [42, 5.5],
+  'goalkeeper interpolation follows its authoritative keyframe');
 
 const outside = structuredClone(D);
 outside.kfs[1].A[1] = [34, 5];
 const zoneTrack = bakeSegment(outside, 0, 1);
-assert.ok(zoneTrack.players.A1.samples.at(-1)[1] > 50,
-  'non-exempt outfield keyframes are clamped to the role zone');
-console.log('check-motion: AI interpolation, ball attachment, zone clamp, speed caps, and specials passed');
+assert.deepEqual(zoneTrack.players.A1.samples.at(-1), [34, 5],
+  'playback does not move or project authoritative keyframe positions');
+console.log('check-motion: authoritative interpolation, ball attachment, waypoints, and specials passed');

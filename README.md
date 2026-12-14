@@ -8,7 +8,7 @@
    - `npm run dev`
 4. Open the address it prints (usually http://localhost:5173) in Chrome or Edge.
 
-Your work is saved automatically in the browser (localStorage). Recording gives a .webm file; convert it to MP4 with HandBrake or `ffmpeg -i goal_replay.webm goal_replay.mp4`.
+Your work is saved automatically in IndexedDB. On first use, older localStorage projects are migrated automatically. Save failures are reported in the status line. Recording gives a .webm file; convert it to MP4 with HandBrake or `ffmpeg -i goal_replay.webm goal_replay.mp4`.
 
 ## Where things are
 - `src/engine.js`  data model, movement interpolation, all canvas drawing (change the look here)
@@ -70,6 +70,8 @@ Use **⇄ Swap sides** in the selected keyframe's Timing & view section or in th
 6. In **Import → Simulation**, configure the OpenAI model, pass counts, and idle timing, then choose **Generate with AI**. The project is cached locally; playback does not call either API.
 7. Optional version-3 narration is generation context. API goals, cards, substitutions, scorers, minutes, score, and stats remain authoritative.
 
+The director returns strict, action-only JSON (passes, runs, shots, and outcomes); it never supplies player coordinates. Invalid scripts are retried once, then the deterministic rule director supplies any missing moments. A keyframe writer places actions within formation role zones and adds the API-confirmed event frames. Successful scripts are cached with the project so replaying the same match does not require another model request. The generation status identifies when rule-based fallback was used.
+
 Narration describes key moments, not every minute of play. Include the match minute, team, preset, and player references when known; omit details you are unsure about. References can be player ids such as `A3`, surnames, full names, or shirt numbers. Ambiguous and missing references are reported in Narration check.
 
 ### Narration JSON version 3
@@ -118,11 +120,11 @@ Preset builders remain available as an offline fallback when switching a group's
 
 Notes: lineups, subs, goals, cards and the full-time stats are real. In-play stats are estimates (the API has no per-minute stats), and the third row shows Corners. Not every competition has lineups; the Import tab tells you when one is missing. Check API-Football's terms before using the data in a monetized channel.
 
-Generated replays target a maximum 58.8-second keyframe time (60 seconds including the renderer tail). Cached projects remain playable offline; generation reports a clear configuration/API error if no OpenAI key is available.
+Generated replays can be longer than 60 seconds. The optional 60-second limit drops whole moments by priority instead of speeding up players or trimming passes. Cached projects remain playable offline; if no OpenAI key is available, generation uses the built-in rule director.
 
 ### Behaviour motion
 
-AI keyframes are authoritative. Playback deterministically interpolates keyframes and movement waypoints, attaches the ball to its holder, clamps players to their role zones, and enforces the 8 m/s outfield and 5 m/s goalkeeper limits (except substitution paths and instant frames).
+AI output is action-only; the keyframe writer derives player positions from formations, role zones, and those actions. Playback deterministically interpolates the saved keyframes and movement waypoints and attaches the ball to its holder without silently changing authoritative player positions. Use the movement audit to inspect role-zone and speed-rule issues.
 
 ### OpenAI development proxy
 

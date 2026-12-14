@@ -7,7 +7,7 @@ export function repairFrames(D, frames, previousFrames = []) {
   const ordered = [...previousFrames, ...output].sort((a, b) => a.t - b.t);
   output.forEach((frame) => {
     if (!Number.isFinite(frame.t)) frame.t = 0;
-    frame.t = Math.max(0, Math.min(58.8, frame.t));
+    frame.t = Math.max(0, Math.min(60, frame.t));
     if (!frame.field || !['full', 'home', 'away'].includes(frame.field)) {
       frame.field = frame.attackingSide ? fieldForAttacker(frame.attackingSide, !!frame.sw) : 'full';
     }

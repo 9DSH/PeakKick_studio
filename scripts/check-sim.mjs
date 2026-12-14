@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildMatch, toLineup, MAX_SECONDS, MAX_PLAYER_SPEED } from '../src/importer.js';
+import { buildMatch, toLineup } from '../src/importer.js';
 import { auditProject } from '../src/simulationAudit.js';
 
 const createLineup = (id, name) => toLineup({ id, name }, {
@@ -31,8 +31,6 @@ const shell = buildMatch({
   teams: { home: { id: 1, name: 'Home' }, away: { id: 2, name: 'Away' } }
 }, lineups, events, [], {}, { shellOnly: true });
 
-assert.equal(MAX_SECONDS, 60);
-assert.equal(MAX_PLAYER_SPEED, 8);
 assert.equal(shell.kfs.length, 1, 'import creates the lineup shell only');
 assert.equal(shell.kfs[0].lineupStart, true);
 assert.equal(shell.kfs[0].field, 'full');

@@ -3,11 +3,13 @@ import { formationSlots } from '../simulation.js';
 import { pointTeamFrame, zoneFor } from '../roleZones.js';
 import { PRESET_LIST, presetPromptSchema } from '../presets.js';
 import { BEHAVIOURS } from '../behaviours.js';
+import matchRules from '../rules/matchRules.js';
 
 const immutableEvent = (event) => ({
   id: event.id,
   kind: event.kind,
   minute: event.m,
+  half: event.h ?? event.half ?? null,
   side: event.team || event.k || null,
   player: event.player || event.scorer || null,
   assister: event.assister || null,
@@ -61,7 +63,7 @@ export function buildMatchContext(D) {
       events: (D.events || []).map(immutableEvent),
       stats: ['A', 'B'].map((team) => ({ team, stats: D.teams[team].stats || null }))
     },
-    timeBudget: { maximumSeconds: 60, lastFrameSeconds: 58.8, initialPassCount: Math.max(3, D.meta?.initialPassCount || 3) },
+    timeBudget: { maximumSeconds: 60, lastFrameSeconds: 60 - 1.2, initialPassCount: Math.max(3, D.meta?.initialPassCount || 3) },
     phaseScript: ['lineupStart (deterministic)', 'kickoff', 'initial passes', 'API event build-up', 'event fact', 'idle sequence', 'half-time switch', 'full-time'],
     behaviours: BEHAVIOURS,
     presets: presetPromptSchema(),
@@ -78,10 +80,61 @@ export function buildMatchContext(D) {
       version: 3,
       events: (D.narration || []).map((item) => ({
         minute: item.minute, side: item.side, preset: item.preset, text: item.text,
+        params: item.params || null,
         tempo: item.tempo, buildUp: item.buildUp, passOrder: item.passOrder,
         pressure: item.pressure, lane: item.lane, assistType: item.assistType,
         finishType: item.finishType, keeperAction: item.keeperAction, notes: item.notes
       }))
+    }
+  };
+}
+
+export function buildDirectorContext(D) {
+  return {
+    teams: Object.fromEntries(['A', 'B'].map((team) => [team, {
+      name: D.teams[team].name,
+      formation: D.teams[team].formation,
+      players: D.teams[team].players.map((player, index) => ({
+        id: `${team}${index}`,
+        name: [player.name, player.surname].filter(Boolean).join(' '),
+        number: player.n,
+        role: player.role || player.autoRole || 'CM',
+        activeAtKickoff: !player.bench && player.join !== 'never'
+      }))
+    }])),
+    apiFacts: {
+      match: D.match,
+      events: (D.events || []).map(immutableEvent),
+      stats: ['A', 'B'].map((team) => ({ team, stats: D.teams[team].stats || null }))
+    },
+    narration: {
+      version: D.narrationDocument?.version || 3,
+      events: (D.narration || []).map((item) => ({
+        id: item.id ?? null,
+        minute: item.minute ?? item.m ?? null,
+        half: item.half ?? item.h ?? null,
+        side: item.side ?? null,
+        preset: item.preset ?? null,
+        text: item.text ?? '',
+        params: item.params || null,
+        tempo: item.tempo ?? null,
+        buildUp: item.buildUp ?? null,
+        passOrder: item.passOrder || null,
+        pressure: item.pressure ?? null,
+        lane: item.lane ?? null,
+        assistType: item.assistType ?? null,
+        finishType: item.finishType ?? null,
+        keeperAction: item.keeperAction ?? null,
+        notes: item.notes ?? null
+      }))
+    },
+    directorNotes: matchRules.director.notes,
+    rules: {
+      outputActionsOnly: true,
+      noCoordinates: true,
+      noInventedApiFacts: true,
+      minimumOpeningPasses: Math.max(3, Number(D.meta?.initialPassCount) || 3),
+      roleZonesEnforcedByDeterministicWriter: true
     }
   };
 }

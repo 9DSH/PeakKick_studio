@@ -271,7 +271,7 @@ for (const half of [1, 2]) {
 }
 assert.equal(D.kfs.filter((frame) => frame.generated?.source === 'idle-event').length, 4,
   'an idle keyframe follows each of the four goal presets');
-assert.ok(D.kfs.at(-1).t <= 58.8, 'scenario fits the 58.8-second replay cap');
+assert.ok(D.kfs.at(-1).t <= 60, 'scenario fits the 60-second replay limit');
 const violations = validateFrames(D);
 assert.deepEqual(violations, [], `all scenario keyframes stay inside their role zones: ${JSON.stringify(violations.slice(0, 3).map((violation) => ({
   ...violation,

@@ -16,7 +16,6 @@ import {
   repairSubs,
   setTeamFormation
 } from './simulation.js';
-import { MAX_SECONDS } from './importer.js';
 import { buildPreset } from './presets.js';
 import {
   fieldForAttacker,
@@ -36,11 +35,16 @@ import { callOpenAI } from './ai/openaiClient.js';
 import { PresetSwapSchema } from './ai/schemas.js';
 import { chunkPrompt, SYSTEM_PROMPT } from './ai/prompts.js';
 import { swapPreset } from './ai/presetSwap.js';
+import { applyMovementEngine } from './movementEngine.js';
+import { auditProject } from './simulationAudit.js';
+import { describePlayerRule } from './rules/matchRules.js';
+import { deleteProject, loadProject, saveProject, LEGACY_STORAGE_KEY } from './projectStorage.js';
 
 const LS = 'peakkick-studio-v3';
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
 
 export default function App() {
+  const [storageReady, setStorageReady] = useState(false);
   const [D, setD] = useState(() => {
     try {
       const s = JSON.parse(localStorage.getItem(LS));
@@ -127,6 +131,7 @@ export default function App() {
   );
   const [aiProgress, setAiProgress] = useState(null);
   const [aiGenerating, setAiGenerating] = useState(false);
+  const [previousRun, setPreviousRun] = useState(null);
   const aiAbort = useRef(null);
 
   const cv = useRef();
@@ -135,6 +140,27 @@ export default function App() {
   const playGeneration = useRef(0);
 
   const tot = D.kfs.at(-1).t + 1.2;
+
+  useEffect(() => {
+    let active = true;
+    loadProject().then(({ project, migrated, warning }) => {
+      if (!active) return;
+      if (project) {
+        project.meta = project.meta || {};
+        project.meta.sound = normalizeSoundSettings(project.meta);
+        project.meta.visual = normalizeVisualSettings(project.meta);
+        project.meta.replayLimit = project.meta.replayLimit || { enabled: false, seconds: 60 };
+        setD(project);
+      }
+      if (migrated) setMsg('Project migrated from localStorage to IndexedDB.');
+      else if (warning) setMsg(`IndexedDB unavailable: ${warning}`);
+    }).catch((error) => {
+      if (active) setMsg(`Could not load saved project: ${error.message}`);
+    }).finally(() => {
+      if (active) setStorageReady(true);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     setPendingPlacement(null);
@@ -163,12 +189,13 @@ export default function App() {
   }, [se, D]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(LS, JSON.stringify(D));
-    } catch {
-      // Photos too big: ignore.
-    }
-  }, [D]);
+    if (!storageReady) return undefined;
+    let cancelled = false;
+    saveProject(D).catch((error) => {
+      if (!cancelled) setMsg(`Project save failed: ${error.message}`);
+    });
+    return () => { cancelled = true; };
+  }, [D, storageReady]);
 
   const upd = (fn) =>
     setD((d) => {
@@ -304,7 +331,7 @@ export default function App() {
       k[i].t = cl(
         t,
         k[i - 1].t + 0.1,
-        i < k.length - 1 ? k[i + 1].t - 0.1 : 30
+        i < k.length - 1 ? k[i + 1].t - 0.1 : k[i].t + 60
       );
       k[i].manual = { ...(k[i].manual || {}), modified: true, source: 'manual' };
     });
@@ -329,7 +356,7 @@ export default function App() {
         }
         if (!movable.has(index + 1)) {
           maximumDelta = Math.min(maximumDelta,
-            index + 1 < k.length ? k[index + 1].t - 0.1 - k[index].t : 30 - k[index].t);
+            index + 1 < k.length ? k[index + 1].t - 0.1 - k[index].t : 60);
         }
       });
       if (minimumDelta > maximumDelta) return;
@@ -352,11 +379,6 @@ export default function App() {
     if (n && (t <= c.t || t >= n.t)) {
       return setMsg('No room here. Drag markers apart first.');
     }
-    if (!n && t + 1.2 > MAX_SECONDS &&
-      !window.confirm(`This keyframe will make the replay ${ (t + 1.2).toFixed(1) } s, above the ${MAX_SECONDS} s limit. Add it anyway?`)) {
-      return;
-    }
-
     upd((d) => {
       if (kind === 'reset') {
         insertFormationResetFrame(d, sel, { id: newId(d), t });
@@ -368,7 +390,6 @@ export default function App() {
 
     setSel(sel + 1);
     setMode('kf');
-    if (!n && t + 1.2 > MAX_SECONDS) setMsg(`Warning: replay is now ${(t + 1.2).toFixed(1)} s. Use “Fit to ${MAX_SECONDS} s”.`);
   };
 
   const copyToNext = () => {
@@ -406,29 +427,6 @@ export default function App() {
     });
     setMode('kf');
     setMsg('Previous player and ball positions copied into this keyframe.');
-  };
-
-  const fitToLimit = () => {
-    const last = D.kfs.at(-1).t;
-    if (last + 1.2 <= MAX_SECONDS) return setMsg(`Replay already fits within ${MAX_SECONDS} s.`);
-    const gaps = D.kfs.slice(1).map((kf, i) => kf.t - D.kfs[i].t);
-    const minimum = gaps.length * 0.1;
-    const target = MAX_SECONDS - 1.2;
-    if (minimum > target) {
-      return setMsg(`Cannot fit ${D.kfs.length} keyframes within ${MAX_SECONDS} s while keeping 0.1 s minimum gaps.`);
-    }
-    const flexible = Math.max(0, gaps.reduce((sum, gap) => sum + Math.max(0, gap - 0.1), 0));
-    const factor = flexible ? (target - minimum) / flexible : 0;
-    upd((d) => {
-      let t = 0;
-      d.kfs[0].t = 0;
-      gaps.forEach((gap, i) => {
-        const nextGap = Math.max(0.1, Math.floor((0.1 + Math.max(0, gap - 0.1) * factor) * 10 + 1e-7) / 10);
-        t += nextGap;
-        d.kfs[i + 1].t = +t.toFixed(1);
-      });
-    });
-    setMsg(`Keyframe times fitted to ${MAX_SECONDS} s. Half-time and full-time markers remain in sequence.`);
   };
 
   const del = () => {
@@ -485,9 +483,8 @@ export default function App() {
       presetGroups: [],
       importedStats: null
     };
-    localStorage.removeItem(LS);
     setD(empty);
-    localStorage.setItem(LS, JSON.stringify(empty));
+    deleteProject().catch((error) => setMsg(`Reset storage failed: ${error.message}`));
     setSel(0);
     setSe('ball');
     setMode('kf');
@@ -833,18 +830,23 @@ export default function App() {
     const controller = new AbortController();
     aiAbort.current = controller;
     setAiGenerating(true);
-    setAiProgress({ stage: 'preparing', current: 0, total: 4, phase: 'preparing' });
+    setAiProgress({ stage: 'preparing', current: 0, total: 3, phase: 'preparing' });
     setMsg('Generating match keyframes with AI…');
     try {
       const generated = await generateMatch(D, {
         ...D.meta?.ai,
         initialPassCount: D.meta?.initialPassCount,
+        replayLimit: D.meta?.replayLimit,
         signal: controller.signal
       }, setAiProgress);
       setD(generated);
       setSel(0);
       setMode('kf');
-      setMsg(`AI match generated and cached locally. ${generated.validationReport.length} validation issue(s) remain; see Behaviours & validation.`);
+      const source = generated.directorScripts?.source;
+      const generationLabel = source === 'ai'
+        ? 'AI match generated and cached locally.'
+        : `${generated.directorScripts?.fallbackCount || 'Some'} moment(s) used the rule-based director.`;
+      setMsg(`${generationLabel} ${generated.validationReport.length} validation issue(s) remain; see Behaviours & validation.`);
     } catch (error) {
       setMsg(error.name === 'AbortError' ? 'AI generation cancelled.' : error.message);
     } finally {
@@ -1091,6 +1093,67 @@ export default function App() {
     setMsg(`Home now defends the ${defending} goal. Sides swapped from keyframe ${index + 1}.`);
   };
 
+  const resimulate = () => {
+    const before = structuredClone(D);
+    const beforeAudit = auditProject(before, { hz: 10 });
+    const next = applyMovementEngine(structuredClone(D), {
+      dt: D.meta?.rules?.tickSeconds ?? 0.1,
+      seed: D.meta?.rules?.seed ?? 1
+    });
+    const afterAudit = auditProject(next, { hz: 10 });
+    const averageDistance = (project) => {
+      let distance = 0, samples = 0;
+      (project.kfs || []).slice(1).forEach((frame, index) => {
+        const previous = project.kfs[index];
+        ['A', 'B'].forEach((team) => {
+          (project.teams[team]?.players || []).forEach((player, playerIndex) => {
+            const a = previous[team]?.[playerIndex], b = frame[team]?.[playerIndex];
+            if (Array.isArray(a) && Array.isArray(b)) {
+              distance += Math.hypot(b[0] - a[0], b[1] - a[1]);
+              samples++;
+            }
+          });
+        });
+      });
+      return samples ? distance / samples : 0;
+    };
+    next.meta = next.meta || {};
+    next.meta.resimulation = {
+      before: {
+        replayLength: before.kfs.at(-1)?.t || 0,
+        passes: before.kfs.filter((frame) => frame.comment?.type === 'pass' || frame.pass).length,
+        averageDistance: averageDistance(before)
+      },
+      after: {
+        replayLength: next.kfs.at(-1)?.t || 0,
+        passes: next.kfs.filter((frame) => frame.comment?.type === 'pass' || frame.pass).length,
+        averageDistance: averageDistance(next)
+      },
+      rules: afterAudit.rules
+    };
+    setPreviousRun(before);
+    setD(next);
+    setMsg(`Re-simulated with current rules. ${afterAudit.rules.filter((rule) => !rule.pass).length} audit issue(s).`);
+  };
+
+  const regenerateMoment = () => {
+    const frame = D.kfs[sel];
+    if (!frame) return;
+    upd((d) => {
+      const start = sel;
+      const group = frame.preset?.group;
+      const end = group
+        ? d.kfs.findLastIndex((item, index) => index >= start && item.preset?.group === group)
+        : sel;
+      for (let index = start; index <= end; index++) {
+        d.kfs[index].manual = { ...(d.kfs[index].manual || {}), momentLocked: false };
+        d.kfs[index].generated = { ...(d.kfs[index].generated || {}), source: 'rule-director' };
+      }
+      applyMovementEngine(d, { dt: d.meta?.rules?.tickSeconds ?? 0.1, seed: d.meta?.rules?.seed ?? 1 });
+    });
+    setMsg('Selected moment regenerated. Existing moment locks were preserved.');
+  };
+
   const attach = (id) => {
     upd((d) => {
       const k = d.kfs[sel];
@@ -1126,6 +1189,8 @@ export default function App() {
 
           <button onClick={record}>● Record .webm</button>
 
+          <button onClick={resimulate}>Re-simulate</button>
+
           <button className="dng" onClick={reset}>
             Reset all
           </button>
@@ -1139,6 +1204,7 @@ export default function App() {
         <Board
           {...{
             D,
+            previousRun,
             sel,
             se,
             mode,
@@ -1151,6 +1217,10 @@ export default function App() {
           }}
           onSelect={(id) => {
             setSe(id);
+            if (id && id !== 'ball') {
+              const active = describePlayerRule(D, D.kfs[sel], id);
+              setMsg(`${id}: ${active.rule} — ${active.reason}`);
+            }
             if (presetPickSlot && id && id !== 'ball') {
               if (id[0] !== presetPickSlot.team) {
                 setMsg(`Pick a ${presetPickSlot.team === 'A' ? 'Home' : 'Away'} player for this preset slot.`);
@@ -1197,6 +1267,7 @@ export default function App() {
         onSwapPreset={switchPresetType}
         onInsertPreset={insertPreset}
         onRegeneratePreset={regeneratePreset}
+        onRegenerateMoment={regenerateMoment}
         onDetachPreset={detachPreset}
         onKeyframePlayerVisibility={setPresetPlayerVisibility}
         onAttach={attach}
@@ -1215,7 +1286,7 @@ export default function App() {
         se={se}
         mode={mode}
         tot={tot}
-        maxSeconds={MAX_SECONDS}
+        maxSeconds={D.meta.replayLimit?.enabled ? 60 : tot}
         phRef={ph}
         onSel={pick}
         onTime={setTime}
@@ -1233,7 +1304,6 @@ export default function App() {
         onAdd={add}
         onCopyPrevious={copyPrevious}
         onCopyToNext={copyToNext}
-        onFit={fitToLimit}
         onDel={del}
         onAttach={attach}
         onJoin={join}

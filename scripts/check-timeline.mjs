@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { applyReplayLimit } from '../src/timelineEngine.js';
 import { copyKeyframeState } from '../src/engine.js';
 import {
   createEmptyKeyframe,
@@ -113,5 +114,21 @@ assert.deepEqual(secondReset.A[0], [34, 99.5], 'second-half home keeper resets t
 assert.deepEqual(secondReset.B[0], [34, 5.5], 'second-half away keeper resets to the swapped formation');
 assert.ok(project.kfs.every((frame, index) => index === 0 || frame.t > project.kfs[index - 1].t),
   'reset frames retain strictly increasing timeline times');
+
+const limited = {
+  meta: { replayLimit: { enabled: true, seconds: 60 } },
+  kfs: [
+    { id: 1, t: 0, ph: '1H', lineupStart: true, comment: { type: 'info', text: 'Opening' } },
+    { id: 2, t: 10, minute: 10, comment: { type: 'pass', text: 'Quiet pass' } },
+    { id: 3, t: 20, minute: 20, goalFor: 'A', comment: { type: 'goal', text: 'Goal' } },
+    { id: 4, t: 30, minute: 45, ph: 'HT', comment: { type: 'info', text: 'Half time' } },
+    { id: 5, t: 60 - 1.2, minute: 90, ph: 'FT', comment: { type: 'info', text: 'Full time' } }
+  ]
+};
+applyReplayLimit(limited);
+assert.ok(limited.kfs.some((frame) => frame.lineupStart), '60-second limit keeps opening');
+assert.ok(limited.kfs.some((frame) => frame.ph === 'FT'), '60-second limit keeps full time');
+assert.ok(limited.kfs.some((frame) => frame.goalFor), '60-second limit keeps goals');
+assert.ok(Array.isArray(limited.meta.replayLimit.dropped), '60-second limit reports dropped moments');
 
 console.log('Keyframe copy, empty insertion state, preset resets, and goal resets passed.');

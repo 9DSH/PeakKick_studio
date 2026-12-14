@@ -1,6 +1,8 @@
 import { attackDir, depthOf, yAtDepth } from './orientation.js';
-import { roleZones as ZONES } from './behaviorConfig.js';
+import matchRules from './rules/matchRules.js';
 import { formationSlots } from './simulation.js';
+
+const ZONES = matchRules.zones;
 
 export function clamp(value, low, high) {
   return Math.max(low, Math.min(high, value));
@@ -171,6 +173,14 @@ export function validateFrames(D) {
       (D.teams?.[team]?.players || []).forEach((player, index) => {
         if (kf.manual?.players?.includes(`${team}${index}`)) return;
         if (kf.hidden?.includes(`${team}${index}`)) return;
+        const joinFrame = player.join != null && player.join !== 'never' && player.join !== ''
+          ? Number(player.join) : null;
+        const leaveFrame = player.leave != null && player.leave !== ''
+          ? Number(player.leave) : null;
+        let active = !player.bench && player.join !== 'never';
+        if (Number.isFinite(joinFrame)) active = kf.id >= joinFrame;
+        if (Number.isFinite(leaveFrame) && kf.id >= leaveFrame) active = false;
+        if (!active) return;
         if (kf.preset && (kf.preset.participants?.[`${team}${index}`] != null ||
           !kf.hidden?.includes(`${team}${index}`))) return;
         if (kf.goalFor && (kf.actor === `${team}${index}` || kf.hold === `${team}${index}`)) return;

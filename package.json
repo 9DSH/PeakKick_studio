@@ -21,6 +21,7 @@
     "check:movement": "node scripts/check-movement.mjs",
     "check:render": "node scripts/check-render.mjs",
     "check:rules": "node scripts/check-rules.mjs",
+    "check:engine": "node scripts/check-engine.mjs",
     "check:ai-context": "node scripts/check-ai-context.mjs",
     "check:ai-validate": "node scripts/check-ai-validate.mjs",
     "check:ai-pipeline": "node scripts/check-ai-pipeline.mjs",

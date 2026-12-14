@@ -19,16 +19,11 @@ import {
 import { buildPreset, outcomeBallPoint } from './presets.js';
 import { buildStarterLayout } from './lineupLayout.js';
 import { applyMovementEngine } from './movementEngine.js';
-import { applySpecialMoves } from './specialMoves.js';
 import { getBakedPosition } from './motion.js';
 import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from './roleZones.js';
 
 // Passing simulation tuning
-export const MAX_SECONDS = 60;
-export const MAX_PLAYER_SPEED = 8;
-export const PRESS_DISTANCE = 0.65;
 export const DEFAULT_INITIAL_SEQUENCE_SECONDS = 3;
-export const REPLAY_LIMIT = MAX_SECONDS - 1.2;
 export const PASS_DEFAULTS = { goalPasses: 5, idlePasses: 4, idleGap: 3, dt: 0.9 };
 
 function blendForwardPositions(teams, positions, sw, amount) {
@@ -184,31 +179,7 @@ function replayBudget(evs, htEvs, lastM, idleSequenceSeconds, minimumIdleShareSe
   const total = (p, dt, gap, idle) =>
     fixed + eventCost(p, dt, gap) + idleCost(idle, dt);
 
-  while (total(plan.goalPasses, plan.dt, 0, false) > REPLAY_LIMIT && plan.goalPasses > 4) {
-    plan.goalPasses--;
-  }
-  while (total(plan.goalPasses, plan.dt, 0, false) > REPLAY_LIMIT && plan.dt > 0.6) {
-    plan.dt = Math.max(0.6, +(plan.dt - 0.1).toFixed(1));
-  }
-  if (total(plan.goalPasses, plan.dt, 0, false) > REPLAY_LIMIT) {
-    for (const gap of [1, 2, 3, 5, 10, Infinity]) {
-      if (total(plan.goalPasses, plan.dt, gap, false) <= REPLAY_LIMIT) {
-        plan.mergeSubGap = gap;
-        break;
-      }
-    }
-  } else {
-    plan.mergeSubGap = 0;
-  }
-  while (plan.idlePasses > 1 && total(plan.goalPasses, plan.dt, plan.mergeSubGap || 0, true) > REPLAY_LIMIT) {
-    plan.idlePasses--;
-  }
-  if (plan.idlePasses > 0 && total(plan.goalPasses, plan.dt, plan.mergeSubGap || 0, true) > REPLAY_LIMIT) {
-    const gapOptions = [4, 5, 7, 10, 15, Infinity];
-    plan.idleGap = gapOptions.find((gap) =>
-      total(plan.goalPasses, plan.dt, gap, true) <= REPLAY_LIMIT
-    ) ?? Infinity;
-  }
+  plan.mergeSubGap = 0;
   return plan;
 }
 
@@ -2048,40 +2019,6 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
   ensureFormationResetKeyframes({ teams, kfs });
   ensureIdleKeyframes({ teams, kfs, meta: { idleForwardBlend } }, idleForwardBlend);
 
-  if (kfs.at(-1).t > REPLAY_LIMIT) {
-    const gapFloors = () => kfs.slice(1).map((frame, index) =>
-      frame.generated?.source === 'time-filler' || frame.generated?.source === 'stat-filler' ||
-      frame.generated?.source === 'idle-event' ||
-      kfs[index].generated?.source === 'time-filler' ||
-      kfs[index].generated?.source === 'stat-filler' ||
-      kfs[index].generated?.source === 'idle-event'
-        ? 0.3 : 0.1
-    );
-    let floors = gapFloors();
-    while (floors.reduce((sum, value) => sum + value, 0) > REPLAY_LIMIT) {
-      const fillerIndex = kfs.findIndex((frame) => frame.generated?.source === 'time-filler');
-      if (fillerIndex < 0) break;
-      kfs.splice(fillerIndex, 1);
-      floors = gapFloors();
-    }
-    const minimum = Math.round(floors.reduce((sum, value) => sum + value, 0) * 10);
-    const limitTicks = Math.round(REPLAY_LIMIT * 10);
-    if (minimum > limitTicks) {
-      throw new Error(`Replay has ${kfs.length} keyframes; the 60 s limit cannot preserve protected event spacing.`);
-    }
-    const gaps = kfs.slice(1).map((kf, index) => Math.max(0, Math.round((kf.t - kfs[index].t) * 10)));
-    const floorsTicks = floors.map((value) => Math.round(value * 10));
-    const flexible = gaps.reduce((sum, gap, index) => sum + Math.max(0, gap - floorsTicks[index]), 0);
-    const available = limitTicks - minimum;
-    const factor = flexible ? Math.min(1, available / flexible) : 0;
-    let elapsed = 0;
-    kfs[0].t = 0;
-    gaps.forEach((gap, index) => {
-      elapsed += floorsTicks[index] + Math.floor(Math.max(0, gap - floorsTicks[index]) * factor);
-      kfs[index + 1].t = +(elapsed / 10).toFixed(1);
-    });
-  }
-
   const keyframeIndex = new Map(kfs.map((kf, i) => [kf.id, i]));
   const activeAt = (team, index, frameIndex) => {
     const player = teams[team].players[index];
@@ -2142,7 +2079,6 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     kfs
   };
   applyMovementEngine(project, { dt: 0.1, seed: Number(project.match?.id || 0) });
-  applySpecialMoves(project);
   const visibilityGroups = new Map();
   project.kfs.forEach((kf, kfIndex) => {
     const group = kf.preset?.group || kf.evId || (kf.goalFor ? `goal:${kf.minute}` : null);

@@ -18,8 +18,8 @@ function drawHalfTimeTransition(ctx, D, t) {
 }
 
 // Canvas + animation loop + click logic. `pb` is the playback ref owned by App.
-export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, cv, onEnd, onSelect, onMove, onPlaced, onAttach, onMsg }) {
-  const R = useRef(); R.current = { D, sel, se, mode, scrubT, placeOnClick };
+export default function Board({ D, previousRun, sel, se, mode, scrubT, placeOnClick, pb, ph, cv, onEnd, onSelect, onMove, onPlaced, onAttach, onMsg }) {
+  const R = useRef(); R.current = { D, previousRun, sel, se, mode, scrubT, placeOnClick };
   const oe = useRef(); oe.current = onEnd;
   const msg = useRef(); msg.current = onMsg;
   const lastRenderError = useRef(0);
@@ -29,7 +29,7 @@ export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, 
     const ctx = cv.current.getContext('2d'); let id;
     const loop = (now) => {
       try {
-        const { D, sel, se, mode, scrubT } = R.current, p = pb.current, tot = D.kfs.at(-1).t + 1.2;
+        const { D, previousRun, sel, se, mode, scrubT } = R.current, p = pb.current, tot = D.kfs.at(-1).t + 1.2;
         if ((p.on || mode === 'scrub') && bakedProject.current !== D) {
           bakeAllTracks(D);
           bakedProject.current = D;
@@ -40,7 +40,7 @@ export default function Board({ D, sel, se, mode, scrubT, placeOnClick, pb, ph, 
         else if (mode === 'scrub') t = scrubT;
         else { t = D.kfs[sel].t; edit = true; }
         if (p.on) p.sfx?.tick(t);
-        draw(ctx, D, t, edit, sel, se);
+        draw(ctx, D, t, edit, sel, se, previousRun);
         if (p.on) drawHalfTimeTransition(ctx, D, t);
         if (ph.current) ph.current(t, p.on);
       } catch (error) {

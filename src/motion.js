@@ -1,5 +1,6 @@
 import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from './roleZones.js';
 import { limitSpeed } from './movementEngine.js';
+import { roleSpeed } from './rules/matchRules.js';
 
 export const MAX_PLAYER_SPEED = 8;
 const SAMPLE_RATE = 30;
@@ -21,7 +22,7 @@ function movementRoute(movement, start, end) {
   const waypoints = Array.isArray(movement.waypoints)
     ? movement.waypoints.map((waypoint) => Array.isArray(waypoint) ? waypoint : [waypoint.x, waypoint.y])
     : [];
-  return [movement.start || start, ...waypoints, movement.end || end];
+  return [start, ...waypoints, end];
 }
 
 function isGoalExempt(frame, id) {
@@ -43,13 +44,6 @@ function segmentKey(a, b) {
 function bakeSegmentCore(D, startIndex, endIndex) {
   const a = D.kfs?.[startIndex], b = D.kfs?.[endIndex];
   if (!a || !b) return null;
-  let projectCache = cache.get(D);
-  if (!projectCache) {
-    projectCache = new Map();
-    cache.set(D, projectCache);
-  }
-  const key = `${startIndex}:${endIndex}:${segmentKey(a, b)}`;
-  if (projectCache.has(key)) return projectCache.get(key);
   const duration = Math.max(1 / SAMPLE_RATE, b.t - a.t);
   const count = Math.max(2, Math.ceil(duration * SAMPLE_RATE) + 1);
   const sampleTimes = Array.from({ length: count }, (_, index) =>
@@ -61,15 +55,11 @@ function bakeSegmentCore(D, startIndex, endIndex) {
   const ids = ['A', 'B'].flatMap((team) =>
     (D.teams?.[team]?.players || []).map((_, index) => `${team}${index}`)
   );
-  const previousTrack = startIndex > 0 && !a.instant && !a.reset
-    ? bakeSegmentCore(D, startIndex - 1, startIndex)
-    : null;
   const specialEvents = [];
 
   ids.forEach((id) => {
     const team = id[0], index = Number(id.slice(1));
-    const start = previousTrack?.players[id]?.samples.at(-1) ||
-      a[team]?.[index] || b[team]?.[index] || [34, 52.5];
+    const start = a[team]?.[index] || b[team]?.[index] || [34, 52.5];
     const end = b[team]?.[index] || start;
     const movement = b.movements?.[id] || a.movements?.[id];
     const route = movementRoute(movement, start, end);
@@ -80,14 +70,7 @@ function bakeSegmentCore(D, startIndex, endIndex) {
     const samples = sampleTimes.map((elapsed, sampleIndex) => {
       const progress = elapsed / duration;
       const raw = routePosition(route, progress);
-      const orientation = progress >= 1 ? !!b.sw : !!a.sw;
-      const projected = projectPlayer(D, progress >= 1 ? b : a, team, index, raw, orientation, exemption);
-      if (sampleIndex > 0 && !bypassLimit) {
-        const dt = elapsed - sampleTimes[sampleIndex - 1];
-        position = limitSpeed(position, projected, String(D.teams[team].players[index]?.role || '').toUpperCase() === 'GK' ? 5 : 8, dt);
-      } else {
-        position = [...projected];
-      }
+      position = [...raw];
       return [...position];
     });
     players[id] = { samples };
@@ -108,13 +91,26 @@ function bakeSegmentCore(D, startIndex, endIndex) {
 
   for (let index = 0; index < count; index++) {
     const amount = sampleTimes[index] / duration;
+    const passing = !!(a.hold && b.hold && a.hold !== b.hold);
+    const release = !!(a.hold && !b.hold && (b.comment?.type === 'pass' || b.ballMovement?.type === 'pass'));
+    if (passing || release) {
+      const start = passing ? players[a.hold]?.samples[index] : players[a.hold]?.samples[0];
+      if (start) {
+        const to = b.hold && players[b.hold]
+          ? players[b.hold].samples[Math.max(0, index)]
+          : b.ball || start;
+        ballSamples.push(lerpPoint(start, to, amount));
+        holderSamples.push(amount >= 1 ? b.hold || null : null);
+        continue;
+      }
+    }
     const holder = amount >= 1 ? b.hold || null : a.hold || null;
     holderSamples.push(holder);
     if (holder && players[holder]) {
       ballSamples.push([...players[holder].samples[index]]);
       continue;
     }
-    const from = a.ball || [34, 52.5];
+    const from = a.ball || (a.hold ? players[a.hold]?.samples[0] : null) || [34, 52.5];
     const to = b.ball || from;
     const route = movementRoute(b.ballMovement || a.ballMovement, from, to);
     ballSamples.push(routePosition(route, amount));
@@ -125,7 +121,6 @@ function bakeSegmentCore(D, startIndex, endIndex) {
     ball: ballSamples, holder: b.hold || a.hold || null, holderSamples,
     possession: [], specialEvents, frame: a
   };
-  projectCache.set(key, result);
   return result;
 }
 

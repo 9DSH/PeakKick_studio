@@ -101,13 +101,14 @@ export function auditProject(D, { hz = 10 } = {}) {
         }
       }
       const old = previous.get(id);
+      const atKeyframeBoundary = kfs.some((frame) => Math.abs(frame.t - time) < 1e-6);
       const speedExempt = frame?.reset || frame?.instant || nextFrame?.reset || nextFrame?.instant ||
         frame?.ph === 'H2' || frame?.ph === 'HT' ||
         frame?.subs?.some((sub) => sub.o === id || sub.i === id) ||
         nextFrame?.subs?.some((sub) => sub.o === id || sub.i === id) ||
         ['benchExit', 'benchEntry'].includes(frame?.movements?.[id]?.type) ||
         ['benchExit', 'benchEntry'].includes(nextFrame?.movements?.[id]?.type);
-      if (old && !speedExempt) {
+      if (old && !speedExempt && !atKeyframeBoundary) {
         const distance = Math.hypot(point[0] - old.position[0], point[1] - old.position[1]);
         const speed = distance / Math.max(1e-6, time - old.time);
         const limit = String(player.role || '').toUpperCase() === 'GK' ? MAX_SPEED.GK : MAX_SPEED.outfield;

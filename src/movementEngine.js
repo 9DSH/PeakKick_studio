@@ -1,6 +1,7 @@
 import { attackDir, depthOf, mirrorPoint, yAtDepth } from './orientation.js';
-import { defenderFollow, maxSpeed, recovery, reactionDelayByRole, supportRun } from './behaviorConfig.js';
+import { defenderFollow, supportRun } from './behaviorConfig.js';
 import { isInZone, pointTeamFrame, pointWorld, projectIntoZone, validateFrames, zoneFor } from './roleZones.js';
+import matchRules, { roleLeash, roleReactionRadius, roleSpeed } from './rules/matchRules.js';
 
 export const LIMITS = Object.freeze({ dt: 0.1, maxSpeed: 8, GKSpeed: 5 });
 
@@ -21,13 +22,17 @@ export function limitSpeed(current, target, speed, dt = 0.1) {
 }
 
 function ballTeamPoint(D, kf, team) {
-  const ball = kf?.ball;
+  const holder = kf?.hold;
+  const ball = kf?.ball || (holder
+    ? kf[holder[0]]?.[Number(holder.slice(1))]
+    : null);
   if (!Array.isArray(ball)) return [34, 52.5];
   return pointTeamFrame(team, ball, !!kf.sw);
 }
 
 function exemptPlayer(D, kf, team, index, frameIndex, keyframeIndex) {
   const id = `${team}${index}`;
+  if (kf.manual?.keyframeLocked || kf.manual?.momentLocked) return 'locked';
   if (kf.manual?.players?.includes(id)) return 'manual';
   if (kf.hidden?.includes(id)) return 'hidden';
   const player = D.teams?.[team]?.players?.[index];
@@ -94,7 +99,7 @@ export function stepPlayer(D, kf, team, index, state, targetWorld, dt = 0.1) {
   const projectedTF = projectIntoZone(zone, desiredTF);
   const target = pointWorld(team, projectedTF, !!kf.sw);
   const role = String(player.role || '').toUpperCase();
-  const speed = role === 'GK' ? maxSpeed.GK : maxSpeed.outfield;
+  const speed = roleSpeed(role);
   return limitSpeed(state.pos, target, speed, dt);
 }
 
@@ -116,6 +121,9 @@ export function applyMovementEngine(D, options = {}) {
 
   D.kfs.forEach((kf, frameIndex) => {
     const hold = kf.hold || null;
+    const duration = frameIndex === 0
+      ? 0
+      : Math.max(0, kf.t - D.kfs[frameIndex - 1].t);
     const followers = hold ? candidateFollowers(D, kf, hold, states, frameIndex, keyframeIndex) : [];
     const defence = hold?.[0] === 'A' ? 'B' : hold?.[0] === 'B' ? 'A' : null;
     const supportIds = new Set();
@@ -166,8 +174,10 @@ export function applyMovementEngine(D, options = {}) {
           state.mode = 'carry';
           state.assignedTo = null;
           state.modeSince = kf.t;
-          const carriedTF = projectIntoZone(zone, pointTeamFrame(team, point, !!kf.sw));
-          targetWorld = pointWorld(team, carriedTF, !!kf.sw);
+          const carriedTF = pointTeamFrame(team, point, !!kf.sw);
+          carriedTF[1] += matchRules.attacking.dribbleSpeed * duration;
+          const boundedCarry = projectIntoZone(zone, carriedTF);
+          targetWorld = pointWorld(team, boundedCarry, !!kf.sw);
         } else if (defence === team && followers.includes(index)) {
           if (state.assignedTo !== hold) {
             state.assignedTo = hold;
@@ -185,8 +195,7 @@ export function applyMovementEngine(D, options = {}) {
         const desiredTF = pointTeamFrame(team, targetWorld, !!kf.sw);
         const projectedTF = projectIntoZone(zone, desiredTF);
         const projectedWorld = pointWorld(team, projectedTF, !!kf.sw);
-        const speed = String(player.role || '').toUpperCase() === 'GK' ? maxSpeed.GK : maxSpeed.outfield;
-        const duration = frameIndex === 0 ? 0 : Math.max(dt, kf.t - D.kfs[frameIndex - 1].t);
+        const speed = roleSpeed(player.role || player.autoRole);
         const incomingSub = kf.subs?.some((sub) => sub.i === id) || kf.htSubs?.some((sub) => sub.i === id);
         if (incomingSub) {
           state.pos = pointWorld(team, projectIntoZone(zone, pointTeamFrame(team, point, !!kf.sw)), !!kf.sw);

@@ -35,38 +35,38 @@ function PhotoControls({ obj, onChange }) {
 
 const STATS = [['poss', 'Possession %'], ['shots', 'Total shots'], ['sot', 'On target'], ['big', 'Big chances']];
 const AI_GENERATION_STEPS = [
-  ['opening-first-half', '1st-half opening'],
-  ['opening-second-half', '2nd-half opening'],
-  ['match-build-up', 'Match build-up'],
-  ['finalizing', 'Final checks']
+  ['preparing', 'Preparing match data'],
+  ['match-director', 'Generating action scripts'],
+  ['finalizing', 'Assembling replay']
 ];
 
 function AIGenerationProgress({ progress }) {
-  const activeIndex = progress.stage === 'preparing' ? -1
-    : AI_GENERATION_STEPS.findIndex(([stage]) => stage === progress.stage);
-  const completed = progress.stage === 'finalizing' ? 3 : Math.max(0, progress.current - 1);
-  const activeLabel = AI_GENERATION_STEPS[activeIndex]?.[1] || 'Preparing match context';
-  const status = progress.phase === 'preparing'
+  const activeIndex = AI_GENERATION_STEPS.findIndex(([stage]) => stage === progress.stage);
+  const completed = progress.stage === 'finalizing' ? 2
+    : progress.stage === 'match-director' ? 1 : 0;
+  const status = progress.message || (progress.phase === 'preparing'
     ? 'Preparing match data and instructions…'
     : progress.phase === 'validating'
-      ? 'Checking the AI response against match rules…'
+      ? 'Checking the action scripts against match rules…'
       : progress.phase === 'retrying'
-        ? 'The response needs a correction. Retrying with validation feedback…'
+        ? 'A script needs correction. Retrying with validation feedback…'
         : progress.phase === 'finalizing'
           ? 'Assembling the replay and running final checks…'
-          : `Waiting for AI: ${activeLabel}. This can take a little while…`;
+          : 'Generating action scripts. This can take a little while…');
 
   return <div className="ai-generation-status">
     <div className="ai-generation-heading">
       <span className="ai-spinner" aria-hidden="true" />
       <b>Generating replay</b>
-      <span>Step {Math.max(1, progress.current)} of {progress.total}</span>
+      <span>{progress.stage === 'match-director'
+        ? `Batch ${progress.current} of ${progress.total - 1}`
+        : `Step ${completed + 1} of 3`}</span>
     </div>
     <div
       className="ai-progress-track"
       role="progressbar"
       aria-valuemin={0}
-      aria-valuemax={4}
+      aria-valuemax={3}
       aria-valuenow={completed}
       aria-valuetext={status}
     >
@@ -95,7 +95,7 @@ function SubTabs({ items, value, onChange }) {
   return <div className="subtabs">{items.map(([key,label]) => <button key={key} className={value===key?'on':''} onClick={()=>onChange(key)}>{label}</button>)}</div>;
 }
 
-function RulesPanel({ D, onSelectKeyframe, onOpenKeyframes }) {
+function RulesPanel({ D, upd, onSelectKeyframe, onOpenKeyframes }) {
   const [report, setReport] = useState(D.validationReport || null);
   const seek = (error) => {
     const index = error.frameId == null
@@ -106,6 +106,21 @@ function RulesPanel({ D, onSelectKeyframe, onOpenKeyframes }) {
     onOpenKeyframes?.();
   };
   return <>
+    <Section title="Before / after">
+      {D.meta?.resimulation ? <>
+        {['before','after'].map((phase) => {
+          const metrics = D.meta.resimulation[phase];
+          return <div className="mrow" key={phase}>
+            <b>{phase === 'before' ? 'Before' : 'After'}</b>
+            <small>Replay: {metrics.replayLength.toFixed(1)} s</small>
+            <small>Passes: {metrics.passes}</small>
+            <small>Average movement between keyframes: {metrics.averageDistance.toFixed(2)} m</small>
+          </div>;
+        })}
+        <small className="hint">Current audit: {D.meta.resimulation.rules.filter((rule) => !rule.pass).length} issue(s).</small>
+      </> : <small className="hint">Use Re-simulate to compare the current rules with the previous run.</small>}
+      <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showGhost} onChange={(e)=>upd(d=>{d.meta.showGhost=e.target.checked})}/>Show previous run as ghost players</label>
+    </Section>
     <Section title="Behaviours">
       <p className="hint">AI build-up is guided by these triggers and constrained by role zones and the validator.</p>
       {BEHAVIOURS.map((behaviour) => <details className="mrow" key={behaviour.id}>
@@ -131,7 +146,7 @@ function RulesPanel({ D, onSelectKeyframe, onOpenKeyframes }) {
   </>;
 }
 
-export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onRegeneratePreset, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
+export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
   const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [importSub, setImportSub] = useState('match'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
   const [swapPresetId, setSwapPresetId] = useState(kf.preset?.id || 'counter');
@@ -418,6 +433,10 @@ Return this shape (add your described narration events):
               <button className="pri" disabled={!D.source || aiGenerating} onClick={onGenerateAI}>
                 {aiGenerating ? 'Generating…' : 'Generate with AI'}
               </button>
+              <label className="hint toggle-row">
+                <input type="checkbox" checked={!!D.meta.replayLimit?.enabled} onChange={(e)=>upd(d=>{d.meta.replayLimit={...(d.meta.replayLimit||{}),enabled:e.target.checked,seconds:60}})}/>
+                Limit to 60 seconds
+              </label>
               {aiGenerating && <button className="dng" onClick={onCancelAI}>Cancel</button>}
               <button onClick={onCopyAIContext}>Copy AI context (debug)</button>
             </div>
@@ -539,6 +558,17 @@ Return this shape (add your described narration events):
       </>}
       {tab === 'kf' && <>
         <div className="panel-heading"><div><small>Selected keyframe</small><b>{sel + 1} · {kf.t.toFixed(1)} s</b></div><span className="source-badge">{kf.manual?.modified?'Modified':'Generated'}</span></div>
+        <div className="r">
+          <button onClick={()=>onRegenerateMoment?.()}>Regenerate this moment</button>
+          <label className="hint toggle-row">
+            <input type="checkbox" checked={!!kf.manual?.keyframeLocked} onChange={(e)=>K(f=>{f.manual={...(f.manual||{}),keyframeLocked:e.target.checked,modified:true,source:'manual'}})} />
+            Lock keyframe
+          </label>
+          <label className="hint toggle-row">
+            <input type="checkbox" checked={!!kf.manual?.momentLocked} onChange={(e)=>K(f=>{f.manual={...(f.manual||{}),momentLocked:e.target.checked,modified:true,source:'manual'}})} />
+            Lock moment
+          </label>
+        </div>
         <div className="r">
           <span className="hint">Ball: {kf.hold ? `with ${kf.hold}` : 'free'}</span>
           {kf.hold
@@ -995,6 +1025,11 @@ Return this shape (add your described narration events):
               <Section title="Pitch display">
                 <label className="hint">Pitch fit<select value={D.meta.fit||'stretch'} onChange={(e)=>upd(d=>{d.meta.fit=e.target.value})}><option value="stretch">Stretch to fill the board</option><option value="crop">Keep proportions</option></select></label>
                 <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showNames} onChange={(e)=>upd(d=>{d.meta.showNames=e.target.checked})}/>Show player names</label>
+                <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showZoneDebug} onChange={(e)=>upd(d=>{d.meta.showZoneDebug=e.target.checked})}/>Zones</label>
+                <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showReactionRadius} onChange={(e)=>upd(d=>{d.meta.showReactionRadius=e.target.checked})}/>Reaction radius</label>
+                <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showLeash} onChange={(e)=>upd(d=>{d.meta.showLeash=e.target.checked})}/>Leash</label>
+                <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showHomePosition} onChange={(e)=>upd(d=>{d.meta.showHomePosition=e.target.checked})}/>Home position</label>
+                <label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showTargetLines} onChange={(e)=>upd(d=>{d.meta.showTargetLines=e.target.checked})}/>Target lines</label>
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showLineupDebug} onChange={(e)=>upd(d=>{d.meta.showLineupDebug=e.target.checked})}/>Show lineup debug</label>}
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showPitchDebug} onChange={(e)=>upd(d=>{d.meta.showPitchDebug=e.target.checked})}/>Show pitch boundary + calibration</label>}
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showVisualDebug} onChange={(e)=>upd(d=>{d.meta.showVisualDebug=e.target.checked})}/>Show visual flash zones</label>}
@@ -1002,7 +1037,7 @@ Return this shape (add your described narration events):
             </> : matchSub === 'sound'
               ? <SoundPanel D={D} upd={upd} setMsg={setMsg}/>
               : matchSub === 'rules'
-                ? <RulesPanel D={D} onSelectKeyframe={onSelectKeyframe} onOpenKeyframes={() => setTab('kf')}/>
+                ? <RulesPanel D={D} upd={upd} onSelectKeyframe={onSelectKeyframe} onOpenKeyframes={() => setTab('kf')}/>
                 : <VisualPanel D={D} upd={upd} setMsg={setMsg}/>}
       </>}
     </aside>

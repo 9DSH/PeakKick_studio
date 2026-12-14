@@ -5,8 +5,9 @@ import { VIEW_CALIBRATION } from './viewCalibration.js';
 import { attackDir, frameSw, mirrorBallPoint, mirrorPoint } from './orientation.js';
 import { normalizeSoundSettings } from './sound.js';
 import { drawStadiumFlashes, drawVisualDebugZones, normalizeVisualSettings } from './visualEffects.js';
-import { getBakedSpecialAt, getBakedState } from './motion.js';
+import { getBakedPosition, getBakedSpecialAt, getBakedState } from './motion.js';
 import { isInZone, pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from './roleZones.js';
+import matchRules, { roleLeash } from './rules/matchRules.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -860,7 +861,9 @@ function pitch(ctx, v, field) {
 }
 
 function zoneDebug(ctx, D, v, frame) {
-  if (!import.meta.env?.DEV || !D.meta?.showZoneDebug) return;
+  const showAny = D.meta?.showZoneDebug || D.meta?.showReactionRadius ||
+    D.meta?.showLeash || D.meta?.showHomePosition || D.meta?.showTargetLines;
+  if (!showAny) return;
   ctx.save();
   ctx.lineWidth = 2;
   ['A', 'B'].forEach((team) => {
@@ -868,25 +871,64 @@ function zoneDebug(ctx, D, v, frame) {
       const point = frame[team]?.[index];
       if (!point) return;
       const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
-      const corners = [
-        pointWorld(team, [zone.u[0], zone.d[0]], !!frame.sw),
-        pointWorld(team, [zone.u[1], zone.d[0]], !!frame.sw),
-        pointWorld(team, [zone.u[1], zone.d[1]], !!frame.sw),
-        pointWorld(team, [zone.u[0], zone.d[1]], !!frame.sw)
-      ];
-      ctx.beginPath();
-      corners.forEach((corner, i) => {
-        const px = proj(v, corner);
-        if (i) ctx.lineTo(px[0], px[1]); else ctx.moveTo(px[0], px[1]);
-      });
-      ctx.closePath();
-      ctx.strokeStyle = isInZone(zone, pointTeamFrame(team, point, !!frame.sw)) ? 'rgba(64,220,255,.65)' : '#ff3040';
-      ctx.stroke();
+      if (D.meta?.showZoneDebug) {
+        const corners = [
+          pointWorld(team, [zone.u[0], zone.d[0]], !!frame.sw),
+          pointWorld(team, [zone.u[1], zone.d[0]], !!frame.sw),
+          pointWorld(team, [zone.u[1], zone.d[1]], !!frame.sw),
+          pointWorld(team, [zone.u[0], zone.d[1]], !!frame.sw)
+        ];
+        ctx.beginPath();
+        corners.forEach((corner, i) => {
+          const px = proj(v, corner);
+          if (i) ctx.lineTo(px[0], px[1]); else ctx.moveTo(px[0], px[1]);
+        });
+        ctx.closePath();
+        ctx.strokeStyle = isInZone(zone, pointTeamFrame(team, point, !!frame.sw)) ? 'rgba(64,220,255,.65)' : '#ff3040';
+        ctx.stroke();
+      }
       if (frame.zoneExempt?.[`${team}${index}`]) ctx.strokeStyle = '#ffd166';
       const p = proj(v, point);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '18px Verdana';
-      ctx.fillText(`${team}${index}:${frame.mode || 'recovery'}`, p[0] + 8, p[1] - 8);
+      if (D.meta?.showHomePosition) {
+        const home = proj(v, pointWorld(team, zone.anchor, !!frame.sw));
+        ctx.strokeStyle = 'rgba(255,255,255,.7)';
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(p[0], p[1]);
+        ctx.lineTo(home[0], home[1]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(home[0], home[1], 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (D.meta?.showReactionRadius) {
+        const radius = matchRules.reaction.enterRadius;
+        const scale = depthScale(v, point);
+        ctx.strokeStyle = 'rgba(255,209,102,.8)';
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], radius * 4.5 * scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (D.meta?.showLeash) {
+        const role = String(player.role || player.autoRole || 'CM').toUpperCase();
+        const home = proj(v, pointWorld(team, zone.anchor, !!frame.sw));
+        ctx.strokeStyle = 'rgba(0,229,255,.55)';
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(home[0], home[1], roleLeash(role) * 4.5 * depthScale(v, pointWorld(team, zone.anchor, !!frame.sw)), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (D.meta?.showTargetLines && frame.movements?.[`${team}${index}`]?.end) {
+        const target = proj(v, frame.movements[`${team}${index}`].end);
+        ctx.strokeStyle = 'rgba(255,48,64,.8)';
+        ctx.beginPath();
+        ctx.moveTo(p[0], p[1]);
+        ctx.lineTo(target[0], target[1]);
+        ctx.stroke();
+      }
     });
   });
   ctx.restore();
@@ -1098,7 +1140,7 @@ function subFx(ctx, D, v, t, edit, sel) {
 
 }
 
-export function draw(ctx, D, t, edit, sel, se) {
+export function draw(ctx, D, t, edit, sel, se, previousRun = null) {
   const cur = D.kfs[sel];
   const s0 = edit ? cur : stAt(D, t);
   const substitutionFrame = !!(s0.subs?.length || s0.htSubs?.length || s0.isolation === 'substitution');
@@ -1183,7 +1225,25 @@ export function draw(ctx, D, t, edit, sel, se) {
 
   pitch(ctx, v, field);
   if (edit && m.showPitchDebug) pitchDebug(ctx, v);
-  if (edit && m.showZoneDebug) zoneDebug(ctx, D, v, s0);
+  if (edit && (m.showZoneDebug || m.showReactionRadius || m.showLeash || m.showHomePosition || m.showTargetLines)) zoneDebug(ctx, D, v, s0);
+  if (m.showGhost && previousRun) {
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    const ghostTime = edit ? s0.t : t;
+    ['A', 'B'].forEach((team) => {
+      (previousRun.teams?.[team]?.players || []).forEach((player, index) => {
+        const position = getBakedPosition(previousRun, `${team}${index}`, ghostTime);
+        if (!position || !inView(v, position, 2.5)) return;
+        const rendered = renderPlayerPosition(v, position, player);
+        const q = proj(v, rendered);
+        ctx.fillStyle = team === 'A' ? '#00e5ff' : '#f5c542';
+        ctx.beginPath();
+        ctx.arc(q[0], q[1], 18 * depthScale(v, rendered), 0, Math.PI * 2);
+        ctx.fill();
+      });
+    });
+    ctx.restore();
+  }
   drawStadiumFlashes(ctx, D, v, t, edit, visualDrawHelpers);
   if (import.meta.env?.DEV && edit && m.showVisualDebug) drawVisualDebugZones(ctx, v);
   ui(ctx, D, t, edit, sel);
@@ -1265,7 +1325,7 @@ export function draw(ctx, D, t, edit, sel, se) {
     if (activeSub?.subs?.some((s) => s.i === id || s.o === id)) al = 1;   // both walk at full opacity (the outgoing no longer fades before he reaches the bench)
 
     if (al > 0) {
-      const original = edit ? gp(cur, id) : celebrationPosition(id);
+      const original = edit ? gp(cur, id) : pos(D, id, t);
       if (!inView(v, original, 2.5)) return;
       const position = renderPlayerPosition(v, original, p);
       const nameOverride = s0.nameVisibility?.[id];

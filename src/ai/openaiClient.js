@@ -9,7 +9,7 @@ function responseText(payload) {
   throw new Error('OpenAI response did not contain JSON text.');
 }
 
-export async function callOpenAI({ model = 'gpt-4.1-mini', timeoutSec = 90, maxRetries = 1, signal, schema, system, prompt, temperature }) {
+export async function callOpenAI({ model = 'gpt-4.1-mini', timeoutSec = 90, maxRetries = 1, signal, schema, strict = false, system, prompt, temperature }) {
   let lastError;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (signal?.aborted) throw new DOMException('Generation cancelled.', 'AbortError');
@@ -28,7 +28,7 @@ export async function callOpenAI({ model = 'gpt-4.1-mini', timeoutSec = 90, maxR
           ...(temperature == null ? {} : { temperature }),
           response_format: {
             type: 'json_schema',
-            json_schema: { name: 'match_chunk', strict: false, schema }
+            json_schema: { name: 'match_moment', strict, schema }
           }
         })
       });

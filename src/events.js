@@ -1,14 +1,12 @@
 // Switch substitutions / cards on or off: removes or re-inserts their keyframes and fixes the players and times around them.
 import { benchFor } from './simulation.js';
-import { MAX_SECONDS } from './importer.js';
 import { fieldForAttacker, frameSw } from './orientation.js';
 
 const newId = (D) => Math.max(0, ...D.kfs.map((k) => k.id ?? 0)) + 1;
 const num = (id) => +id.slice(1);
 const lengthWarning = (D) => {
-  const length = (D.kfs.at(-1)?.t || 0) + 1.2;
-  return length > MAX_SECONDS
-    ? ` Warning: replay length is ${length.toFixed(1)} s, above ${MAX_SECONDS} s. Use “Fit to ${MAX_SECONDS} s”.`
+  return D.kfs.at(-1)?.t > 60
+    ? ` Replay length is ${(D.kfs.at(-1).t + 1.2).toFixed(1)} s.`
     : '';
 };
 
@@ -109,9 +107,16 @@ export function setEvents(D, kind, on) {
       });
       kf.actor=kf.subs[0].i;kf.comment={type:'sub',text:e.text};
     } else {
-      kf.field = fieldForAttacker(e.k, frameSw(kf));
+      const team = e.team || e.k;
+      const playerId = e.player || (team && e.i != null ? `${team}${e.i}` : null);
+      const playerIndex = playerId ? num(playerId) : -1;
+      kf.field = fieldForAttacker(team, frameSw(kf));
       const up = kf.field === 'away';
-      kf[e.k][e.i] = [34 + ((e.i % 5) - 2) * 7, up ? 58 : 47]; kf.actor = e.k + e.i; kf.comment = { type: e.red ? 'red' : 'yellow', text: e.text };
+      if (team && playerIndex >= 0 && kf[team]?.[playerIndex]) {
+        kf[team][playerIndex] = [34 + ((playerIndex % 5) - 2) * 7, up ? 58 : 47];
+      }
+      kf.actor = playerId;
+      kf.comment = { type: e.red ? 'red' : 'yellow', text: e.text };
     }
     k.splice(at, 0, kf); for (let j = at + 1; j < k.length; j++) k[j].t = +(k[j].t + dur).toFixed(1); added++;
   }

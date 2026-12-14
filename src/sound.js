@@ -252,7 +252,7 @@ export function buildCues(D) {
   const sorted = cues.sort((a, b) => a.t - b.t || a.type.localeCompare(b.type));
   env.push({ t: frames.at(-1).t + 1.2, level: 0 });
   const envelope = env.sort((a, b) => a.t - b.t);
-  return { cues: sorted.slice(0, 512), crowdEnvelope: envelope };
+  return { cues: sorted, crowdEnvelope: envelope };
 }
 
 export function cueWindow(cues, lastT, t, index = 0, lookahead = 0.15) {

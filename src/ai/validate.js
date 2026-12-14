@@ -2,6 +2,7 @@ import { fieldForAttacker } from '../orientation.js';
 import { isInZone, pointTeamFrame, zoneFor } from '../roleZones.js';
 import { EVENT_TYPES } from '../engine.js';
 import { formationSlots, positionForFormationSlot } from '../simulation.js';
+import matchRules from '../rules/matchRules.js';
 
 const playerExists = (D, id) => /^[AB]\d+$/.test(id || '') &&
   !!D.teams[id[0]]?.players?.[Number(id.slice(1))];
@@ -16,7 +17,7 @@ export function validateChunk(D, frames, options = {}) {
   let halfSw = new Map();
   for (let index = 0; index < combined.length; index++) {
     const frame = combined[index];
-    if (!Number.isFinite(frame.t) || frame.t < 0 || frame.t > 58.8) push('time', frame, 'Frame time must be between 0 and 58.8 seconds.');
+    if (!Number.isFinite(frame.t) || frame.t < 0 || frame.t > 60) push('time', frame, 'Frame time must be between 0 and 60 seconds.');
     if (!Number.isFinite(frame.minute) || !['full', 'home', 'away'].includes(frame.field)) push('frame', frame, 'Invalid minute or camera field.');
     const half = frame.half || (frame.sw ? 2 : 1);
     if (halfSw.has(half) && halfSw.get(half) !== frame.sw) push('orientation', frame, 'sw must remain constant within a half.');
@@ -37,6 +38,14 @@ export function validateChunk(D, frames, options = {}) {
         const id = `${team}${playerIndex}`;
         const point = frame[team]?.[playerIndex] || frame.mv?.[id];
         if (!point) return;
+        const joinFrame = player.join != null && player.join !== 'never' && player.join !== ''
+          ? Number(player.join) : null;
+        const leaveFrame = player.leave != null && player.leave !== ''
+          ? Number(player.leave) : null;
+        let active = !player.bench && player.join !== 'never';
+        if (Number.isFinite(joinFrame)) active = frame.id >= joinFrame;
+        if (Number.isFinite(leaveFrame) && frame.id >= leaveFrame) active = false;
+        if (!active) return;
         if (!Array.isArray(point) || point.length !== 2 || point.some((value) => !Number.isFinite(value)) ||
             point[0] < 0 || point[0] > 68 || point[1] < 0 || point[1] > 105) {
           push('coordinate', frame, `Invalid world coordinate for ${id}.`, { id });
@@ -71,7 +80,7 @@ export function validateChunk(D, frames, options = {}) {
       if (camera !== 'full') {
         const id = frame.actor || frame.hold;
         const position = frame[id[0]]?.[Number(id.slice(1))] || frame.mv?.[id];
-        const inCamera = camera === 'home' ? position?.[1] >= 52.5 : position?.[1] <= 52.5;
+        const inCamera = camera === 'home' ? position?.[1] <= 52.5 : position?.[1] >= 52.5;
         if (position && !inCamera) push('visibility', frame, `${id} is outside the event camera.`);
       }
     }
@@ -91,7 +100,11 @@ export function validateChunk(D, frames, options = {}) {
         const slot = formationSlots(formation).find((entry) =>
           entry.row === Number(player.row) && entry.col === Number(player.col)
         );
-        if (!slot || player.bench || player.join === 'never') return null;
+      const joinedAt = player.join != null && player.join !== 'never' ? Number(player.join) : null;
+      const leftAt = player.leave != null ? Number(player.leave) : null;
+      const joined = Number.isFinite(joinedAt) && opening.id >= joinedAt;
+      const left = Number.isFinite(leftAt) && opening.id >= leftAt;
+      if (!slot || left || (player.bench || player.join === 'never') && !joined) return null;
         return { team, index, expected: positionForFormationSlot(slot, team, half === 2) };
       }).filter(Boolean)
     );
@@ -116,8 +129,18 @@ export function validateChunk(D, frames, options = {}) {
       push('api-fact', null, `API ${event.kind} ${event.id} is missing from the project.`, { eventId: event.id });
       continue;
     }
-    if (Number(frame.minute) !== Number(event.m)) {
-      push('api-fact', frame, `API event ${event.id} minute changed.`, { eventId: event.id });
+      const expectedHalf = Number(event.h ?? event.half) === 1 || Number(event.h ?? event.half) === 2
+        ? Number(event.h ?? event.half)
+        : Number(event.m) >= 45 ? 2 : 1;
+      if (Number(frame.minute) !== Number(event.m) || frame.half !== expectedHalf ||
+          frame.ev !== event.kind || (event.player && frame.actor !== event.player)) {
+        push('api-fact', frame, `API event ${event.id} minute, half, type, or player changed.`, { eventId: event.id });
+      }
+      if (event.kind === 'card' && frame.comment?.type !== (event.red ? 'red' : 'yellow')) {
+        push('api-fact', frame, `API card ${event.id} type changed.`, { eventId: event.id });
+      }
+      if (event.kind === 'sub' && JSON.stringify(frame.subs || []) !== JSON.stringify(event.swaps || [])) {
+        push('api-fact', frame, `API substitution ${event.id} details changed.`, { eventId: event.id });
     }
     if (event.kind === 'goal' && event.outcome === 'goal') {
       if (frame.goalFor !== event.team || frame.actor !== (event.player || event.scorer) ||
@@ -135,7 +158,14 @@ export function validateChunk(D, frames, options = {}) {
     const nextEventIndex = combined.findIndex((item, index) => index > eventIndex && item.apiFact);
     const idle = combined.slice(eventIndex + 1, nextEventIndex < 0 ? undefined : nextEventIndex)
       .some((item) => item.idle === true);
-    if (!idle) push('idle-sequence', frame, `API ${event.kind} ${event.id} has no following idle sequence.`, { eventId: event.id });
+    const nextBoundary = nextEventIndex < 0
+      ? combined.find((item) => item.ph === 'FT') || combined.at(-1)
+      : combined[nextEventIndex];
+    const minQuietSeconds = Number(D.meta?.rules?.quietPhase?.minSeconds ??
+      matchRules.quietPhase.minSeconds);
+    if (!idle && nextBoundary && nextBoundary.t - frame.t >= minQuietSeconds) {
+      push('idle-sequence', frame, `API ${event.kind} ${event.id} has no following idle sequence.`, { eventId: event.id });
+    }
     }
   }
   return errors;
