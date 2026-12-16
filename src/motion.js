@@ -1,11 +1,7 @@
-import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from './roleZones.js';
-import { limitSpeed } from './movementEngine.js';
-import { roleSpeed } from './rules/matchRules.js';
+import matchRules from './rules/matchRules.js';
 
-export const MAX_PLAYER_SPEED = 8;
-const SAMPLE_RATE = 30;
+const SAMPLE_RATE = matchRules.playback.sampleRate;
 const cache = new WeakMap();
-const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const lerpPoint = (a, b, amount) => [
   a[0] + (b[0] - a[0]) * amount,
   a[1] + (b[1] - a[1]) * amount
@@ -27,14 +23,6 @@ function movementRoute(movement, start, end) {
 
 function isGoalExempt(frame, id) {
   return frame?.zoneExempt?.[id] === 'goal-involvement';
-}
-
-function projectPlayer(D, frame, team, index, point, sw, exempt) {
-  if (exempt || point?.[1] < 0 || point?.[1] > 105 || point?.[0] < 0 || point?.[0] > 68) return [...point];
-  const player = D.teams?.[team]?.players?.[index];
-  if (!player) return [...point];
-  const zone = zoneFor(player, team, D.teams[team].formation, sw);
-  return pointWorld(team, projectIntoZone(zone, pointTeamFrame(team, point, sw)), sw);
 }
 
 function segmentKey(a, b) {

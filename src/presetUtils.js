@@ -1,8 +1,9 @@
 import { depthOf, yAtDepth } from './orientation.js';
+import matchRules from './rules/matchRules.js';
 
 export const PITCH = Object.freeze({ width: 68, length: 105 });
-export const MAX_PLAYER_SPEED = 8;
-export const GOALKEEPER_DEPTH_M = 5.5;
+export const MAX_PLAYER_SPEED = matchRules.speed.outfield;
+export const GOALKEEPER_DEPTH_M = matchRules.zones.GK.d[1];
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const lerp = (a, b, amount) => a + (b - a) * amount;

@@ -124,3 +124,5 @@ body{display:block;min-width:0;min-height:0}
 @keyframes ai-spin{to{transform:rotate(360deg)}}
 @keyframes ai-progress{0%{transform:translateX(-110%)}100%{transform:translateX(110%)}}
 @media(prefers-reduced-motion:reduce){.ai-spinner,.ai-progress-step.active::after{animation:none}.ai-progress-step.active::after{transform:translateX(0);opacity:.5}}
+.comparison-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;align-items:start}.comparison-metrics>b{grid-column:1/-1}.comparison-metrics>small{min-width:0;line-height:1.35;overflow-wrap:anywhere}
+.player-inspector{display:grid;gap:5px}.player-inspector>b,.player-inspector>small{display:block;min-width:0;line-height:1.35;overflow-wrap:anywhere}

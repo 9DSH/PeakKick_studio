@@ -1,6 +1,10 @@
 import { attackDir, fieldForAttacker, goalBallPoint } from '../orientation.js';
 import { deterministicLineupStart } from './lineups.js';
 import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from '../roleZones.js';
+import { eventHalf, isHalfTimeSubstitution, parseMatchMinute } from '../timelineEngine.js';
+import { benchFor } from '../simulation.js';
+import { buildPreset } from '../presets.js';
+import matchRules, { roleSpeed } from '../rules/matchRules.js';
 
 const clonePoints = (frame) => ({
   A: frame.A.map((point) => [...point]),
@@ -27,7 +31,13 @@ function movePlayerToward(D, positions, activePlayers, id, lane, distance, sw) {
     teamPoint[0] + Math.max(-distance, Math.min(distance, laneTarget - teamPoint[0])),
     teamPoint[1] + distance
   ]);
-  positions[team][index] = pointWorld(team, target, sw);
+  const delta = [target[0] - teamPoint[0], target[1] - teamPoint[1]];
+  const length = Math.hypot(...delta);
+  const scale = length > distance ? distance / length : 1;
+  positions[team][index] = pointWorld(team, [
+    teamPoint[0] + delta[0] * scale,
+    teamPoint[1] + delta[1] * scale
+  ], sw);
 }
 
 function rolePositions(D, positions, activePlayers, side, targetId, sw) {
@@ -51,22 +61,25 @@ function rolePositions(D, positions, activePlayers, side, targetId, sw) {
         own[0] + (ballPoint[0] - own[0]) * towardBall,
         own[1] + (ballPoint[1] - own[1]) * towardBall
       ]);
-      positions[team][index] = pointWorld(team, desired, sw);
+      const delta = [desired[0] - own[0], desired[1] - own[1]];
+      const length = Math.hypot(...delta);
+      const maxStep = roleSpeed(player.role) * 0.35;
+      const scale = length > maxStep ? maxStep / length : 1;
+      positions[team][index] = pointWorld(team, [
+        own[0] + delta[0] * scale,
+        own[1] + delta[1] * scale
+      ], sw);
     }
   }
 }
 
-function eventFrame(D, event, positions, activePlayers, time, id, score) {
+function eventFrame(D, event, positions, activePlayers, time, id, score, moment) {
   const side = event.team || event.k || 'A';
-  const half = Number(event.h ?? event.half) === 2 ? 2 : 1;
+  const half = eventHalf(event);
   const sw = half === 2;
   const actor = event.player || event.scorer || null;
   const isScoredGoal = event.kind === 'goal' && event.outcome === 'goal';
   const eventField = isScoredGoal ? fieldForAttacker(side, sw) : 'full';
-  const actorPoint = actor ? positions[actor[0]]?.[Number(actor.slice(1))] : null;
-  const actorVisible = eventField === 'home'
-    ? actorPoint?.[1] <= 52.5
-    : actorPoint?.[1] >= 52.5;
   const movements = {};
   if (event.kind === 'goal' && event.outcome === 'goal' && Array.isArray(event.score)) {
     score.splice(0, 2, ...event.score);
@@ -85,6 +98,10 @@ function eventFrame(D, event, positions, activePlayers, time, id, score) {
       ), sw);
       positions[team][incomingIndex] = entryPoint;
       positions[team][outgoingIndex] = [65.5, 52.5];
+      const players = D.teams[team].players;
+      players[outgoingIndex].leave = id;
+      players[incomingIndex].join = id;
+      players[incomingIndex].bench = false;
       movements[swap.o] = { start: [...outgoing], end: [65.5, 52.5], duration: 1.8, type: 'benchExit' };
       movements[swap.i] = { start: [65.5, 52.5], end: [...entryPoint], duration: 1.8, type: 'benchEntry' };
       activePlayers.delete(swap.o);
@@ -92,13 +109,14 @@ function eventFrame(D, event, positions, activePlayers, time, id, score) {
     });
   }
   const frame = {
-    id, t: time, minute: Number(event.m) || 0, half, sw,
+    id, t: time, minute: parseMatchMinute(event.m).elapsed, half, sw,
     sl: half === 1 ? '1H' : '2H',
-    field: isScoredGoal && actorPoint && !actorVisible ? 'full' : eventField,
+    field: eventField,
     A: positions.A.map((point) => [...point]),
     B: positions.B.map((point) => [...point]),
     ball: isScoredGoal ? goalBallPoint(side, sw) : [...positions.ball],
     hold: null, actor, score: [...score], evId: event.id, ev: event.kind, apiFact: true,
+    momentId: moment.key, momentType: moment.momentType,
     comment: {
       type: event.kind === 'goal' ? isScoredGoal ? 'goal' : 'shot'
         : event.kind === 'card' ? event.red ? 'red' : 'yellow'
@@ -119,10 +137,53 @@ function eventFrame(D, event, positions, activePlayers, time, id, score) {
   return frame;
 }
 
+function buildPenaltyTemplate(D, moment, startT, nextId, score, positions) {
+  const event = moment.event;
+  const requestedSide = event.team || event.k || moment.side;
+  const side = requestedSide === 'B' ? 'B' : 'A';
+  const defending = side === 'A' ? 'B' : 'A';
+  const keeperIndex = D.teams[defending].players.findIndex((player) =>
+    String(player.role || player.autoRole || '').toUpperCase() === 'GK'
+  );
+  const taker = event.player || event.scorer || '';
+  const keeper = keeperIndex >= 0 ? `${defending}${keeperIndex}` : '';
+  const outcome = ['goal', 'saved', 'post', 'wide', 'over'].includes(event.outcome)
+    ? event.outcome : 'missed';
+  return buildPreset('penalty', {
+    side, sw: moment.half === 2, field: 'full',
+    minute: parseMatchMinute(event.m).elapsed,
+    startT, nextId, score, teams: D.teams,
+    positions: { A: positions.A, B: positions.B },
+    group: `director-${moment.key}`, presetId: 'penalty'
+  }, { taker, keeper, side: 'center', outcome });
+}
+
+function reshapeAfterRedCard(D, positions, activePlayers, team, sw) {
+  const movements = {};
+  const zoneExempt = {};
+  D.teams[team].players.forEach((player, index) => {
+    const id = `${team}${index}`;
+    const start = positions[team][index];
+    if (!activePlayers.has(id) || !start || start[1] < 0 ||
+        String(player.role || player.autoRole || '').toUpperCase() === 'GK') return;
+    const own = pointTeamFrame(team, start, sw);
+    const zone = zoneFor(player, team, D.teams[team].formation, sw);
+    const target = pointWorld(team, projectIntoZone(zone, [
+      34 + (own[0] - 34) * 0.92,
+      Math.max(zone.d[0], own[1] - 2.5)
+    ]), sw);
+    if (Math.hypot(target[0] - start[0], target[1] - start[1]) < 0.1) return;
+    positions[team][index] = target;
+    movements[id] = { start: [...start], end: [...target], duration: 1.8, type: 'run' };
+    zoneExempt[id] = 'scripted action';
+  });
+  return { movements, zoneExempt };
+}
+
 function applyHalfTimeSubstitutions(D, frame, events, activePlayers) {
   const substitutions = events.filter((event) => event.kind === 'sub' &&
-    (Number(event.h ?? event.half) === 1 ||
-      Number(event.h ?? event.half) === 2 && Number(event.m) <= 45));
+    isHalfTimeSubstitution(event));
+  const applied = [];
   substitutions.forEach((event) => (event.swaps || []).forEach((swap) => {
     const team = swap.k;
     const outgoingIndex = Number(String(swap.o || '').slice(1));
@@ -131,9 +192,23 @@ function applyHalfTimeSubstitutions(D, frame, events, activePlayers) {
     if (!outgoingPoint || !frame[team]?.[incomingIndex]) return;
     frame[team][incomingIndex] = [...outgoingPoint];
     frame[team][outgoingIndex] = [65.5, 52.5];
+    const players = D.teams[team]?.players || [];
+    if (players[outgoingIndex]) {
+      players[outgoingIndex].leave = frame.id;
+    }
+    if (players[incomingIndex]) {
+      players[incomingIndex].join = frame.id;
+      players[incomingIndex].bench = false;
+    }
     activePlayers.delete(swap.o);
     activePlayers.add(swap.i);
+    applied.push(structuredClone(swap));
   }));
+  if (applied.length) {
+    frame.htSubs = applied;
+    frame.comment = { type: 'sub', text: 'Half-time substitutions' };
+  }
+  return applied;
 }
 
 export function writeDirectorKeyframes(D, moments, scripts) {
@@ -145,11 +220,19 @@ export function writeDirectorKeyframes(D, moments, scripts) {
       !player.bench && player.join !== 'never' ? [`${team}${index}`] : []
     )
   ));
-  const events = (D.events || []).filter((event) => ['goal', 'card', 'sub'].includes(event.kind));
-  const secondHalfStart = 32;
+  const events = (D.events || []).filter((event) =>
+    ['goal', 'card', 'sub'].includes(event.kind) && D.evOn?.[event.kind] !== false
+  );
+  const secondHalfStart = moments.find((moment) =>
+    moment.half === 2 && moment.momentType === 'opening'
+  )?.time ?? 45 * matchRules.timeline.secondsPerMatchMinute +
+    matchRules.timeline.halfTimeBreakSeconds;
+  const halfTimeTime = secondHalfStart - matchRules.timeline.halfTimeBreakSeconds;
   let cursor = 0;
   let frameId = 1;
   let score = [...(D.kfs?.[0]?.score || [0, 0])];
+  firstLineup.momentId = 'lineup-1';
+  firstLineup.momentType = 'opening';
   const frames = [firstLineup];
   let secondLineup = null;
   let halfTime = null;
@@ -162,16 +245,20 @@ export function writeDirectorKeyframes(D, moments, scripts) {
     const half = Number(moment.half) === 2 ? 2 : 1;
     if (half === 2 && !secondLineup) {
       halfTime = {
-        id: frameId++, t: +Math.max(31, cursor + 0.5).toFixed(2),
+        id: frameId++, t: +Math.max(halfTimeTime, cursor + 0.5).toFixed(2),
         minute: 45, half: 1, sw: false, sl: 'HT', ph: 'HT', field: 'full', instant: true,
         A: positions.A.map((point) => [...point]), B: positions.B.map((point) => [...point]),
         ball: [34, 52.5], hold: null, score: [...score],
+        momentId: 'halftime', momentType: 'halftime',
         comment: { type: 'info', text: 'Half time' }
       };
       secondLineup = deterministicLineupStart(D, 2, frameId++);
-      applyHalfTimeSubstitutions(D, secondLineup, events, activePlayers);
-      secondLineup.t = +Math.max(secondHalfStart, halfTime.t + 0.5).toFixed(2);
+      secondLineup.t = +Math.max(secondHalfStart, halfTime.t +
+        matchRules.timeline.halfTimeBreakSeconds).toFixed(2);
       secondLineup.id = frameId++;
+      applyHalfTimeSubstitutions(D, secondLineup, events, activePlayers);
+      secondLineup.momentId = 'lineup-2';
+      secondLineup.momentType = 'opening';
       positions.A = secondLineup.A.map((point) => [...point]);
       positions.B = secondLineup.B.map((point) => [...point]);
       positions.ball = [34, 52.5];
@@ -182,6 +269,56 @@ export function writeDirectorKeyframes(D, moments, scripts) {
     const actionCount = script.actions.length;
     let actionTime = Math.max(cursor + 0.08, baseTime - actionCount * 0.6);
     if (moment.momentType === 'opening') actionTime = Math.max(cursor + 0.08, baseTime);
+    if (moment.event?.kind === 'goal' && moment.event.penalty) {
+      const template = buildPenaltyTemplate(
+        D, moment, Math.max(cursor + 0.08, baseTime - 1), frameId, score, positions
+      );
+      if (template.length) {
+        template.forEach((source, index) => {
+          const id = frameId++;
+          const isFinal = index === template.length - 1;
+          positions.A = source.A.map((point) => [...point]);
+          positions.B = source.B.map((point) => [...point]);
+          positions.ball = [...source.ball];
+          const templateFrame = {
+            ...source, id,
+            minute: parseMatchMinute(moment.minute).elapsed,
+            half, sw: half === 2, sl: half === 1 ? '1H' : '2H',
+            momentId: moment.key, momentType: 'penalty',
+            zoneExempt: Object.fromEntries(['A', 'B'].flatMap((team) =>
+              D.teams[team].players.map((_, playerIndex) =>
+                [`${team}${playerIndex}`, 'scripted action']
+              )
+            )),
+            generated: { source: 'director', preset: 'penalty' }
+          };
+          if (isFinal) {
+            const fact = eventFrame(
+              D, moment.event, positions, activePlayers, source.t, id, score, moment
+            );
+            frames.push({
+              ...templateFrame, ...fact,
+              id, t: source.t, minute: templateFrame.minute,
+              half, sw: half === 2, sl: templateFrame.sl,
+              field: templateFrame.field,
+              momentId: moment.key, momentType: 'penalty',
+              preset: templateFrame.preset, hidden: templateFrame.hidden,
+              movements: templateFrame.movements,
+              zoneExempt: { ...templateFrame.zoneExempt, ...fact.zoneExempt },
+              generated: templateFrame.generated
+            });
+          } else {
+            frames.push(templateFrame);
+          }
+        });
+        const finalFrame = template.at(-1);
+        positions.A = finalFrame.A.map((point) => [...point]);
+        positions.B = finalFrame.B.map((point) => [...point]);
+        positions.ball = [...finalFrame.ball];
+        cursor = finalFrame.t;
+        continue;
+      }
+    }
     const firstAction = script.actions[0];
     if (firstAction?.from && frames.at(-1)?.hold !== firstAction.from) {
       const [team, index] = [firstAction.from[0], Number(firstAction.from.slice(1))];
@@ -190,8 +327,10 @@ export function writeDirectorKeyframes(D, moments, scripts) {
         positions.ball = [...point];
         const possessionTime = Math.max(cursor + 0.04, actionTime - 0.04);
         frames.push({
-          id: frameId++, t: +possessionTime.toFixed(2), minute: moment.minute,
+          id: frameId++, t: +possessionTime.toFixed(2),
+          minute: parseMatchMinute(moment.minute).elapsed,
           half, sw: half === 2, sl: half === 1 ? '1H' : '2H', field: 'full',
+          momentId: moment.key, momentType: moment.momentType,
           A: positions.A.map((position) => [...position]),
           B: positions.B.map((position) => [...position]),
           hold: firstAction.from, actor: firstAction.from,
@@ -238,7 +377,8 @@ export function writeDirectorKeyframes(D, moments, scripts) {
           ? action.type === 'take' && /^[AB]\d+$/.test(action.to) ? action.to : action.from
           : null;
       const frame = {
-        id: frameId++, t: +t.toFixed(2), minute: moment.minute, half, sw: half === 2,
+        id: frameId++, t: +t.toFixed(2),
+        minute: parseMatchMinute(moment.minute).elapsed, half, sw: half === 2,
         sl: half === 1 ? '1H' : '2H',
         field: 'full',
         A: positions.A.map((point) => [...point]),
@@ -246,6 +386,7 @@ export function writeDirectorKeyframes(D, moments, scripts) {
         hold: holder, actor: action.from,
         ...(!holder ? { ball: [...positions.ball] } : {}),
         ballMovement: { start, end: [...positions.ball], type: action.type },
+        momentId: moment.key, momentType: moment.momentType,
         pass: action.type === 'pass' || action.type === 'cross',
         shot: action.type === 'shot',
         comment: {
@@ -263,16 +404,53 @@ export function writeDirectorKeyframes(D, moments, scripts) {
     if (moment.event) {
       const event = moment.event;
       const eventTime = Math.max(baseTime, cursor + 0.2);
-      const fact = eventFrame(D, event, positions, activePlayers, eventTime, frameId++, score);
+      const fact = eventFrame(D, event, positions, activePlayers, eventTime, frameId++, score, moment);
       frames.push(fact);
       cursor = eventTime;
+      if (event.kind === 'card' && event.red && event.player) {
+        const [team, ...digits] = event.player;
+        const playerIndex = Number(digits.join(''));
+        const start = positions[team]?.[playerIndex];
+        if (start) {
+          const end = benchFor(team, half === 2);
+          positions[team][playerIndex] = [...end];
+          activePlayers.delete(event.player);
+          const reshaped = reshapeAfterRedCard(D, positions, activePlayers, team, half === 2);
+          const exitFrame = {
+            id: frameId++,
+            t: +(cursor + 1.8).toFixed(2),
+            minute: parseMatchMinute(moment.minute).elapsed,
+            half, sw: half === 2, sl: half === 1 ? '1H' : '2H',
+            field: 'full',
+            A: positions.A.map((point) => [...point]),
+            B: positions.B.map((point) => [...point]),
+            ball: [...positions.ball], hold: null, actor: event.player,
+            momentId: moment.key, momentType: moment.momentType,
+            redExitPlayer: event.player,
+            movements: {
+              ...reshaped.movements,
+              [event.player]: {
+                start: [...start], end: [...end], duration: 1.8, type: 'benchExit'
+              }
+            },
+            zoneExempt: reshaped.zoneExempt,
+            comment: { type: 'info', text: `${event.player} leaves; the team reshapes defensively` },
+            generated: { source: 'director' }
+          };
+          exitFrame.redExitPlayer = event.player;
+          frames.push(exitFrame);
+          cursor = exitFrame.t;
+        }
+      }
     } else if (moment.narration) {
       const t = Math.max(baseTime, cursor + 0.2);
       frames.push({
-        id: frameId++, t: +t.toFixed(2), minute: moment.minute, half, sw: half === 2,
+        id: frameId++, t: +t.toFixed(2),
+        minute: parseMatchMinute(moment.minute).elapsed, half, sw: half === 2,
         sl: half === 1 ? '1H' : '2H', field: 'full',
         A: positions.A.map((point) => [...point]), B: positions.B.map((point) => [...point]),
         ball: [...positions.ball], hold: null, actor: null, narrated: true,
+        momentId: moment.key, momentType: moment.momentType,
         narrationId: moment.narration.id ?? null,
         comment: { type: 'info', text: moment.narration.text || 'Narrated moment' },
         generated: { source: 'director' }
@@ -283,16 +461,20 @@ export function writeDirectorKeyframes(D, moments, scripts) {
 
   if (!secondLineup) {
     halfTime = {
-      id: frameId++, t: +Math.max(31, cursor + 0.5).toFixed(2),
+      id: frameId++, t: +Math.max(halfTimeTime, cursor + 0.5).toFixed(2),
       minute: 45, half: 1, sw: false, sl: 'HT', ph: 'HT', field: 'full', instant: true,
       A: positions.A.map((point) => [...point]), B: positions.B.map((point) => [...point]),
       ball: [34, 52.5], hold: null, score: [...score],
+      momentId: 'halftime', momentType: 'halftime',
       comment: { type: 'info', text: 'Half time' }
     };
     secondLineup = deterministicLineupStart(D, 2, frameId++);
     applyHalfTimeSubstitutions(D, secondLineup, events, activePlayers);
-    secondLineup.t = +Math.max(secondHalfStart, halfTime.t + 0.5).toFixed(2);
+    secondLineup.t = +Math.max(secondHalfStart, halfTime.t +
+      matchRules.timeline.halfTimeBreakSeconds).toFixed(2);
     secondLineup.id = frameId++;
+    secondLineup.momentId = 'lineup-2';
+    secondLineup.momentType = 'opening';
     positions.A = secondLineup.A.map((point) => [...point]);
     positions.B = secondLineup.B.map((point) => [...point]);
     frames.push(halfTime, secondLineup);
@@ -300,16 +482,18 @@ export function writeDirectorKeyframes(D, moments, scripts) {
   }
 
   const lastSecondMinute = Math.max(90, ...events.filter((event) =>
-    Number(event.h ?? event.half) === 2
-  ).map((event) => Number(event.m) || 0));
+    eventHalf(event) === 2
+  ).map((event) => parseMatchMinute(event.m).elapsed));
+  const fullTimeTime = secondHalfStart +
+    (lastSecondMinute - 45) * matchRules.timeline.secondsPerMatchMinute;
   const endTime = Math.max(
-    secondLineup.t + 1,
-    secondHalfStart + 26,
+    fullTimeTime,
     cursor + 1
   );
   frames.push({
     id: frameId++, t: +endTime.toFixed(2), minute: lastSecondMinute, half: 2, sw: true,
     sl: 'FT', ph: 'FT', field: 'full',
+    momentId: 'fulltime', momentType: 'fulltime',
     A: positions.A.map((point) => [...point]), B: positions.B.map((point) => [...point]),
     ball: [...positions.ball], hold: null, score: [...score],
     comment: { type: 'info', text: `Full time: ${D.teams.A.name} ${score[0]}-${score[1]} ${D.teams.B.name}` }
@@ -332,6 +516,10 @@ export function writeDirectorKeyframes(D, moments, scripts) {
           id: frameId++, t, minute: previous.minute, actor: null,
           hold: previous.hold || null,
           idle: true,
+          momentId: previous.momentId === current.momentId
+            ? previous.momentId
+            : `gap-${previous.momentId || previous.id}-${current.momentId || current.id}`,
+          momentType: 'quiet',
           comment: { type: 'info', text: 'Quiet phase' },
           generated: { source: 'quiet-phase' }
         });
@@ -342,6 +530,12 @@ export function writeDirectorKeyframes(D, moments, scripts) {
   withQuietFrames.sort((a, b) => a.t - b.t || a.id - b.id);
   withQuietFrames.forEach((frame, index) => {
     frame.id = index + 1;
+    if (frame.redExitPlayer) {
+      const [team, ...digits] = frame.redExitPlayer;
+      const player = D.teams[team]?.players[Number(digits.join(''))];
+      if (player) player.leave = frame.id;
+      delete frame.redExitPlayer;
+    }
     if (frame.hold) delete frame.ball;
   });
   return withQuietFrames;

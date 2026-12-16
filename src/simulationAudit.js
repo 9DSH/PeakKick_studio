@@ -1,9 +1,9 @@
 import { bakeAllTracks } from './motion.js';
 import { inView, view } from './engine.js';
-import { isInZone, pointTeamFrame, zoneFor } from './roleZones.js';
+import { isInZone, pointTeamFrame, roleClass, zoneFor } from './roleZones.js';
+import matchRules, { roleLeash, roleReactionRadius, roleSpeed } from './rules/matchRules.js';
 
 const TAIL_SECONDS = 1.2;
-const MAX_SPEED = { outfield: 8, GK: 5 };
 const EPSILON = 0.02;
 const IDLE_DISTANCE_METRES = 2;
 const IDLE_WINDOW_SECONDS = 2;
@@ -26,6 +26,10 @@ function isOnPitch(D, team, index, frame, point) {
   const player = D.teams?.[team]?.players?.[index];
   const id = `${team}${index}`;
   if (!player || player.join === 'never' || player.bench || frame?.hidden?.includes(id)) return false;
+  const joinFrame = player.join != null && player.join !== '' ? Number(player.join) : null;
+  const leaveFrame = player.leave != null && player.leave !== '' ? Number(player.leave) : null;
+  if (Number.isFinite(joinFrame) && frame?.id < joinFrame) return false;
+  if (Number.isFinite(leaveFrame) && frame?.id >= leaveFrame) return false;
   return point?.[1] >= 0 && point?.[1] <= 105 && point?.[0] >= 0 && point?.[0] <= 68;
 }
 
@@ -43,7 +47,8 @@ export function auditProject(D, { hz = 10 } = {}) {
     if (!tracks.length) return null;
     let index = 0;
     while (index < kfs.length - 2 && time >= kfs[index + 1].t) index++;
-    return { index, track: tracks[index] };
+    const frameIndex = time >= kfs.at(-1).t ? kfs.length - 1 : index;
+    return { index, frameIndex, track: tracks[index] };
   };
   const sample = (id, time) => {
     const key = `${id}:${time.toFixed(4)}`;
@@ -64,7 +69,11 @@ export function auditProject(D, { hz = 10 } = {}) {
       samples[low][0] + (samples[high][0] - samples[low][0]) * blend,
       samples[low][1] + (samples[high][1] - samples[low][1]) * blend
     ];
-    const result = { position, frame: kfs[index], nextFrame: kfs[index + 1], index };
+    const frameIndex = time >= kfs.at(-1).t ? kfs.length - 1 : index;
+    const result = {
+      position, frame: kfs[frameIndex],
+      nextFrame: kfs[Math.min(frameIndex + 1, kfs.length - 1)], index
+    };
     sampleCache.set(key, result);
     return result;
   };
@@ -77,20 +86,27 @@ export function auditProject(D, { hz = 10 } = {}) {
   ];
   const byId = Object.fromEntries(rules.map((rule) => [rule.id, rule]));
   const previous = new Map();
+  const metrics = { pressingSeconds: 0, leashBreaks: 0, overlaps: 0 };
+  let previousLeashBreaks = new Set();
+  let previousOverlaps = new Set();
   const sampleTimes = new Set();
   for (let time = 0; time <= end + step / 2; time += step) sampleTimes.add(+time.toFixed(6));
   kfs.forEach((frame) => sampleTimes.add(+frame.t.toFixed(6)));
   sampleTimes.add(+end.toFixed(6));
   const orderedTimes = [...sampleTimes].sort((a, b) => a - b);
-  for (const time of orderedTimes) {
+  for (let timeIndex = 0; timeIndex < orderedTimes.length; timeIndex++) {
+    const time = orderedTimes[timeIndex];
+    const interval = (orderedTimes[timeIndex + 1] ?? time) - time;
     const state = trackAt(time);
-    const frame = state?.track ? state.track.frame || kfs[state.index] : kfs[0];
-    const nextFrame = state?.track ? kfs[state.index + 1] : kfs[0];
+    const frame = state?.track ? kfs[state.frameIndex] : kfs[0];
+    const nextFrame = state?.track ? kfs[Math.min(state.frameIndex + 1, kfs.length - 1)] : kfs[0];
+    const positions = new Map();
     for (const id of ids) {
       const current = sample(id, time);
       if (!current) continue;
       const team = id[0], index = +id.slice(1), player = D.teams[team].players[index];
       const point = current.position;
+      positions.set(id, point);
       const onPitch = isOnPitch(D, team, index, frame, point);
       const manual = framePinned(frame || {}, id) || framePinned(nextFrame || {}, id);
       if (onPitch && !manual && frame?.ph !== 'HT' && !frame?.zoneExempt?.[id]) {
@@ -111,13 +127,70 @@ export function auditProject(D, { hz = 10 } = {}) {
       if (old && !speedExempt && !atKeyframeBoundary) {
         const distance = Math.hypot(point[0] - old.position[0], point[1] - old.position[1]);
         const speed = distance / Math.max(1e-6, time - old.time);
-        const limit = String(player.role || '').toUpperCase() === 'GK' ? MAX_SPEED.GK : MAX_SPEED.outfield;
+        const limit = roleSpeed(player.role || player.autoRole);
         if (speed > limit + EPSILON) {
           addFailure(byId['A-SPEED'], id, time, 'per-tick speed limit exceeded', { speed: +speed.toFixed(2), limit });
         }
       }
       previous.set(id, { position: point, time });
     }
+
+    const currentLeashBreaks = new Set();
+    const currentOverlaps = new Set();
+    const ball = sample('ball', time)?.position || frame?.ball || [34, 52.5];
+    const active = ids.filter((id) => {
+      const point = positions.get(id);
+      return point && isOnPitch(D, id[0], +id.slice(1), frame, point);
+    });
+    active.forEach((id) => {
+      const team = id[0], index = +id.slice(1), player = D.teams[team].players[index];
+      const zone = zoneFor(player, team, D.teams[team].formation, !!frame?.sw,
+        pointTeamFrame(team, ball, !!frame?.sw));
+      const role = roleClass(player, zone.slot.rowSize, D.teams[team].formation);
+      const point = pointTeamFrame(team, positions.get(id), !!frame?.sw);
+      if (Math.hypot(point[0] - zone.anchor.u, point[1] - zone.anchor.d) > roleLeash(role) + EPSILON) {
+        currentLeashBreaks.add(id);
+        if (!previousLeashBreaks.has(id)) metrics.leashBreaks++;
+      }
+    });
+    for (let left = 0; left < active.length; left++) {
+      for (let right = left + 1; right < active.length; right++) {
+        const a = active[left], b = active[right];
+        const aPoint = positions.get(a), bPoint = positions.get(b);
+        if (Math.hypot(aPoint[0] - bPoint[0], aPoint[1] - bPoint[1]) <
+            matchRules.spacing.minDistance) {
+          const pair = [a, b].sort().join(':');
+          currentOverlaps.add(pair);
+          if (!previousOverlaps.has(pair)) metrics.overlaps++;
+        }
+      }
+    }
+    if (frame?.hold && interval > 0) {
+      const holder = positions.get(frame.hold);
+      if (holder) {
+        const defendingTeam = frame.hold[0] === 'A' ? 'B' : 'A';
+        const pressed = (D.teams[defendingTeam]?.players || [])
+          .map((player, index) => {
+            const id = `${defendingTeam}${index}`;
+            const point = positions.get(id);
+            if (!point || framePinned(frame, id) ||
+                roleClass(player, null, D.teams[defendingTeam].formation) === 'GK') return null;
+            const distance = Math.hypot(point[0] - holder[0], point[1] - holder[1]);
+            return distance <= roleReactionRadius(player.role || player.autoRole)
+              ? { id, distance } : null;
+          })
+          .filter(Boolean)
+          .sort((left, right) => left.distance - right.distance)
+          .slice(0, matchRules.defending.pressers);
+        const actualPressers = frame.engineTargets
+          ? Object.entries(frame.engineTargets)
+            .filter(([id, trace]) => trace.rule === 'press' && positions.has(id))
+          : pressed;
+        if (actualPressers.length) metrics.pressingSeconds += interval;
+      }
+    }
+    previousLeashBreaks = currentLeashBreaks;
+    previousOverlaps = currentOverlaps;
 
     for (const frameAtTime of [frame]) {
       if (!frameAtTime || frameAtTime.field === 'full') continue;
@@ -139,7 +212,7 @@ export function auditProject(D, { hz = 10 } = {}) {
   const windowStep = Math.max(step, 0.5);
   for (let time = 0; time + IDLE_WINDOW_SECONDS <= (kfs.at(-1)?.t || 0); time += windowStep) {
     const frameState = trackAt(time);
-    const frame = frameState ? kfs[frameState.index] : kfs[0];
+    const frame = frameState ? kfs[frameState.frameIndex] : kfs[0];
     for (const id of ids) {
       const player = D.teams[id[0]]?.players?.[+id.slice(1)];
       if (!player || String(player.role || '').toUpperCase() === 'GK' || framePinned(frame || {}, id)) continue;
@@ -178,6 +251,7 @@ export function auditProject(D, { hz = 10 } = {}) {
     hz: safeHz,
     duration: end,
     timeSamples: orderedTimes.length,
+    metrics,
     rules: rules.map((rule) => ({
       ...rule,
       pass: rule.offenders.length === 0 && (rule.id !== 'A-IDLE' || idleCoverage >= 0.1),

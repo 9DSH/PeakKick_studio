@@ -1,22 +1,32 @@
 import assert from 'node:assert/strict';
-import { BALL_WORLD_LIMITS, bAt, insideBallWorldLimits, proj, renderBallPosition, renderPlayerPosition, view } from '../src/engine.js';
-import { mirrorBallPoint, mirrorPoint } from '../src/orientation.js';
+import { BALL_WORLD_LIMITS, bAt, insideBallWorldLimits, isBallInsideGoal, proj, renderBallPosition, renderPlayerPosition, view } from '../src/engine.js';
+import { goalBallPoint, mirrorBallPoint, mirrorPoint } from '../src/orientation.js';
 import { buildPreset, outcomeBallPoint } from '../src/presets.js';
 
 for (const field of ['full', 'home', 'away']) {
   const camera = view(field, 'stretch', false);
-  for (const point of [[34, 108], [-3, 50], [72, 50], [34, -5]]) {
+  for (const point of [[34, 110], [-3, 50], [72, 50], [34, -5]]) {
     const projected = proj(camera, point);
     assert.ok(projected.every(Number.isFinite), `${field}: ${point} must project finitely`);
   }
 }
 
-for (const point of [[34, 108], [-3, 50], [72, 50], [34, -5]]) {
+assert.ok(insideBallWorldLimits(view('away', 'stretch', false), goalBallPoint('A', false)),
+  'the away goal camera allows the ball to travel inside its goal');
+assert.ok(insideBallWorldLimits(view('home', 'stretch', true), goalBallPoint('A', true)),
+  'the home goal camera allows the ball to travel inside its goal after the half change');
+
+for (const point of [[34, 110], [-3, 50], [72, 50], [34, -5]]) {
   const mirrored = mirrorBallPoint(point);
   assert.deepEqual(mirrorBallPoint(mirrored), point, 'ball mirroring is reversible');
   assert.ok(mirrored[0] >= -25 && mirrored[0] <= 93, 'mirrored ball x remains in fallback range');
-  assert.ok(mirrored[1] >= -25 && mirrored[1] <= 130, 'mirrored ball y remains in fallback range');
+  assert.ok(mirrored[1] >= -30 && mirrored[1] <= 135, 'mirrored ball y remains in fallback range');
 }
+
+assert.deepEqual(goalBallPoint('A', false), [34, 109.5]);
+assert.deepEqual(goalBallPoint('A', true), [34, -4.5]);
+assert.ok(isBallInsideGoal('A', false, goalBallPoint('A', false)));
+assert.ok(isBallInsideGoal('A', true, goalBallPoint('A', true)));
 
 const penaltyContext = {
   side: 'A',
@@ -51,7 +61,7 @@ for (const field of ['full', 'home', 'away']) {
 
 const camera = view('full', 'stretch', false);
 assert.deepEqual([BALL_WORLD_LIMITS.x.length, BALL_WORLD_LIMITS.y.length], [2, 2]);
-for (const point of [[34, 108], [-3, 50], [72, 50], [34, -5]]) {
+for (const point of [[34, 110], [-3, 50], [72, 50], [34, -5]]) {
   const rendered = renderBallPosition(camera, point);
   assert.ok(rendered.every(Number.isFinite), 'rendered out-of-pitch ball is finite');
   assert.ok(insideBallWorldLimits(camera, point), 'requested test point is in the projection-safe window');

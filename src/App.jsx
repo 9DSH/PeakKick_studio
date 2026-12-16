@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import Board from './Board.jsx';
 import Timeline from './Timeline.jsx';
 import SidePanel from './SidePanel.jsx';
-import { demo, mk, bAt, cl, copyKeyframeState, presence, W, H } from './engine.js';
+import { demo, mk, bAt, cl, copyKeyframeState, presence, updateManualMovementPaths, W, H } from './engine.js';
 import {
   createEmptyKeyframe,
   enforceProjectFormations,
@@ -29,7 +29,7 @@ import {
 } from './orientation.js';
 import { createCuePlayer, getAudio, normalizeSoundSettings } from './sound.js';
 import { normalizeVisualSettings } from './visualEffects.js';
-import { generateMatch } from './ai/pipeline.js';
+import { generateMatch, regenerateDirectorMoment } from './ai/pipeline.js';
 import { buildMatchContext } from './ai/context.js';
 import { callOpenAI } from './ai/openaiClient.js';
 import { PresetSwapSchema } from './ai/schemas.js';
@@ -37,83 +37,29 @@ import { chunkPrompt, SYSTEM_PROMPT } from './ai/prompts.js';
 import { swapPreset } from './ai/presetSwap.js';
 import { applyMovementEngine } from './movementEngine.js';
 import { auditProject } from './simulationAudit.js';
-import { describePlayerRule } from './rules/matchRules.js';
-import { deleteProject, loadProject, saveProject, LEGACY_STORAGE_KEY } from './projectStorage.js';
-
-const LS = 'peakkick-studio-v3';
+import matchRules, { describePlayerRule } from './rules/matchRules.js';
+import { deleteProject, loadProject, saveProject } from './projectStorage.js';
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
 
 export default function App() {
   const [storageReady, setStorageReady] = useState(false);
   const [D, setD] = useState(() => {
-    try {
-      const s = JSON.parse(localStorage.getItem(LS));
-      if (s?.kfs?.[0]?.field) {
-        s.schemaVersion = s.schemaVersion || 2;
-        if (s.meta?.fieldSemantics !== 2) {
-          s.kfs = s.kfs.map((frame) => {
-            if (frame.sw !== true || !['home', 'away'].includes(frame.field)) return frame;
-            return { ...frame, field: frame.field === 'home' ? 'away' : 'home' };
-          });
-          s.meta = { ...(s.meta || {}), fieldSemantics: 2 };
-        }
-        s.kfs = normalizeSecondHalfFrames(s.kfs);
-        s.narration = s.narration || [];
-        s.pendingNarration = s.pendingNarration || null;
-        s.meta = s.meta || {};
-        s.meta.sound = normalizeSoundSettings(s.meta);
-        s.meta.visual = normalizeVisualSettings(s.meta);
-        s.schemaVersion = 4;
-        delete s.meta.motion;
-        s.meta.initialPassCount = cl(Math.round(Number.isFinite(+s.meta.initialPassCount) ? s.meta.initialPassCount : 3), 3, 7);
-        s.meta.initialSequenceSeconds = cl(Number.isFinite(+s.meta.initialSequenceSeconds) ? s.meta.initialSequenceSeconds : 3, s.meta.initialPassCount * 0.6, 15);
-        s.meta.idleSequenceSeconds = Number.isFinite(+s.meta.idleSequenceSeconds) ? s.meta.idleSequenceSeconds : 3;
-        s.meta.idleForwardBlend = Number.isFinite(+s.meta.idleForwardBlend) ? s.meta.idleForwardBlend : 0.65;
-        delete s.meta.idleMinimumShareSeconds;
-        delete s.meta.autoFitOnSimulate;
-        s.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(s.meta.ai || {}) };
-        if (s.narrationDocument?.version === 2) s.narrationDocument.version = 3;
-        if (s.source?.lineups && s.meta?.formationLayoutVersion !== 1) {
-          enforceProjectFormations(s, {
-            markManual: false,
-            preserveEventPlayers: true,
-            preserveManualPlayers: true
-          });
-        }
-        return repairSubs(s);
-      }
-      const d = ensureRoles(demo());
-      d.schemaVersion = 4;
-      d.meta.fieldSemantics = 2;
-      d.narration = [];
-      d.pendingNarration = null;
-      d.meta.sound = normalizeSoundSettings(d.meta);
-      d.meta.visual = normalizeVisualSettings(d.meta);
-      d.meta.initialPassCount = d.meta.initialPassCount ?? 3;
-      d.meta.initialSequenceSeconds = cl(d.meta.initialSequenceSeconds ?? 3, d.meta.initialPassCount * 0.6, 15);
-      d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
-      d.meta.idleForwardBlend = d.meta.idleForwardBlend ?? 0.65;
-      d.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(d.meta.ai || {}) };
-      delete d.meta.motion;
-      delete d.meta.idleMinimumShareSeconds;
-      delete d.meta.autoFitOnSimulate;
-      return d;
-    } catch {
-      const d = ensureRoles(demo());
-      d.schemaVersion = 3;
-      d.meta.fieldSemantics = 2;
-      d.meta.sound = normalizeSoundSettings(d.meta);
-      d.meta.visual = normalizeVisualSettings(d.meta);
-      d.meta.initialPassCount = d.meta.initialPassCount ?? 3;
-      d.meta.initialSequenceSeconds = cl(d.meta.initialSequenceSeconds ?? 3, d.meta.initialPassCount * 0.6, 15);
-      d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
-      d.meta.idleForwardBlend = d.meta.idleForwardBlend ?? 0.65;
-      d.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(d.meta.ai || {}) };
-      delete d.meta.motion;
-      delete d.meta.idleMinimumShareSeconds;
-      delete d.meta.autoFitOnSimulate;
-      return d;
-    }
+    const d = ensureRoles(demo());
+    d.schemaVersion = 4;
+    d.meta.fieldSemantics = 2;
+    d.narration = [];
+    d.pendingNarration = null;
+    d.meta.sound = normalizeSoundSettings(d.meta);
+    d.meta.visual = normalizeVisualSettings(d.meta);
+    d.meta.initialPassCount = d.meta.initialPassCount ?? 3;
+    d.meta.initialSequenceSeconds = cl(d.meta.initialSequenceSeconds ?? 3, d.meta.initialPassCount * 0.6, 15);
+    d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
+    d.meta.idleForwardBlend = d.meta.idleForwardBlend ?? 0.65;
+    d.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(d.meta.ai || {}) };
+    delete d.meta.motion;
+    delete d.meta.idleMinimumShareSeconds;
+    delete d.meta.autoFitOnSimulate;
+    return d;
   });
 
   const [sel, setSel] = useState(0);
@@ -146,10 +92,37 @@ export default function App() {
     loadProject().then(({ project, migrated, warning }) => {
       if (!active) return;
       if (project) {
+        project.schemaVersion = project.schemaVersion || 4;
+        if (project.meta?.fieldSemantics !== 2) {
+          project.kfs = (project.kfs || []).map((frame) => {
+            if (frame.sw !== true || !['home', 'away'].includes(frame.field)) return frame;
+            return { ...frame, field: frame.field === 'home' ? 'away' : 'home' };
+          });
+        }
+        project.kfs = normalizeSecondHalfFrames(project.kfs || []);
+        project.narration = project.narration || [];
+        project.pendingNarration = project.pendingNarration || null;
         project.meta = project.meta || {};
+        project.meta.fieldSemantics = 2;
         project.meta.sound = normalizeSoundSettings(project.meta);
         project.meta.visual = normalizeVisualSettings(project.meta);
         project.meta.replayLimit = project.meta.replayLimit || { enabled: false, seconds: 60 };
+        project.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(project.meta.ai || {}) };
+        project.meta.initialPassCount = cl(Math.round(Number.isFinite(+project.meta.initialPassCount)
+          ? project.meta.initialPassCount : 3), 3, 7);
+        project.meta.initialSequenceSeconds = cl(
+          Number.isFinite(+project.meta.initialSequenceSeconds) ? project.meta.initialSequenceSeconds : 3,
+          project.meta.initialPassCount * 0.6, 15
+        );
+        if (project.source?.lineups && project.meta.formationLayoutVersion !== 1) {
+          enforceProjectFormations(project, {
+            markManual: false,
+            preserveEventPlayers: true,
+            preserveManualPlayers: true
+          });
+        }
+        if (project.narrationDocument?.version === 2) project.narrationDocument.version = 3;
+        repairSubs(project);
         setD(project);
       }
       if (migrated) setMsg('Project migrated from localStorage to IndexedDB.');
@@ -331,7 +304,7 @@ export default function App() {
       k[i].t = cl(
         t,
         k[i - 1].t + 0.1,
-        i < k.length - 1 ? k[i + 1].t - 0.1 : k[i].t + 60
+        i < k.length - 1 ? k[i + 1].t - 0.1 : Infinity
       );
       k[i].manual = { ...(k[i].manual || {}), modified: true, source: 'manual' };
     });
@@ -356,7 +329,7 @@ export default function App() {
         }
         if (!movable.has(index + 1)) {
           maximumDelta = Math.min(maximumDelta,
-            index + 1 < k.length ? k[index + 1].t - 0.1 - k[index].t : 60);
+            index + 1 < k.length ? k[index + 1].t - 0.1 - k[index].t : Infinity);
         }
       });
       if (minimumDelta > maximumDelta) return;
@@ -510,11 +483,7 @@ export default function App() {
         k.ball = q;
         k.hold = null;
       } else {
-        k[id[0]][+id.slice(1)] = q;
-        k.manual = {
-          ...(k.manual || {}),
-          players: [...new Set([...(k.manual?.players || []), id])]
-        };
+        updateManualMovementPaths(d, sel, id, q);
       }
       k.manual = { ...(k.manual || {}), modified: true, source: 'manual' };
     });
@@ -1097,8 +1066,9 @@ export default function App() {
     const before = structuredClone(D);
     const beforeAudit = auditProject(before, { hz: 10 });
     const next = applyMovementEngine(structuredClone(D), {
-      dt: D.meta?.rules?.tickSeconds ?? 0.1,
-      seed: D.meta?.rules?.seed ?? 1
+      dt: D.meta?.rules?.tickSeconds ?? matchRules.tickSeconds,
+      seed: D.meta?.rules?.seed ?? matchRules.seed,
+      trace: true
     });
     const afterAudit = auditProject(next, { hz: 10 });
     const averageDistance = (project) => {
@@ -1117,18 +1087,18 @@ export default function App() {
       });
       return samples ? distance / samples : 0;
     };
+    const snapshot = (project, audit) => ({
+      replayLength: project.kfs.at(-1)?.t || 0,
+      passes: project.kfs.filter((frame) => frame.comment?.type === 'pass' || frame.pass).length,
+      averageDistance: averageDistance(project),
+      pressingSeconds: audit.metrics.pressingSeconds,
+      leashBreaks: audit.metrics.leashBreaks,
+      overlaps: audit.metrics.overlaps
+    });
     next.meta = next.meta || {};
     next.meta.resimulation = {
-      before: {
-        replayLength: before.kfs.at(-1)?.t || 0,
-        passes: before.kfs.filter((frame) => frame.comment?.type === 'pass' || frame.pass).length,
-        averageDistance: averageDistance(before)
-      },
-      after: {
-        replayLength: next.kfs.at(-1)?.t || 0,
-        passes: next.kfs.filter((frame) => frame.comment?.type === 'pass' || frame.pass).length,
-        averageDistance: averageDistance(next)
-      },
+      before: snapshot(before, beforeAudit),
+      after: snapshot(next, afterAudit),
       rules: afterAudit.rules
     };
     setPreviousRun(before);
@@ -1139,19 +1109,14 @@ export default function App() {
   const regenerateMoment = () => {
     const frame = D.kfs[sel];
     if (!frame) return;
-    upd((d) => {
-      const start = sel;
-      const group = frame.preset?.group;
-      const end = group
-        ? d.kfs.findLastIndex((item, index) => index >= start && item.preset?.group === group)
-        : sel;
-      for (let index = start; index <= end; index++) {
-        d.kfs[index].manual = { ...(d.kfs[index].manual || {}), momentLocked: false };
-        d.kfs[index].generated = { ...(d.kfs[index].generated || {}), source: 'rule-director' };
-      }
-      applyMovementEngine(d, { dt: d.meta?.rules?.tickSeconds ?? 0.1, seed: d.meta?.rules?.seed ?? 1 });
-    });
-    setMsg('Selected moment regenerated. Existing moment locks were preserved.');
+    try {
+      const next = regenerateDirectorMoment(D, frame.momentId || frame.preset?.group);
+      setPreviousRun(structuredClone(D));
+      setD(next);
+      setMsg('Selected moment regenerated from cached scripts. Existing keyframe, player, and moment locks were preserved.');
+    } catch (error) {
+      setMsg(`Could not regenerate this moment: ${error.message}`);
+    }
   };
 
   const attach = (id) => {

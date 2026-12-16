@@ -122,6 +122,14 @@ Notes: lineups, subs, goals, cards and the full-time stats are real. In-play sta
 
 Generated replays can be longer than 60 seconds. The optional 60-second limit drops whole moments by priority instead of speeding up players or trimming passes. Cached projects remain playable offline; if no OpenAI key is available, generation uses the built-in rule director.
 
+## Editing and re-simulation
+
+- Use **Lock keyframe** to preserve that keyframe's fixed targets, or **Lock moment** to preserve every frame in the selected moment.
+- Player edits are retained as manual-player targets. Editing a player's position also updates the movement path into and out of that keyframe.
+- **Regenerate this moment** replaces only that cached director moment with the rule fallback, while preserving keyframe, moment, and player locks.
+- **Re-simulate** applies the current rules to the cached scripts and the existing locked targets. The Behaviours panel shows before/after replay length, passes, movement, pressing, leash breaks, and overlaps.
+- Projects are saved in IndexedDB. A legacy `peakkick-studio-v3` localStorage project is migrated once and removed only after a successful save.
+
 ### Behaviour motion
 
 AI output is action-only; the keyframe writer derives player positions from formations, role zones, and those actions. Playback deterministically interpolates the saved keyframes and movement waypoints and attaches the ball to its holder without silently changing authoritative player positions. Use the movement audit to inspect role-zone and speed-rule issues.

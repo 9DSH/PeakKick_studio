@@ -1,4 +1,5 @@
 import matchRules from '../rules/matchRules.js';
+import { eventHalf, parseMatchMinute } from '../timelineEngine.js';
 
 const MOMENT_TYPES = [
   'opening', 'kickoff', 'buildup', 'event', 'reaction', 'reset',
@@ -46,16 +47,34 @@ function isRosterPlayer(D, id) {
   return /^[AB]\d+$/.test(id || '') && !!D.teams?.[id[0]]?.players?.[Number(id.slice(1))];
 }
 
-function isActivePlayer(D, id, moment = {}) {
+export function isActivePlayer(D, id, moment = {}) {
   if (!isRosterPlayer(D, id)) return false;
   const player = D.teams[id[0]].players[Number(id.slice(1))];
+  const momentHalf = Number(moment.half) || 1;
+  const momentMinute = parseMatchMinute(moment.minute).elapsed;
+  const currentEventIndex = moment.event
+    ? (D.events || []).findIndex((event) => event.id === moment.event.id)
+    : Number.POSITIVE_INFINITY;
+  const precedesMoment = (event, index) => {
+    const half = eventHalf(event);
+    if (half !== momentHalf) return half < momentHalf;
+    const minute = parseMatchMinute(event.m).elapsed;
+    return minute < momentMinute || minute === momentMinute && index < currentEventIndex;
+  };
+  const timelineEvents = D.events || [];
+  const sentOff = timelineEvents.some((event, index) =>
+    event.kind === 'card' && event.red && event.player === id && precedesMoment(event, index)
+  );
+  const substitutedOff = timelineEvents.some((event, index) =>
+    event.kind === 'sub' && D.evOn?.sub !== false && precedesMoment(event, index) &&
+    (event.swaps || []).some((swap) => swap.o === id)
+  );
+  if (sentOff || substitutedOff) return false;
   if (!player.bench && player.join !== 'never') return true;
-  const activation = (D.events || []).find((event) =>
-    event.kind === 'sub' && Number(event.m) <= Number(moment.minute) &&
-    Number(event.h ?? event.half ?? 1) <= Number(moment.half ?? 1) &&
+  return timelineEvents.some((event, index) =>
+    event.kind === 'sub' && D.evOn?.sub !== false && precedesMoment(event, index) &&
     (event.swaps || []).some((swap) => swap.i === id)
   );
-  return !!activation;
 }
 
 export function validateMomentScript(D, script, moment = {}, previousScript = null) {
@@ -64,16 +83,29 @@ export function validateMomentScript(D, script, moment = {}, previousScript = nu
     return ['Director returned no moment script.'];
   }
   if (!MOMENT_TYPES.includes(script.momentType)) errors.push('Unknown moment type.');
+  if (moment.momentType && script.momentType !== moment.momentType) {
+    errors.push(`The moment type must be "${moment.momentType}".`);
+  }
   if (!['A', 'B', 'neutral'].includes(script.side)) errors.push('Unknown side.');
   if (moment.side && moment.side !== 'neutral' && script.side !== moment.side) {
     errors.push(`The moment belongs to side ${moment.side}.`);
   }
   if (!Array.isArray(script.actions)) return [...errors, 'Director actions must be an array.'];
-  let holder = previousScript?.actions?.at(-1)?.to;
+  const previousActions = previousScript?.script?.actions || previousScript?.actions || [];
+  const previousAction = previousActions.at(-1);
+  let holder = previousAction && ['pass', 'cross', 'run', 'take', 'tackle', 'save'].includes(previousAction.type)
+    ? previousAction.type === 'pass' || previousAction.type === 'cross' ||
+      previousAction.type === 'take' && isRosterPlayer(D, previousAction.to)
+      ? previousAction.to : previousAction.from
+    : null;
+  let shotSeen = false;
   script.actions.forEach((action, index) => {
     if (!action || !ACTION_TYPES.includes(action.type)) {
       errors.push(`Action ${index + 1} has an unknown action type.`);
       return;
+    }
+    if (shotSeen && action.type !== 'celebrate') {
+      errors.push(`Action ${index + 1} cannot continue after a shot ends the sequence.`);
     }
     if (!isActivePlayer(D, action.from, moment)) {
       errors.push(`Action ${index + 1} references inactive or unknown player ${action.from || '(missing)'}.`);
@@ -119,6 +151,7 @@ export function validateMomentScript(D, script, moment = {}, previousScript = nu
       holder = action.from;
     } else if (action.type === 'shot') {
       holder = null;
+      shotSeen = true;
     } else if (action.type === 'run') {
       holder = action.from;
     }
@@ -130,18 +163,16 @@ export function validateMomentScript(D, script, moment = {}, previousScript = nu
     if (script.outcome !== expectedOutcome) {
       errors.push(`Outcome must match the PitchAPI goal outcome "${expectedOutcome}".`);
     }
-    if (event.outcome === 'goal' && event.player && !event.ownGoal &&
-      !script.actions.some((action) => action.type === 'shot' && action.from === event.player)) {
-      errors.push(`The final shot must be taken by API scorer ${event.player}.`);
+    const apiScorer = event.player || event.scorer;
+    if (apiScorer && !event.ownGoal &&
+      !script.actions.some((action) => action.type === 'shot' && action.from === apiScorer)) {
+      errors.push(`The shot must be taken by API scorer ${apiScorer}.`);
     }
     if (event.assister && !script.actions.some((action) =>
       action.type === 'pass' && action.to === event.assister
     )) {
       errors.push(`The action sequence must include API assister ${event.assister}.`);
     }
-  } else if (event?.kind === 'goal' && event.player && !event.ownGoal &&
-    !script.actions.some((action) => action.type === 'shot' && action.from === event.player)) {
-    errors.push(`The shot must be taken by API player ${event.player}.`);
   } else if (event && script.outcome !== (event.outcome || event.kind)) {
     errors.push(`Outcome must match the PitchAPI event "${event.outcome || event.kind}".`);
   }
@@ -202,6 +233,14 @@ function fallbackScript(D, moment) {
         });
         from = receiver;
       }
+    }
+  } else if (moment.momentType === 'penalty' && players.length) {
+    const taker = scorer || players.at(-1)?.id || first;
+    if (taker) {
+      actions.push({
+        type: 'shot', from: taker, to: 'goal',
+        lane: narration?.lane || 'center', tempo: narration?.tempo || 'fast'
+      });
     }
   } else if (event?.kind === 'goal') {
     const finisher = scorer || players.at(-1)?.id || first;
@@ -264,17 +303,24 @@ export function directorCacheKey(D, model = D.meta?.ai?.model || matchRules.dire
     teams: ['A', 'B'].map((team) => ({
       name: D.teams?.[team]?.name,
       formation: D.teams?.[team]?.formation,
-      players: D.teams?.[team]?.players?.map(({ name, surname, n, role, row, col, bench, join }) =>
-        [name, surname, n, role, row, col, !!bench, join === 'never' ? 'never' : null]
-      )
+      players: D.teams?.[team]?.players?.map((player, index) => {
+        const baseline = D.directorScripts?.rosterBaseline?.[team]?.[index];
+        const bench = baseline?.bench ?? !!player.bench;
+        const join = baseline?.join ?? player.join;
+        return [
+          player.name, player.surname, player.n, player.role,
+          player.row, player.col, bench, join === 'never' ? 'never' : null
+        ];
+      })
     })),
     events: D.events,
-    narration: D.narration
+    narration: D.narration,
+    directorNotes: matchRules.director.notes
   });
   let hash = 2166136261;
   for (let index = 0; index < source.length; index++) {
     hash ^= source.charCodeAt(index);
     hash = Math.imul(hash, 16777619);
   }
-  return `director-v1-${(hash >>> 0).toString(16)}`;
+  return `director-v2-${(hash >>> 0).toString(16)}`;
 }

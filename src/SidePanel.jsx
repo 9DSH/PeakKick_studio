@@ -11,6 +11,7 @@ import VisualPanel from './VisualPanel.jsx';
 import { normalizeVisualSettings } from './visualEffects.js';
 import { BEHAVIOURS } from './behaviours.js';
 import { validateProject } from './ai/validate.js';
+import { describePlayerRule } from './rules/matchRules.js';
 // Resize an uploaded photo to max 256px and return a small data URL.
 const readPhoto = (file, png) => new Promise((res) => {
   const im = new Image(), u = URL.createObjectURL(file);
@@ -95,8 +96,14 @@ function SubTabs({ items, value, onChange }) {
   return <div className="subtabs">{items.map(([key,label]) => <button key={key} className={value===key?'on':''} onClick={()=>onChange(key)}>{label}</button>)}</div>;
 }
 
-function RulesPanel({ D, upd, onSelectKeyframe, onOpenKeyframes }) {
+function RulesPanel({ D, upd, selectedId, frameIndex, onSelectKeyframe, onOpenKeyframes }) {
   const [report, setReport] = useState(D.validationReport || null);
+  const inspectedPlayer = selectedId && selectedId !== 'ball'
+    ? D.teams[selectedId[0]]?.players?.[Number(selectedId.slice(1))]
+    : null;
+  const inspectedRule = inspectedPlayer
+    ? describePlayerRule(D, D.kfs[frameIndex], selectedId)
+    : null;
   const seek = (error) => {
     const index = error.frameId == null
       ? D.kfs.reduce((best, frame, i) =>
@@ -106,15 +113,27 @@ function RulesPanel({ D, upd, onSelectKeyframe, onOpenKeyframes }) {
     onOpenKeyframes?.();
   };
   return <>
+    <Section title="Player inspector">
+      {inspectedPlayer && inspectedRule ? <div className="mrow player-inspector">
+        <b>{selectedId} · {inspectedPlayer.name || inspectedPlayer.role || 'Player'}</b>
+        <small>{inspectedRule.rule}: {inspectedRule.reason}</small>
+        {inspectedRule.target && <small>
+          Target: {inspectedRule.target[0].toFixed(1)}, {inspectedRule.target[1].toFixed(1)} m
+        </small>}
+      </div> : <small className="hint">Select a player on the pitch to inspect the active rule.</small>}
+    </Section>
     <Section title="Before / after">
       {D.meta?.resimulation ? <>
         {['before','after'].map((phase) => {
           const metrics = D.meta.resimulation[phase];
-          return <div className="mrow" key={phase}>
+          return <div className="mrow comparison-metrics" key={phase}>
             <b>{phase === 'before' ? 'Before' : 'After'}</b>
             <small>Replay: {metrics.replayLength.toFixed(1)} s</small>
             <small>Passes: {metrics.passes}</small>
             <small>Average movement between keyframes: {metrics.averageDistance.toFixed(2)} m</small>
+            <small>Pressing: {Number(metrics.pressingSeconds || 0).toFixed(1)} s</small>
+            <small>Leash breaks: {metrics.leashBreaks || 0}</small>
+            <small>Overlap events: {metrics.overlaps || 0}</small>
           </div>;
         })}
         <small className="hint">Current audit: {D.meta.resimulation.rules.filter((rule) => !rule.pass).length} issue(s).</small>
@@ -437,6 +456,16 @@ Return this shape (add your described narration events):
                 <input type="checkbox" checked={!!D.meta.replayLimit?.enabled} onChange={(e)=>upd(d=>{d.meta.replayLimit={...(d.meta.replayLimit||{}),enabled:e.target.checked,seconds:60}})}/>
                 Limit to 60 seconds
               </label>
+              {D.meta.replayLimit?.enabled && D.meta.replayLimit?.goalsAloneDoNotFit &&
+                <small className="hint">The goals alone exceed 60 seconds; required match moments are preserved.</small>}
+              {D.meta.replayLimit?.enabled && D.meta.replayLimit?.overLimit &&
+                <small className="hint">The replay remains over 60 seconds because required moments were preserved.</small>}
+              {D.meta.replayLimit?.enabled && D.meta.replayLimit?.dropped?.length > 0 &&
+                <small className="hint">
+                  Dropped moments: {D.meta.replayLimit.dropped.map((item) =>
+                    `${item.type} ${item.minute == null ? '' : `at ${item.minute}′`}${item.text ? ` — ${item.text}` : ''}`
+                  ).join('; ')}
+                </small>}
               {aiGenerating && <button className="dng" onClick={onCancelAI}>Cancel</button>}
               <button onClick={onCopyAIContext}>Copy AI context (debug)</button>
             </div>
@@ -923,8 +952,9 @@ Return this shape (add your described narration events):
             return <Section key={kind} title={title}>
               <label className="hint toggle-row">
                 <input type="checkbox" checked={enabled} onChange={(event) => {
-                  const message = setEvents(structuredClone(D), key, event.target.checked);
-                  upd((d) => setEvents(d, key, event.target.checked));
+                  const next = structuredClone(D);
+                  const message = setEvents(next, key, event.target.checked);
+                  upd((d) => Object.assign(d, next));
                   setMsg(message);
                 }} />
                 Enabled
@@ -1037,7 +1067,7 @@ Return this shape (add your described narration events):
             </> : matchSub === 'sound'
               ? <SoundPanel D={D} upd={upd} setMsg={setMsg}/>
               : matchSub === 'rules'
-                ? <RulesPanel D={D} upd={upd} onSelectKeyframe={onSelectKeyframe} onOpenKeyframes={() => setTab('kf')}/>
+                ? <RulesPanel D={D} upd={upd} selectedId={se} frameIndex={sel} onSelectKeyframe={onSelectKeyframe} onOpenKeyframes={() => setTab('kf')}/>
                 : <VisualPanel D={D} upd={upd} setMsg={setMsg}/>}
       </>}
     </aside>

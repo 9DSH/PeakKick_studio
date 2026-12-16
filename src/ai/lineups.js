@@ -9,7 +9,14 @@ export function deterministicLineupStart(D, half, id) {
       const slot = slots.find((entry) =>
         entry.row === Number(player.row) && entry.col === Number(player.col)
       ) || slots[index];
-      positions[team][index] = player.bench || player.join === 'never'
+      const joinFrame = player.join != null && player.join !== 'never'
+        ? Number(player.join) : null;
+      const leaveFrame = player.leave != null ? Number(player.leave) : null;
+      const hasJoined = player.join !== 'never' &&
+        (!Number.isFinite(joinFrame) || joinFrame <= id);
+      const hasLeft = Number.isFinite(leaveFrame) && leaveFrame <= id;
+      const isBench = player.bench && !Number.isFinite(joinFrame) || !hasJoined || hasLeft;
+      positions[team][index] = isBench
         ? [34, -6]
         : slot ? positionForFormationSlot(slot, team, sw) : [34, 52.5];
     });

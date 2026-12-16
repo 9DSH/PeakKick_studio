@@ -14,12 +14,22 @@ const immutableEvent = (event) => ({
   player: event.player || event.scorer || null,
   assister: event.assister || null,
   outcome: event.outcome || null,
+  penalty: !!event.penalty,
+  ownGoal: !!event.ownGoal,
+  red: !!event.red,
+  swaps: (event.swaps || []).map((swap) => ({
+    team: swap.k,
+    outgoing: swap.o,
+    incoming: swap.i
+  })),
   text: event.text || '',
   score: event.score || null,
   source: 'PitchAPI'
 });
 
 export function buildMatchContext(D) {
+  const replayLimitEnabled = !!D.meta?.replayLimit?.enabled;
+  const replayLimitSeconds = Number(D.meta?.replayLimit?.seconds || matchRules.replayLimit.seconds);
   const players = {};
   ['A', 'B'].forEach((team) => {
     const data = D.teams[team];
@@ -63,7 +73,12 @@ export function buildMatchContext(D) {
       events: (D.events || []).map(immutableEvent),
       stats: ['A', 'B'].map((team) => ({ team, stats: D.teams[team].stats || null }))
     },
-    timeBudget: { maximumSeconds: 60, lastFrameSeconds: 60 - 1.2, initialPassCount: Math.max(3, D.meta?.initialPassCount || 3) },
+    timeBudget: {
+      maximumSeconds: replayLimitEnabled ? replayLimitSeconds : null,
+      lastFrameSeconds: replayLimitEnabled
+        ? replayLimitSeconds - matchRules.timeline.replayTailSeconds : null,
+      initialPassCount: Math.max(3, D.meta?.initialPassCount || 3)
+    },
     phaseScript: ['lineupStart (deterministic)', 'kickoff', 'initial passes', 'API event build-up', 'event fact', 'idle sequence', 'half-time switch', 'full-time'],
     behaviours: BEHAVIOURS,
     presets: presetPromptSchema(),
@@ -99,7 +114,21 @@ export function buildDirectorContext(D) {
         name: [player.name, player.surname].filter(Boolean).join(' '),
         number: player.n,
         role: player.role || player.autoRole || 'CM',
-        activeAtKickoff: !player.bench && player.join !== 'never'
+        activeAtKickoff: !player.bench && player.join !== 'never',
+        changes: (D.events || []).flatMap((event) => {
+          if (event.kind === 'card' && event.red && event.player === `${team}${index}`) {
+            return [{ kind: 'sent-off', minute: event.m, half: event.h ?? event.half ?? null }];
+          }
+          if (event.kind !== 'sub') return [];
+          return (event.swaps || []).flatMap((swap) => [
+            ...(swap.o === `${team}${index}`
+              ? [{ kind: 'substituted-off', minute: event.m, half: event.h ?? event.half ?? null }]
+              : []),
+            ...(swap.i === `${team}${index}`
+              ? [{ kind: 'substituted-on', minute: event.m, half: event.h ?? event.half ?? null }]
+              : [])
+          ]);
+        })
       }))
     }])),
     apiFacts: {

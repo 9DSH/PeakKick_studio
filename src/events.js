@@ -1,19 +1,29 @@
 // Switch substitutions / cards on or off: removes or re-inserts their keyframes and fixes the players and times around them.
 import { benchFor } from './simulation.js';
 import { fieldForAttacker, frameSw } from './orientation.js';
+import { rebuildDirectorTimelineFromCache } from './ai/directorPipeline.js';
 
 const newId = (D) => Math.max(0, ...D.kfs.map((k) => k.id ?? 0)) + 1;
 const num = (id) => +id.slice(1);
 const lengthWarning = (D) => {
-  return D.kfs.at(-1)?.t > 60
-    ? ` Replay length is ${(D.kfs.at(-1).t + 1.2).toFixed(1)} s.`
-    : '';
+  const limit = D.meta?.replayLimit;
+  if (limit?.enabled) return ` Replay length is ${(D.kfs.at(-1)?.t || 0).toFixed(1)} s; limit is ${limit.seconds}s.`;
+  return ` Replay length is ${(D.kfs.at(-1)?.t || 0).toFixed(1)} s (uncapped).`;
 };
 
 export function setEvents(D, kind, on) {
   if (!D.events) return 'This project has no event list. Import the match again to use these switches.';
   D.evOn = D.evOn || { sub: true, card: true };
   const label = kind === 'sub' ? 'Substitutions' : 'Cards';
+  if (Array.isArray(D.directorScripts?.momentKeys) && D.directorScripts.momentKeys.length) {
+    if ((D.evOn[kind] !== false) === on) return `${label} are already ${on ? 'on' : 'off'}.`;
+    D.evOn[kind] = on;
+    const rebuilt = rebuildDirectorTimelineFromCache(D);
+    Object.assign(D, rebuilt);
+    const dropped = D.meta?.replayLimit?.dropped?.length || 0;
+    return `${label} are ${on ? 'on' : 'off'}: the cached timeline was rebuilt without an AI request.` +
+      (dropped ? ` ${dropped} moment(s) were dropped by the replay limit.` : '');
+  }
   if (!on) {
     if (kind === 'sub') {
       D.meta = D.meta || {};

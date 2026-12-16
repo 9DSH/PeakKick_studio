@@ -8,8 +8,8 @@ assert.equal(attackDir('A', false), 1);
 assert.equal(attackDir('A', true), -1);
 assert.equal(fieldForAttacker('A', false), 'away');
 assert.equal(fieldForAttacker('A', true), 'home');
-assert.deepEqual(goalBallPoint('A', false), [34, 106.2]);
-assert.deepEqual(goalBallPoint('A', true), [34, -1.2]);
+assert.deepEqual(goalBallPoint('A', false), [34, 109.5]);
+assert.deepEqual(goalBallPoint('A', true), [34, -4.5]);
 
 const source = {
   id: 2, t: 30, minute: 46, sw: false, field: 'away',

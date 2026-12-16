@@ -2,7 +2,8 @@ import { fieldForAttacker } from '../orientation.js';
 import { isInZone, pointTeamFrame, zoneFor } from '../roleZones.js';
 import { EVENT_TYPES } from '../engine.js';
 import { formationSlots, positionForFormationSlot } from '../simulation.js';
-import matchRules from '../rules/matchRules.js';
+import matchRules, { roleSpeed } from '../rules/matchRules.js';
+import { eventHalf, isHalfTimeSubstitution, parseMatchMinute } from '../timelineEngine.js';
 
 const playerExists = (D, id) => /^[AB]\d+$/.test(id || '') &&
   !!D.teams[id[0]]?.players?.[Number(id.slice(1))];
@@ -13,11 +14,15 @@ export function validateChunk(D, frames, options = {}) {
     errors.push({ code, frameId: frame?.id ?? null, t: frame?.t ?? null, message, ...details });
   const prior = options.previousFrames || [];
   const combined = [...prior, ...(frames || [])].sort((a, b) => a.t - b.t);
+  const maximumTime = D.meta?.replayLimit?.enabled
+    ? Number(D.meta.replayLimit.seconds) : Number.POSITIVE_INFINITY;
   let passesSinceShot = 0;
   let halfSw = new Map();
   for (let index = 0; index < combined.length; index++) {
     const frame = combined[index];
-    if (!Number.isFinite(frame.t) || frame.t < 0 || frame.t > 60) push('time', frame, 'Frame time must be between 0 and 60 seconds.');
+    if (!Number.isFinite(frame.t) || frame.t < 0 || frame.t > maximumTime) {
+      push('time', frame, `Frame time must be between 0 and ${maximumTime} seconds.`);
+    }
     if (!Number.isFinite(frame.minute) || !['full', 'home', 'away'].includes(frame.field)) push('frame', frame, 'Invalid minute or camera field.');
     const half = frame.half || (frame.sw ? 2 : 1);
     if (halfSw.has(half) && halfSw.get(half) !== frame.sw) push('orientation', frame, 'sw must remain constant within a half.');
@@ -60,8 +65,10 @@ export function validateChunk(D, frames, options = {}) {
           }
           return;
         }
+        if (frame.zoneExempt?.[id] === 'scripted action') return;
         const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
-        if (!isInZone(zone, pointTeamFrame(team, point, !!frame.sw))) {
+        if (frame.zoneExempt?.[id] !== 'role-zone transition' &&
+            !isInZone(zone, pointTeamFrame(team, point, !!frame.sw))) {
           push('zone', frame, `${id} is outside its role zone.`, { id });
         }
         const previous = combined[index - 1];
@@ -70,7 +77,7 @@ export function validateChunk(D, frames, options = {}) {
         if (previousPoint && elapsed > 0 && !frame.instant && !previous.instant &&
             !frame.subs?.some((sub) => sub.i === id || sub.o === id)) {
           const speed = Math.hypot(point[0] - previousPoint[0], point[1] - previousPoint[1]) / elapsed;
-          const limit = String(player.role).toUpperCase() === 'GK' ? 5 : 8;
+          const limit = roleSpeed(player.role);
           if (speed > limit + 0.02) push('speed', frame, `${id} exceeds ${limit} m/s.`, { id, speed, limit });
         }
       });
@@ -102,9 +109,10 @@ export function validateChunk(D, frames, options = {}) {
         );
       const joinedAt = player.join != null && player.join !== 'never' ? Number(player.join) : null;
       const leftAt = player.leave != null ? Number(player.leave) : null;
-      const joined = Number.isFinite(joinedAt) && opening.id >= joinedAt;
+      const joined = Number.isFinite(joinedAt)
+        ? opening.id >= joinedAt : player.join !== 'never' && !player.bench;
       const left = Number.isFinite(leftAt) && opening.id >= leftAt;
-      if (!slot || left || (player.bench || player.join === 'never') && !joined) return null;
+      if (!slot || left || !joined) return null;
         return { team, index, expected: positionForFormationSlot(slot, team, half === 2) };
       }).filter(Boolean)
     );
@@ -123,16 +131,32 @@ export function validateChunk(D, frames, options = {}) {
       push('initial-passes', opening, `Half ${half} has ${openingPasses.length} initial passes; ${expectedPasses} are required.`, { half });
     }
     }
+    const droppedEventIds = new Set((D.meta?.replayLimit?.dropped || [])
+      .map((item) => item.eventId).filter(Boolean));
     for (const event of D.events || []) {
+    if (['sub', 'card'].includes(event.kind) && D.evOn?.[event.kind] === false) continue;
+    if (isHalfTimeSubstitution(event)) {
+      const secondHalf = combined.find((item) => item.lineupStart &&
+        (item.half || (item.sw ? 2 : 1)) === 2);
+      const applied = new Set((secondHalf?.htSubs || []).map((swap) => `${swap.k}:${swap.o}:${swap.i}`));
+      for (const swap of event.swaps || []) {
+        if (!applied.has(`${swap.k}:${swap.o}:${swap.i}`)) {
+          push('api-fact', secondHalf, `Half-time substitution ${event.id} was not applied.`, {
+            eventId: event.id
+          });
+        }
+      }
+      continue;
+    }
     const frame = combined.find((item) => item.evId === event.id);
     if (!frame) {
+      if (droppedEventIds.has(event.id)) continue;
       push('api-fact', null, `API ${event.kind} ${event.id} is missing from the project.`, { eventId: event.id });
       continue;
     }
-      const expectedHalf = Number(event.h ?? event.half) === 1 || Number(event.h ?? event.half) === 2
-        ? Number(event.h ?? event.half)
-        : Number(event.m) >= 45 ? 2 : 1;
-      if (Number(frame.minute) !== Number(event.m) || frame.half !== expectedHalf ||
+      const expectedHalf = eventHalf(event);
+      if (parseMatchMinute(frame.minute).elapsed !== parseMatchMinute(event.m).elapsed ||
+          frame.half !== expectedHalf ||
           frame.ev !== event.kind || (event.player && frame.actor !== event.player)) {
         push('api-fact', frame, `API event ${event.id} minute, half, type, or player changed.`, { eventId: event.id });
       }
@@ -142,7 +166,7 @@ export function validateChunk(D, frames, options = {}) {
       if (event.kind === 'sub' && JSON.stringify(frame.subs || []) !== JSON.stringify(event.swaps || [])) {
         push('api-fact', frame, `API substitution ${event.id} details changed.`, { eventId: event.id });
     }
-    if (event.kind === 'goal' && event.outcome === 'goal') {
+    if (event.kind === 'goal' && event.outcome === 'goal' && !event.penalty) {
       if (frame.goalFor !== event.team || frame.actor !== (event.player || event.scorer) ||
           event.score && JSON.stringify(frame.score) !== JSON.stringify(event.score)) {
         push('api-fact', frame, `API goal ${event.id} scorer, side, or score changed.`, { eventId: event.id });

@@ -23,7 +23,7 @@ export function yAtDepth(team, depth, sw = false) {
 }
 
 export function goalBallPoint(team, sw = false, x = 34) {
-  return [x, opponentGoalY(team, sw) + attackDir(team, sw) * 1.2];
+  return [x, opponentGoalY(team, sw) + attackDir(team, sw) * 4.5];
 }
 
 export function mirrorBallPoint(q) {

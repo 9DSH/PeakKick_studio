@@ -2,12 +2,12 @@
 // WORLD COORDINATES (metres): x 0-68 across, y 0-105 along the pitch. HOME goal is at y=0, AWAY goal is at y=105. Home attacks up (y=105), Away attacks down (y=0).
 // Team keys: A = Home, B = Away.
 import { VIEW_CALIBRATION } from './viewCalibration.js';
-import { attackDir, frameSw, mirrorBallPoint, mirrorPoint } from './orientation.js';
+import { attackDir, depthOf, frameSw, mirrorBallPoint, mirrorPoint } from './orientation.js';
 import { normalizeSoundSettings } from './sound.js';
 import { drawStadiumFlashes, drawVisualDebugZones, normalizeVisualSettings } from './visualEffects.js';
 import { getBakedPosition, getBakedSpecialAt, getBakedState } from './motion.js';
-import { isInZone, pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from './roleZones.js';
-import matchRules, { roleLeash } from './rules/matchRules.js';
+import { isInZone, pointTeamFrame, pointWorld, projectIntoZone, roleClass, zoneFor } from './roleZones.js';
+import { roleLeash, roleReactionExitRadius, roleReactionRadius } from './rules/matchRules.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -55,6 +55,47 @@ export function copyKeyframeState(source, destination) {
     delete copied.manual.players;
   }
   return copied;
+}
+
+export function updateManualMovementPaths(project, frameIndex, id, position) {
+  if (!project?.kfs || !/^([AB])(\d+)$/.test(id || '')) return;
+  const current = project.kfs[frameIndex];
+  if (!current) return;
+  const team = id[0];
+  const [x, y] = position;
+  current[team][Number(id.slice(1))] = [x, y];
+  current.manual = {
+    ...(current.manual || {}),
+    modified: true,
+    source: 'manual',
+    players: [...new Set([...(current.manual?.players || []), id])]
+  };
+  const previous = project.kfs[frameIndex - 1];
+  if (previous) {
+    const start = previous[team]?.[Number(id.slice(1))] || position;
+    const movement = current.movements?.[id] || {};
+    current.movements = current.movements || {};
+    current.movements[id] = {
+      ...movement,
+      start: [...start],
+      end: [x, y],
+      duration: +Math.max(0.1, current.t - previous.t).toFixed(2),
+      type: movement.type || 'run'
+    };
+  }
+  const next = project.kfs[frameIndex + 1];
+  if (next) {
+    const end = next[team]?.[Number(id.slice(1))] || position;
+    const movement = next.movements?.[id] || {};
+    next.movements = next.movements || {};
+    next.movements[id] = {
+      ...movement,
+      start: [x, y],
+      end: [...end],
+      duration: +Math.max(0.1, next.t - current.t).toFixed(2),
+      type: movement.type || 'run'
+    };
+  }
 }
 const FONT = "Verdana, Tahoma, Arial, sans-serif";
 const teamLineCache = new Map();
@@ -185,7 +226,7 @@ export const insideField = (v, x, y) => {
     q[0] >= 0 && q[0] <= 68 && q[1] >= v.y0 && q[1] <= v.y1;
 };
 
-export const BALL_WORLD_LIMITS = Object.freeze({ x: [-25, 93], y: [-25, 130] });
+export const BALL_WORLD_LIMITS = Object.freeze({ x: [-25, 93], y: [-30, 135] });
 
 export function computeBallWorldLimits(v) {
   if (!v?.matrix) return BALL_WORLD_LIMITS;
@@ -207,7 +248,7 @@ export function computeBallWorldLimits(v) {
     }
   }
   return found
-    ? Object.freeze({ x: [Math.max(-25, minX), Math.min(93, maxX)], y: [Math.max(-25, minY), Math.min(130, maxY)] })
+    ? Object.freeze({ x: [Math.max(-25, minX), Math.min(93, maxX)], y: [Math.max(-30, minY), Math.min(135, maxY)] })
     : BALL_WORLD_LIMITS;
 }
 
@@ -245,6 +286,27 @@ export const renderBallPosition = (v, q) => {
   const px = proj(v, [x, y]);
   return px.every(Number.isFinite) ? [x, y] : [34, 52.5];
 };
+
+export function isBallInsideGoal(team, sw, ball) {
+  return Array.isArray(ball) && depthOf(team, ball, sw) > 105;
+}
+
+export function shouldShowGoalTrail(D, t) {
+  for (let goalIndex = 1; goalIndex < D.kfs.length; goalIndex++) {
+    const goal = D.kfs[goalIndex];
+    if (!goal.goalFor || goal.comment?.type !== 'goal' || t >= goal.t) continue;
+
+    let startTime = D.kfs[goalIndex - 1].t;
+    for (let shotIndex = goalIndex - 1; shotIndex > 0; shotIndex--) {
+      if (!D.kfs[shotIndex].shot && D.kfs[shotIndex].comment?.type !== 'shot') continue;
+      startTime = D.kfs[shotIndex - 1].t;
+      break;
+    }
+    if (t < startTime) continue;
+    return !isBallInsideGoal(goal.goalFor, frameSw(goal), pos(D, 'ball', t));
+  }
+  return false;
+}
 
 export const mustShowNames = (D, frame) => frame.field === 'full' &&
   (D.kfs[0] === frame || frame.initial || frame.half === 2 || frame.ph === 'H2');
@@ -870,7 +932,10 @@ function zoneDebug(ctx, D, v, frame) {
     (D.teams[team]?.players || []).forEach((player, index) => {
       const point = frame[team]?.[index];
       if (!point) return;
-      const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
+      const ballWorld = bAt(D, frame) || [34, 52.5];
+      const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw,
+        pointTeamFrame(team, ballWorld, !!frame.sw));
+      const role = roleClass(player, zone.slot.rowSize, D.teams[team].formation);
       if (D.meta?.showZoneDebug) {
         const corners = [
           pointWorld(team, [zone.u[0], zone.d[0]], !!frame.sw),
@@ -904,15 +969,18 @@ function zoneDebug(ctx, D, v, frame) {
         ctx.fill();
       }
       if (D.meta?.showReactionRadius) {
-        const radius = matchRules.reaction.enterRadius;
         const scale = depthScale(v, point);
         ctx.strokeStyle = 'rgba(255,209,102,.8)';
         ctx.beginPath();
-        ctx.arc(p[0], p[1], radius * 4.5 * scale, 0, Math.PI * 2);
+        ctx.arc(p[0], p[1], roleReactionRadius(role) * 4.5 * scale, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], roleReactionExitRadius(role) * 4.5 * scale, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
       if (D.meta?.showLeash) {
-        const role = String(player.role || player.autoRole || 'CM').toUpperCase();
         const home = proj(v, pointWorld(team, zone.anchor, !!frame.sw));
         ctx.strokeStyle = 'rgba(0,229,255,.55)';
         ctx.setLineDash([5, 5]);
@@ -921,8 +989,10 @@ function zoneDebug(ctx, D, v, frame) {
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      if (D.meta?.showTargetLines && frame.movements?.[`${team}${index}`]?.end) {
-        const target = proj(v, frame.movements[`${team}${index}`].end);
+      const targetPoint = frame.engineTargets?.[`${team}${index}`]?.target ||
+        frame.movements?.[`${team}${index}`]?.end;
+      if (D.meta?.showTargetLines && targetPoint) {
+        const target = proj(v, targetPoint);
         ctx.strokeStyle = 'rgba(255,48,64,.8)';
         ctx.beginPath();
         ctx.moveTo(p[0], p[1]);
@@ -1283,7 +1353,9 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null) {
     ctx.globalAlpha = 1;
   }
 
-  const showBallTrail = s0.comment?.type === 'goal' || !!s0.showBallTrail;
+  const scoredGoalReached = s0.goalFor && isBallInsideGoal(s0.goalFor, frameSw(s0), pos(D, 'ball', t));
+  const showBallTrail = shouldShowGoalTrail(D, t) ||
+    ((s0.comment?.type === 'goal' || !!s0.showBallTrail) && !scoredGoalReached);
   if (!edit && showBallTrail) {
     ctx.strokeStyle = '#f5c542';
     ctx.lineCap = 'round';

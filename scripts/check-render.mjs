@@ -50,7 +50,20 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error));
-  await page.addInitScript((data) => localStorage.setItem('peakkick-studio-v3', JSON.stringify(data)), project);
+  await page.addInitScript((data) => {
+    const request = indexedDB.open('PeakKickReplayStudio', 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains('projects')) {
+        request.result.createObjectStore('projects');
+      }
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction('projects', 'readwrite');
+      transaction.objectStore('projects').put(structuredClone(data), 'current-project');
+      transaction.oncomplete = () => db.close();
+    };
+  }, project);
   await page.goto(url, { waitUntil: 'networkidle' });
 
   const marker = (index) => page.locator(`[data-i="${index}"]`);

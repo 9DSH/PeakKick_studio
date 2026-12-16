@@ -23,7 +23,12 @@ assert.ok(!errors.some((error) => error.code === 'visibility'),
   'home camera covers the physical y=0 half of the pitch');
 const repaired = repairFrames(D, [frame]);
 assert.deepEqual(validateChunk(D, repaired).filter((error) => error.code === 'zone'), []);
-assert.ok(validateChunk(D, [{ ...frame, t: 61 }]).some((error) => error.code === 'time'));
+assert.ok(!validateChunk(D, [{ ...frame, t: 61 }]).some((error) => error.code === 'time'),
+  'uncapped timelines may exceed 60 seconds');
+D.meta.replayLimit = { enabled: true, seconds: 60 };
+assert.ok(validateChunk(D, [{ ...frame, t: 61 }]).some((error) => error.code === 'time'),
+  'the optional replay cap is still validated');
+D.meta.replayLimit.enabled = false;
 
 const nearbyEvents = [
   { id: 'e1', kind: 'card', m: 1, h: 1, team: 'A', player: 'A0', red: false },

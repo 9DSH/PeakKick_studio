@@ -26,7 +26,13 @@ export async function loadProject() {
     db = await openDatabase();
   } catch (error) {
     const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (legacy) return { project: JSON.parse(legacy), migrated: false, warning: error.message };
+    if (legacy) {
+      try {
+        return { project: JSON.parse(legacy), migrated: false, warning: error.message };
+      } catch (parseError) {
+        throw new Error(`Could not read legacy project: ${parseError.message}`);
+      }
+    }
     throw error;
   }
   try {
@@ -39,7 +45,12 @@ export async function loadProject() {
     if (stored) return { project: stored, migrated: false };
     const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!legacy) return { project: null, migrated: false };
-    const project = JSON.parse(legacy);
+    let project;
+    try {
+      project = JSON.parse(legacy);
+    } catch (parseError) {
+      throw new Error(`Could not read legacy project: ${parseError.message}`);
+    }
     await saveProject(project);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     return { project, migrated: true };

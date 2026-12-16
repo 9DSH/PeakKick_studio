@@ -1,13 +1,14 @@
 import { fieldForAttacker } from '../orientation.js';
 import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from '../roleZones.js';
 import { limitSpeed } from '../movementEngine.js';
+import { roleSpeed } from '../rules/matchRules.js';
 
 export function repairFrames(D, frames, previousFrames = []) {
   const output = structuredClone(frames || []);
   const ordered = [...previousFrames, ...output].sort((a, b) => a.t - b.t);
   output.forEach((frame) => {
     if (!Number.isFinite(frame.t)) frame.t = 0;
-    frame.t = Math.max(0, Math.min(60, frame.t));
+    frame.t = Math.max(0, frame.t);
     if (!frame.field || !['full', 'home', 'away'].includes(frame.field)) {
       frame.field = frame.attackingSide ? fieldForAttacker(frame.attackingSide, !!frame.sw) : 'full';
     }
@@ -28,8 +29,7 @@ export function repairFrames(D, frames, previousFrames = []) {
         const start = previous?.[team]?.[index] || previous?.mv?.[id];
         const dt = frame.t - (previous?.t ?? frame.t);
         if (start && dt > 0 && !frame.instant && !previous?.instant) {
-          const speed = String(player.role).toUpperCase() === 'GK' ? 5 : 8;
-          const capped = limitSpeed(start, projected, speed, dt);
+          const capped = limitSpeed(start, projected, roleSpeed(player.role), dt);
           frame[team][index] = capped;
           if (frame.mv?.[id]) frame.mv[id] = capped;
         }
