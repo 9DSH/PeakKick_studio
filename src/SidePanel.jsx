@@ -165,9 +165,14 @@ function RulesPanel({ D, upd, selectedId, frameIndex, onSelectKeyframe, onOpenKe
   </>;
 }
 
-export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
+export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
   const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [importSub, setImportSub] = useState('match'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
+  const [openingSide, setOpeningSide] = useState('A');
+  const [openingCount, setOpeningCount] = useState(4);
+  const [openingPassCount, setOpeningPassCount] = useState(3);
+  const [openingStarterId, setOpeningStarterId] = useState('');
+  const [openingPositionStyle, setOpeningPositionStyle] = useState('keep-current');
   const [swapPresetId, setSwapPresetId] = useState(kf.preset?.id || 'counter');
   const [presetInputError, setPresetInputError] = useState('');
   const [groupInputError, setGroupInputError] = useState('');
@@ -177,6 +182,19 @@ export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, o
     Object.entries(PRESETS.counter.params).map(([key, spec]) => [key, structuredClone(spec.default)])
   ));
   const [groupParams, setGroupParams] = useState(kf.preset?.params || {});
+  const openingCandidates = (D.teams[openingSide]?.players || [])
+    .map((player, index) => ({ player, id: `${openingSide}${index}`, point: kf[openingSide]?.[index] }))
+    .filter(({ player, id, point }) =>
+      isVisibleAt(D, id, kf.t, kf) &&
+      Array.isArray(point) && point.length === 2 &&
+      point[0] >= 0 && point[0] <= 68 && point[1] >= 0 && point[1] <= 105 &&
+      !/^(GK|G)$/i.test(String(player.role || player.autoRole || ''))
+    );
+  const defaultOpeningStarter = openingCandidates.find(({ player }) =>
+    /^(FWD|ST|CF|SS|W|LW|RW)$/i.test(String(player.role || player.autoRole || ''))
+  ) || openingCandidates[0];
+  const activeOpeningStarter = openingCandidates.find(({ id }) => id === openingStarterId)
+    || defaultOpeningStarter;
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10)), [useDate, setUseDate] = useState(false), [days, setDays] = useState(30), [q, setQ] = useState(''), [rows, setRows] = useState([]), [fid, setFid] = useState(''), [ist, setIst] = useState('');
   // A manual substitution must take one player currently on the pitch and
   // one player currently off it. Resolve safe defaults if the selected team
@@ -532,6 +550,56 @@ Return this shape (add your described narration events):
         </Section>
       </>}
       {tab === 'pr' && <>
+        <Section title="Insert an opening passing sequence">
+          <label>Possession team
+            <select value={openingSide} onChange={(event) => {
+              setOpeningSide(event.target.value);
+              setOpeningStarterId('');
+            }}>
+              <option value="A">Home · {D.teams.A.name}</option>
+              <option value="B">Away · {D.teams.B.name}</option>
+            </select>
+          </label>
+          <div className="f">
+            <label>Players in the passing group
+              <input type="number" min="2" max={Math.max(2, openingCandidates.length)}
+                value={Math.min(openingCount, Math.max(2, openingCandidates.length))}
+                onChange={(event) => setOpeningCount(Math.max(2, Math.min(
+                  openingCandidates.length || 2, Math.round(Number(event.target.value) || 2
+                ))))} />
+            </label>
+            <label>Number of passes
+              <input type="number" min="1" max="12" value={openingPassCount}
+                onChange={(event) => setOpeningPassCount(Math.max(1,
+                  Math.min(12, Math.round(Number(event.target.value) || 1))))} />
+            </label>
+          </div>
+          <label>Starting passer
+            <select value={activeOpeningStarter?.id || ''} onChange={(event) => setOpeningStarterId(event.target.value)}>
+              {openingCandidates.map(({ player, id, index }) => (
+                <option key={id} value={id}>{player.name || `Player ${index + 1}`} · {id} · {player.role || player.autoRole}</option>
+              ))}
+            </select>
+          </label>
+          <label>Participant positions
+            <select value={openingPositionStyle} onChange={(event) => setOpeningPositionStyle(event.target.value)}>
+              <option value="keep-current">Keep current positions</option>
+              <option value="role-blend">Random blend toward role positions</option>
+              <option value="half-opening">Use half-opening role positions</option>
+            </select>
+          </label>
+          <button className="pri" disabled={openingCandidates.length < 2 || !activeOpeningStarter}
+            onClick={() => onInsertOpening?.({
+              side: openingSide,
+              participantCount: openingCount,
+              passCount: openingPassCount,
+              starterId: activeOpeningStarter?.id,
+              positionStyle: openingPositionStyle
+            })}>
+            Insert after selected keyframe
+          </button>
+          <p className="hint">The selected team keeps possession. The chosen number of active teammates exchange the passes. Inserted after keyframe {sel + 1}; the current half and match minute are retained.</p>
+        </Section>
         <Section title="Insert a preset">
           <label>Preset
             <select value={presetId} onChange={(e) => setPresetId(e.target.value)}>
@@ -553,6 +621,13 @@ Return this shape (add your described narration events):
         </Section>
         {kf.preset &&         <Section title={`Selected group · ${PRESETS[kf.preset.id]?.label || kf.preset.id}`}>
           <p className="hint">{kf.preset.group} · {kf.preset.role}{kf.manual?.modified ? ' · contains a manual edit' : ''}</p>
+          <button className="pri" onClick={() => {
+            const participant = Object.keys(kf.preset.participants || {})[0];
+            setTab('kf');
+            setKfSub('players');
+            setSe(kf.actor || kf.hold || participant || null);
+          }}>Edit this keyframe manually</button>
+          <p className="hint">Drag a player on the pitch or edit their X/Y coordinates. Manual player positions are preserved when movement is re-simulated.</p>
           <label>Change preset type
             <select value={swapPresetId} onChange={(e) => setSwapPresetId(e.target.value)}>
               {PRESET_LIST.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
@@ -818,7 +893,13 @@ Return this shape (add your described narration events):
             value={kf[se[0]][+se.slice(1)][0]}
             onChange={(e) => K(f => {
               f[se[0]][+se.slice(1)][0] = +e.target.value;
-              f.manual = { modified: true, source: 'manual' };
+              const id = `${se[0]}${+se.slice(1)}`;
+              f.manual = {
+                ...(f.manual || {}),
+                modified: true,
+                source: 'manual',
+                players: [...new Set([...(f.manual?.players || []), id])]
+              };
             })}
           />
         </label>
@@ -831,7 +912,13 @@ Return this shape (add your described narration events):
             value={kf[se[0]][+se.slice(1)][1]}
             onChange={(e) => K(f => {
               f[se[0]][+se.slice(1)][1] = +e.target.value;
-              f.manual = { modified: true, source: 'manual' };
+              const id = `${se[0]}${+se.slice(1)}`;
+              f.manual = {
+                ...(f.manual || {}),
+                modified: true,
+                source: 'manual',
+                players: [...new Set([...(f.manual?.players || []), id])]
+              };
             })}
           />
         </label>

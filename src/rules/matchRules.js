@@ -5,7 +5,27 @@ const freezeDeep = (value) => {
 };
 
 export const matchRules = {
+  rulesVersion: 1,
+  tailSeconds: 1.2,
   replayLimit: { enabled: false, seconds: 60 }, // Optional cap; disabled means retain every moment.
+  goals: {
+    types: ['openPlay', 'penalty', 'ownGoal', 'freeKick', 'corner', 'header', 'longShot'],
+    presetByType: {
+      penalty: 'penalty',
+      freeKick: 'freeKick',
+      corner: 'corner',
+      longShot: 'longShot',
+      openPlay: ['buildUp', 'counter'],
+      header: ['corner', 'buildUp'],
+      ownGoal: ['buildUp']
+    },
+    minPassesBeforeShot: {
+      openPlay: 3, header: 3, ownGoal: 0, penalty: 0, freeKick: 0, corner: 0, longShot: 0
+    },
+    attackers: [2, 8],
+    defenders: [2, 8],
+    cameraMargin: 2.5
+  },
   timeline: {
     secondsPerMatchMinute: 1, // Stable match-clock mapping keeps full replays independent of the optional cap.
     halfTimeBreakSeconds: 0.5, // Small separation between the half-time marker and second-half kickoff.
@@ -57,6 +77,7 @@ export function validateMatchRules(rules = matchRules) {
   const nonNegative = (path, value) => {
     if (!Number.isFinite(value) || value < 0) errors.push(`${path} must be a non-negative number`);
   };
+  nonNegative('tailSeconds', rules.tailSeconds);
   nonNegative('replayLimit.seconds', rules.replayLimit?.seconds);
   nonNegative('timeline.halfTimeBreakSeconds', rules.timeline?.halfTimeBreakSeconds);
   nonNegative('timeline.betweenMomentsSeconds', rules.timeline?.betweenMomentsSeconds);
@@ -115,6 +136,19 @@ export function validateMatchRules(rules = matchRules) {
   if (!Number.isInteger(rules.seed)) errors.push('seed must be an integer');
   if (!rules.director?.model) errors.push('director.model is required');
   if (typeof rules.director?.notes !== 'string') errors.push('director.notes must be a string');
+  if (!Array.isArray(rules.goals?.types) ||
+      rules.goals.types.some((type) => typeof type !== 'string')) {
+    errors.push('goals.types must be an array of strings');
+  }
+  ['attackers', 'defenders'].forEach((key) => {
+    const range = rules.goals?.[key];
+    if (!Array.isArray(range) || range.length !== 2 ||
+        !range.every((value) => Number.isInteger(value) && value >= 0) ||
+        range[0] > range[1]) {
+      errors.push(`goals.${key} must be an ordered integer range`);
+    }
+  });
+  nonNegative('goals.cameraMargin', rules.goals?.cameraMargin);
   if (rules.quietPhase?.minSeconds > rules.quietPhase?.maxSeconds) {
     errors.push('quietPhase.maxSeconds must be greater than or equal to minSeconds');
   }

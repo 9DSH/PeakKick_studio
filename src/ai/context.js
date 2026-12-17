@@ -76,7 +76,7 @@ export function buildMatchContext(D) {
     timeBudget: {
       maximumSeconds: replayLimitEnabled ? replayLimitSeconds : null,
       lastFrameSeconds: replayLimitEnabled
-        ? replayLimitSeconds - matchRules.timeline.replayTailSeconds : null,
+        ? replayLimitSeconds - (matchRules.tailSeconds ?? matchRules.timeline.replayTailSeconds) : null,
       initialPassCount: Math.max(3, D.meta?.initialPassCount || 3)
     },
     phaseScript: ['lineupStart (deterministic)', 'kickoff', 'initial passes', 'API event build-up', 'event fact', 'idle sequence', 'half-time switch', 'full-time'],

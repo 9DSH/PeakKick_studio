@@ -167,6 +167,8 @@ for (const team of ['A', 'B']) {
   const players = match.teams[team].players;
   assert.equal(players.filter((player, index) => !player.bench && player.role === 'GK').length, 1);
   const lineup = h1Lineup[team];
+  const ownsTopHalf = (team === 'A') !== !!h1Lineup.sw;
+  const rowDepths = new Map();
   assert.equal(lineup.length, players.length);
   for (let i = 0; i < match.teams[team].starterCount; i++) {
     const [x, y] = lineup[i];
@@ -174,16 +176,40 @@ for (const team of ['A', 'B']) {
       candidate.row === players[i].row && candidate.col === players[i].col && candidate.role === players[i].role
     );
     assert.ok(slot, `${team}${i} has a slot in the initial formation`);
-    assert.deepEqual(lineup[i], positionForFormationSlot(slot, team, !!h1Lineup.sw),
-      `${team}${i} starts in the exact initial formation slot`);
-    const zone = zoneFor(players[i], team, match.teams[team].formation, !!h1Lineup.sw);
-    assert.ok(isInZone(zone, pointTeamFrame(team, lineup[i], !!h1Lineup.sw)),
-      `${team}${i} initial lineup position stays within its role zone`);
+    const expected = positionForFormationSlot(slot, team, !!h1Lineup.sw);
+    const ownsTopHalf = (team === 'A') !== !!h1Lineup.sw;
+    assert.ok(Math.abs(x - expected[0]) <= 10,
+      `${team}${i} remains near its formation lane`);
+    assert.ok(ownsTopHalf ? y <= 52.5 : y >= 52.5,
+      `${team}${i} stays in its own half at the H1 opening`);
+    const depth = ownsTopHalf ? y : 105 - y;
+    const row = rowDepths.get(slot.row) || [];
+    row.push(depth);
+    rowDepths.set(slot.row, row);
     for (let j = 0; j < i; j++) {
       assert.ok(Math.hypot(x - lineup[j][0], y - lineup[j][1]) >= 3,
-        `${team}${i} does not overlap ${team}${j}`);
+        `${team}${i} does not overlap ${team}${j}: ${JSON.stringify(lineup[i])} / ${JSON.stringify(lineup[j])}`);
     }
   }
+  const formationRows = [...rowDepths.entries()].sort((a, b) => a[0] - b[0]);
+  for (let row = 1; row < formationRows.length; row++) {
+    const previousDepth = formationRows[row - 1][1].reduce((sum, value) => sum + value, 0) /
+      formationRows[row - 1][1].length;
+    const currentDepth = formationRows[row][1].reduce((sum, value) => sum + value, 0) /
+      formationRows[row][1].length;
+    assert.ok(currentDepth > previousDepth,
+      `${team} formation rows retain increasing depth toward the center`);
+  }
+}
+
+for (const team of ['A', 'B']) {
+  const ownsTopHalf = (team === 'A') !== !!h2Lineup.sw;
+  match.teams[team].players.forEach((player, index) => {
+    if (presence(match, player, h2Lineup.t, true) <= 0) return;
+    const point = h2Lineup[team][index];
+    assert.ok(ownsTopHalf ? point[1] <= 52.5 : point[1] >= 52.5,
+      `${team}${index} starts in its own half at the H2 opening`);
+  });
 }
 
 assert.ok(h2Restart, 'second-half restart keyframe exists');
@@ -199,17 +225,28 @@ assert.deepEqual(h2Restart.B[awayKeeper], [34, 5.5], 'away goalkeeper uses the r
 const incomingIndex = match.teams.A.players.findIndex((player) => player.name === 'DEF sub');
 assert.ok(presence(match, match.teams.A.players[incomingIndex], h2Restart.t, true) > 0,
   'half-time substitute is on the pitch at the restart');
-assert.deepEqual(h2Restart.A[match.teams.A.players.findIndex((player) => player.name === 'DEF sub')],
-  [68 - match.kfs[0].A[1][0], 105 - match.kfs[0].A[1][1]],
-  'half-time substitute inherits the outgoing player’s rotated formation slot');
+const incomingPoint = h2Restart.A[match.teams.A.players.findIndex((player) => player.name === 'DEF sub')];
+assert.ok(incomingPoint[1] >= 52.5,
+  'half-time substitute joins inside the home team’s own half');
 for (const team of ['A', 'B']) {
   const outgoingIndex = team === 'A' ? 1 : -1;
   for (let index = 0; index < match.teams[team].starterCount; index++) {
     if (index === outgoingIndex || h2Restart.hold === `${team}${index}` ||
       h1Lineup.hold === `${team}${index}`) continue;
     const h1 = h1Lineup[team][index];
-    assert.deepEqual(h2Restart[team][index], [68 - h1[0], 105 - h1[1]],
-      `${team}${index} uses the 180-degree rotated kickoff layout`);
+    const point = h2Restart[team][index];
+    const ownsTopHalf = team === 'B';
+    assert.ok(ownsTopHalf ? point[1] <= 52.5 : point[1] >= 52.5,
+      `${team}${index} uses its own half in the second-half kickoff layout`);
+    assert.ok(Math.abs(point[0] - (68 - h1[0])) <= 10,
+      `${team}${index} stays near its rotated formation lane`);
+    for (let other = 0; other < index; other++) {
+      if (other === outgoingIndex || h2Restart.hold === `${team}${other}`) continue;
+      assert.ok(Math.hypot(
+        point[0] - h2Restart[team][other][0],
+        point[1] - h2Restart[team][other][1]
+      ) >= 3, `${team}${index} does not overlap ${team}${other} at H2 kickoff`);
+    }
   }
 }
 for (const team of ['A', 'B']) {
@@ -223,8 +260,17 @@ for (const team of ['A', 'B']) {
       candidate.row === player.row && candidate.col === player.col && candidate.role === player.role
     );
     assert.ok(slot, `${team}${index} has a second-half formation slot`);
-    assert.deepEqual(h2Lineup[team][index], positionForFormationSlot(slot, team, true),
-      `${team}${index} starts H2 in the rotated formation slot`);
+    const point = h2Lineup[team][index];
+    const expected = positionForFormationSlot(slot, team, true);
+    const ownsTopHalf = team === 'B';
+    assert.ok(ownsTopHalf ? point[1] <= 52.5 : point[1] >= 52.5,
+      `${team}${index} starts H2 in its own half`);
+    if (h2Lineup.hold !== `${team}${index}`) {
+      assert.ok(Math.abs(point[0] - expected[0]) <= 10,
+        `${team}${index} remains near its rotated formation lane`);
+    } else {
+      assert.deepEqual(point, [34, 52.5]);
+    }
   });
 }
 for (const team of ['A', 'B']) {

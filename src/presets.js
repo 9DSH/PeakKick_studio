@@ -32,6 +32,7 @@ const schemas = {
     lanes: p('object', {}),
     finishZone: p('enum', 'penalty-area', { enum: ['six-yard-box', 'penalty-area', 'outside-box'] }),
     finisher: p('player', ''),
+    assister: p('player', ''),
     shotTarget: p('enum', 'right-low', { enum: ['left-low', 'left-high', 'right-low', 'right-high'] }),
     outcome: p('enum', 'goal', { enum: ['goal', 'saved', 'wide', 'offside'] })
   },
@@ -55,6 +56,7 @@ const schemas = {
     disallowReason: p('text', ''),
     countsAsGoal: p('boolean', false, { ui: false }),
     scorer: p('player', ''),
+    assister: p('player', ''),
     outcome: p('enum', 'goal', { enum: ['goal', 'saved', 'wide', 'offside'] })
   },
   freeKick: {
@@ -253,7 +255,14 @@ function builder(definition, ctx, input, createStages) {
         .filter((player) => player.active && !stage.hidden?.includes(player.id))
         .map((player) => [player.id, true])
     ));
-    const metadata = { id: definition.id, group: state.group, params: structuredClone(params), role: stage.role, participants };
+    const metadata = {
+      id: definition.id,
+      group: state.group,
+      side: state.side,
+      params: structuredClone(params),
+      role: stage.role,
+      participants
+    };
     const frame = {
       id: ctx?.nextId == null ? index + 1 : ctx.nextId + index,
       t: +time.toFixed(2),
@@ -269,6 +278,8 @@ function builder(definition, ctx, input, createStages) {
       actor: stage.actor || stage.hold || null,
       movements,
       comment: { type: stage.type || 'info', text: stage.text || definition.label },
+      ...(stage.type === 'pass' ? { pass: true } : {}),
+      ...(stage.type === 'shot' || stage.type === 'goal' ? { shot: stage.type === 'shot' } : {}),
       preset: metadata
     };
     if (stage.goalFor) frame.goalFor = stage.goalFor;
@@ -370,7 +381,7 @@ function laneFor(params, player, side, order) {
   return /left|wide-left/.test(text) ? 'left' : /right|wide-right/.test(text) ? 'right' : 'center';
 }
 
-function goalPassPath(players, scorer, preferred, passCount = 3) {
+function goalPassPath(players, scorer, preferred, passCount = 3, assister = null) {
   const pool = [...new Set([...(preferred || []), ...(players || [])])]
     .filter((index) => Number.isInteger(index));
   if (!pool.includes(scorer)) return null;
@@ -384,6 +395,8 @@ function goalPassPath(players, scorer, preferred, passCount = 3) {
     let next;
     if (pass === count) {
       next = scorer;
+    } else if (pass === count - 1 && assister != null && pool.includes(assister) && assister !== scorer) {
+      next = assister;
     } else if (pass === count - 1) {
       next = alternatives.find((index) => index !== previous);
     } else {
@@ -549,11 +562,13 @@ function buildCounter(ctx, params) {
     if (sequence.length < 2) warnings.push('A counter needs at least two available attackers to create a pass sequence.');
     const finisher = namedFinisher != null && !state.rosters[attack][namedFinisher].goalkeeper
       ? namedFinisher : sequence.at(-1) ?? attackIds.at(-1) ?? 0;
+    const namedAssister = resolvePlayer(state.rosters[attack], p.assister, warnings, 'assister');
     if (!attackIds.includes(finisher)) attackIds.push(finisher);
     if (p.outcome === 'goal') {
       const activeIds = attackIds.filter((index) => state.rosters[attack][index]?.active);
       const path = goalPassPath(activeIds, finisher,
-        sequence.filter((index) => state.rosters[attack][index]?.active));
+        sequence.filter((index) => state.rosters[attack][index]?.active),
+        3, namedAssister);
       if (path) sequence = path;
       else warnings.push('A three-pass goal needs at least two active outfield attackers; fewer are available.');
     } else if (sequence.at(-1) !== finisher) {
@@ -644,6 +659,7 @@ function buildBuildUp(ctx, params) {
     let attackers = choosePlayers(state, p.attackers, warnings, 'Attackers', attack, ['FWD', 'MID', 'DEF']);
     const defenders = choosePlayers(state, p.defenders, warnings, 'Defenders', defense, ['DEF', 'MID', 'FWD']);
     const namedScorer = resolvePlayer(state.rosters[attack], p.scorer, warnings, 'scorer');
+    const namedAssister = resolvePlayer(state.rosters[attack], p.assister, warnings, 'assister');
     if (namedScorer != null && state.rosters[attack][namedScorer].goalkeeper) warnings.push('The goalkeeper cannot be the build-up scorer.');
     const scorer = namedScorer != null && !state.rosters[attack][namedScorer].goalkeeper
       ? namedScorer : attackers.at(-1) ?? 0;
@@ -672,7 +688,8 @@ function buildBuildUp(ctx, params) {
     const activeAttackers = attackers.filter((index) => state.rosters[attack][index]?.active);
     const holders = p.outcome === 'goal'
       ? goalPassPath(activeAttackers, scorer,
-        sequence.filter((index) => state.rosters[attack][index]?.active), p.passes)
+        sequence.filter((index) => state.rosters[attack][index]?.active), p.passes,
+        namedAssister)
       : null;
     if (p.outcome === 'goal' && !holders) {
       warnings.push('A three-pass goal needs at least two active outfield attackers; fewer are available.');

@@ -1,11 +1,13 @@
 import matchRules from '../rules/matchRules.js';
 import { eventHalf, parseMatchMinute } from '../timelineEngine.js';
+import { kickoffPlayerId } from './lineups.js';
 
 const MOMENT_TYPES = [
   'opening', 'kickoff', 'buildup', 'event', 'reaction', 'reset',
   'quiet', 'substitution', 'card', 'penalty', 'halftime', 'fulltime'
 ];
 const ACTION_TYPES = ['pass', 'run', 'cross', 'shot', 'save', 'take', 'tackle', 'celebrate'];
+const PRESET_IDS = ['buildUp', 'counter', 'corner', 'penalty', 'freeKick', 'longShot'];
 const TARGETS = new Set(['goal', 'space', 'box', 'ball', 'team', 'near-post', 'far-post']);
 
 export const MomentSchema = {
@@ -13,6 +15,9 @@ export const MomentSchema = {
   properties: {
     momentType: { type: 'string', enum: MOMENT_TYPES },
     side: { type: 'string', enum: ['A', 'B', 'neutral'] },
+    preset: { type: ['string', 'null'], enum: [...PRESET_IDS, null] },
+    attackers: { type: ['integer', 'null'], minimum: 2, maximum: 8 },
+    defenders: { type: ['integer', 'null'], minimum: 2, maximum: 8 },
     actions: {
       type: 'array',
       items: {
@@ -90,6 +95,17 @@ export function validateMomentScript(D, script, moment = {}, previousScript = nu
   if (moment.side && moment.side !== 'neutral' && script.side !== moment.side) {
     errors.push(`The moment belongs to side ${moment.side}.`);
   }
+  if (script.preset != null && !PRESET_IDS.includes(script.preset)) {
+    errors.push(`Unknown preset "${script.preset}".`);
+  }
+  if (script.attackers != null &&
+      (!Number.isInteger(script.attackers) || script.attackers < 2 || script.attackers > 8)) {
+    errors.push('Attackers must be an integer from 2 to 8.');
+  }
+  if (script.defenders != null &&
+      (!Number.isInteger(script.defenders) || script.defenders < 2 || script.defenders > 8)) {
+    errors.push('Defenders must be an integer from 2 to 8.');
+  }
   if (!Array.isArray(script.actions)) return [...errors, 'Director actions must be an array.'];
   const previousActions = previousScript?.script?.actions || previousScript?.actions || [];
   const previousAction = previousActions.at(-1);
@@ -158,6 +174,11 @@ export function validateMomentScript(D, script, moment = {}, previousScript = nu
   });
 
   const event = moment.event;
+  if ((moment.momentType === 'opening' || moment.momentType === 'kickoff') &&
+      moment.kickoffHolder &&
+      script.actions[0]?.from !== moment.kickoffHolder) {
+    errors.push(`The opening pass must start with kickoff player ${moment.kickoffHolder}.`);
+  }
   if (event?.kind === 'goal') {
     const expectedOutcome = event.outcome || 'goal';
     if (script.outcome !== expectedOutcome) {
@@ -172,6 +193,20 @@ export function validateMomentScript(D, script, moment = {}, previousScript = nu
       action.type === 'pass' && action.to === event.assister
     )) {
       errors.push(`The action sequence must include API assister ${event.assister}.`);
+    }
+    if (!event.ownGoal && !event.penalty) {
+      const shotIndex = script.actions.findIndex((action) => action.type === 'shot');
+      const preShotPasses = shotIndex < 0 ? [] : script.actions.slice(0, shotIndex)
+        .filter((action) => action.type === 'pass');
+      if (preShotPasses.length < matchRules.goals.minPassesBeforeShot.openPlay) {
+        errors.push('An open-play goal needs at least three passes before the shot.');
+      }
+      if (event.assister) {
+        const lastPass = preShotPasses.at(-1);
+        if (!lastPass || lastPass.from !== event.assister) {
+          errors.push(`The API assister ${event.assister} must make the last pass.`);
+        }
+      }
     }
   } else if (event && script.outcome !== (event.outcome || event.kind)) {
     errors.push(`Outcome must match the PitchAPI event "${event.outcome || event.kind}".`);
@@ -209,10 +244,19 @@ function fallbackScript(D, moment) {
   const sequence = sequenceRefs.map((ref) => playerIdOnSide(D, side, ref, moment)).filter(Boolean);
   const scorer = event?.player && !event.ownGoal ? playerIdOnSide(D, side, event.player, moment) : null;
   const assister = event?.assister ? playerIdOnSide(D, side, event.assister, moment) : null;
-  const first = players[0]?.id || null;
+  const first = moment.kickoffHolder ||
+    (moment.momentType === 'opening' ? kickoffPlayerId(D, side) : null) ||
+    players[0]?.id || null;
+  const preset = moment.event?.kind === 'goal'
+    ? moment.event.penalty ? 'penalty' : 'buildUp'
+    : moment.narration?.preset || null;
+  const attackers = moment.event?.kind === 'goal'
+    ? Math.max(3, Math.min(8, players.length || 3)) : null;
+  const defenders = moment.event?.kind === 'goal'
+    ? Math.max(2, Math.min(8, (D.teams?.[side === 'A' ? 'B' : 'A']?.players || []).length)) : null;
 
   if (moment.momentType === 'opening' || moment.momentType === 'kickoff') {
-    const count = Math.max(3, Number(moment.passCount) || 3);
+    const count = Math.max(1, Number(moment.passCount) || 3);
     let from = first;
     for (let index = 0; index < count && players.length > 1; index++) {
       const receiver = players[(index + 1) % players.length].id;
@@ -244,17 +288,28 @@ function fallbackScript(D, moment) {
     }
   } else if (event?.kind === 'goal') {
     const finisher = scorer || players.at(-1)?.id || first;
-    const receivers = [...new Set([...sequence, ...(assister ? [assister] : []), ...(finisher ? [finisher] : [])])]
-      .filter((id) => id !== first);
     let from = first;
-    for (const receiver of receivers.slice(0, 3)) {
-      if (from && from !== receiver) {
-        actions.push({ type: 'pass', from, to: receiver, lane: narration?.lane || 'center', tempo: narration?.tempo || 'normal' });
-        from = receiver;
-      }
+    const available = players.map(({ id }) => id).filter((id) => id !== finisher);
+    const intermediates = [...new Set([
+      ...sequence,
+      ...available
+    ])].filter((id) => id && id !== first && id !== finisher && id !== assister).slice(0, 2);
+    for (const receiver of intermediates) {
+      actions.push({ type: 'pass', from, to: receiver, lane: narration?.lane || 'center', tempo: narration?.tempo || 'normal' });
+      from = receiver;
     }
-    if (finisher && from !== finisher) {
-      actions.push({ type: 'pass', from: from || first, to: finisher, lane: narration?.lane || 'center', tempo: narration?.tempo || 'fast' });
+    while (actions.filter((action) => action.type === 'pass').length < 2) {
+      const receiver = available.find((id) => id !== from);
+      if (!receiver) break;
+      actions.push({ type: 'pass', from, to: receiver, lane: narration?.lane || 'center', tempo: narration?.tempo || 'normal' });
+      from = receiver;
+    }
+    if (assister && assister !== finisher) {
+      actions.push({ type: 'pass', from, to: assister, lane: narration?.lane || 'center', tempo: narration?.tempo || 'normal' });
+      from = assister;
+    }
+    if (finisher) {
+      actions.push({ type: 'pass', from, to: finisher, lane: narration?.lane || 'center', tempo: narration?.tempo || 'fast' });
     }
     if (finisher) actions.push({ type: 'shot', from: finisher, to: 'goal', lane: narration?.lane || 'center', tempo: narration?.tempo || 'fast' });
   } else if (narration && players.length > 1) {
@@ -274,6 +329,9 @@ function fallbackScript(D, moment) {
     momentType: moment.momentType,
     side: moment.side,
     actions,
+    preset,
+    attackers,
+    defenders,
     outcome: event ? event.outcome || event.kind : narration?.params?.outcome || null
   };
 }
@@ -300,6 +358,10 @@ export function directorCacheKey(D, model = D.meta?.ai?.model || matchRules.dire
   const source = JSON.stringify({
     match: D.match,
     model,
+    rulesVersion: matchRules.rulesVersion,
+    initialPassCount: D.meta?.initialPassCount ?? 3,
+    initialSequenceSeconds: D.meta?.initialSequenceSeconds ?? 3,
+    idleSequenceSeconds: D.meta?.idleSequenceSeconds ?? 3,
     teams: ['A', 'B'].map((team) => ({
       name: D.teams?.[team]?.name,
       formation: D.teams?.[team]?.formation,

@@ -1,7 +1,6 @@
 import { fieldForAttacker } from '../orientation.js';
 import { isInZone, pointTeamFrame, zoneFor } from '../roleZones.js';
 import { EVENT_TYPES } from '../engine.js';
-import { formationSlots, positionForFormationSlot } from '../simulation.js';
 import matchRules, { roleSpeed } from '../rules/matchRules.js';
 import { eventHalf, isHalfTimeSubstitution, parseMatchMinute } from '../timelineEngine.js';
 
@@ -30,12 +29,51 @@ export function validateChunk(D, frames, options = {}) {
     if (frame.actor && !playerExists(D, frame.actor)) push('player-id', frame, 'Unknown actor id.', { id: frame.actor });
     if (frame.hold && !playerExists(D, frame.hold)) push('player-id', frame, 'Unknown holder id.', { id: frame.hold });
     if (frame.hold && frame.ball) push('ball', frame, 'Frame must specify hold or ball, not both.');
-    if (frame.comment?.type && !EVENT_TYPES.includes(frame.comment.type)) push('event-type', frame, 'Unknown comment type.');
+    if (frame.comment?.type && !frame.preset &&
+        !EVENT_TYPES.includes(frame.comment.type)) {
+      push('event-type', frame, 'Unknown comment type.');
+    }
     if (frame.goalFor && frame.actor !== (frame.scorer || frame.actor)) push('goal-scorer', frame, 'Goal actor must be the API scorer.');
-    if (frame.attackingSide && frame.field !== fieldForAttacker(frame.attackingSide, frame.sw)) push('field-rule', frame, 'Attacking event camera field does not match the attacker.');
+    if (frame.attackingSide && frame.field !== 'full' &&
+        frame.field !== fieldForAttacker(frame.attackingSide, frame.sw)) {
+      push('field-rule', frame, 'Attacking event camera field does not match the attacker.');
+    }
+    if (frame.preset?.tactical) {
+      const side = frame.preset.side || frame.attackingSide;
+      const expectedField = side ? fieldForAttacker(side, frame.sw) : null;
+      if (!expectedField || frame.field !== expectedField) {
+        push('goal-preset-camera', frame,
+          'A tactical goal preset must stay in the defending-goal camera.');
+      }
+      const participants = Object.keys(frame.preset.participants || {});
+      if (participants.length > 10) {
+        push('goal-preset-participants', frame,
+          'A tactical goal preset may show at most ten acting players.');
+      }
+      const visibleY = frame.field === 'away' ? [52.5, 105] : [0, 52.5];
+      participants.forEach((id) => {
+        const point = frame[id[0]]?.[Number(id.slice(1))];
+        if (point && (point[1] < visibleY[0] || point[1] > visibleY[1])) {
+          push('goal-preset-visibility', frame,
+            `${id} is outside the defending-goal camera.`, { id });
+        }
+      });
+    }
     if (frame.comment?.type === 'pass' || frame.pass) passesSinceShot++;
     if (frame.comment?.type === 'shot' || frame.shot) {
-      if (frame.goalFor && passesSinceShot < 3) push('goal-passes', frame, 'Goal sequence needs at least three completed passes before the shot.');
+      let goalPassCount = passesSinceShot;
+      if (frame.goalFor && frame.preset?.group) {
+        goalPassCount = combined.filter((candidate) =>
+          candidate.preset?.group === frame.preset.group &&
+          (candidate.pass || candidate.comment?.type === 'pass')
+        ).length;
+      }
+      if (frame.goalFor &&
+          frame.preset?.id !== 'penalty' &&
+          frame.momentType !== 'penalty' &&
+          goalPassCount < 3) {
+        push('goal-passes', frame, 'Goal sequence needs at least three completed passes before the shot.');
+      }
       passesSinceShot = 0;
     }
     ['A', 'B'].forEach((team) => {
@@ -43,6 +81,7 @@ export function validateChunk(D, frames, options = {}) {
         const id = `${team}${playerIndex}`;
         const point = frame[team]?.[playerIndex] || frame.mv?.[id];
         if (!point) return;
+        if (frame.hidden?.includes(id)) return;
         const joinFrame = player.join != null && player.join !== 'never' && player.join !== ''
           ? Number(player.join) : null;
         const leaveFrame = player.leave != null && player.leave !== ''
@@ -63,17 +102,24 @@ export function validateChunk(D, frames, options = {}) {
           if (!goalEvent || ![goalEvent.player, goalEvent.scorer, goalEvent.assister].includes(id)) {
             push('zone-exemption', frame, `${id} is not an API-confirmed goal participant.`, { id });
           }
-          return;
+          if (!frame.preset?.tactical) return;
         }
-        if (frame.zoneExempt?.[id] === 'scripted action') return;
-        const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
-        if (frame.zoneExempt?.[id] !== 'role-zone transition' &&
-            !isInZone(zone, pointTeamFrame(team, point, !!frame.sw))) {
-          push('zone', frame, `${id} is outside its role zone.`, { id });
+        const presetParticipant = !!frame.preset?.participants?.[id];
+        if (presetParticipant && !frame.preset?.tactical) return;
+        if (frame.zoneExempt?.[id] === 'scripted action' && !frame.preset?.tactical) return;
+        if (['half-time gather', 'kickoff lineup'].includes(frame.zoneExempt?.[id])) return;
+        if (!presetParticipant) {
+          const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
+          if (frame.zoneExempt?.[id] !== 'role-zone transition' &&
+              !isInZone(zone, pointTeamFrame(team, point, !!frame.sw))) {
+            push('zone', frame, `${id} is outside its role zone.`, { id });
+          }
         }
         const previous = combined[index - 1];
         const previousPoint = previous?.[team]?.[playerIndex] || previous?.mv?.[id];
         const elapsed = frame.t - (previous?.t ?? frame.t);
+        if ((frame.preset?.participants?.[id] && !frame.preset?.tactical) ||
+            (previous?.preset?.participants?.[id] && !previous.preset?.tactical)) return;
         if (previousPoint && elapsed > 0 && !frame.instant && !previous.instant &&
             !frame.subs?.some((sub) => sub.i === id || sub.o === id)) {
           const speed = Math.hypot(point[0] - previousPoint[0], point[1] - previousPoint[1]) / elapsed;
@@ -101,33 +147,33 @@ export function validateChunk(D, frames, options = {}) {
       continue;
     }
     if (opening.field !== 'full') push('lineup-start', opening, 'lineupStart must use field="full".');
-    const slots = ['A', 'B'].flatMap((team) =>
-      (D.teams[team]?.players || []).map((player, index) => {
-        const formation = D.teams[team].formation;
-        const slot = formationSlots(formation).find((entry) =>
-          entry.row === Number(player.row) && entry.col === Number(player.col)
-        );
+    ['A', 'B'].forEach((team) => (D.teams[team]?.players || []).forEach((player, index) => {
       const joinedAt = player.join != null && player.join !== 'never' ? Number(player.join) : null;
       const leftAt = player.leave != null ? Number(player.leave) : null;
       const joined = Number.isFinite(joinedAt)
         ? opening.id >= joinedAt : player.join !== 'never' && !player.bench;
       const left = Number.isFinite(leftAt) && opening.id >= leftAt;
-      if (!slot || left || !joined) return null;
-        return { team, index, expected: positionForFormationSlot(slot, team, half === 2) };
-      }).filter(Boolean)
-    );
-    slots.forEach(({ team, index, expected }) => {
-      const actual = opening[team]?.[index];
-      if (!actual || Math.hypot(actual[0] - expected[0], actual[1] - expected[1]) > 0.01) {
-        push('lineup-slot', opening, `${team}${index} is not on its deterministic formation slot.`, { id: `${team}${index}` });
+      if (left || !joined) return;
+      const point = opening[team]?.[index];
+      const ownsTopHalf = (team === 'A') !== (half === 2);
+      if (!point || (ownsTopHalf ? point[1] > 52.5 : point[1] < 52.5)) {
+        push('lineup-half', opening, `${team}${index} is outside its own half.`, { id: `${team}${index}` });
       }
-    });
+    }));
+    if (/^[AB]\d+$/.test(opening.hold || '')) {
+      const holderPoint = opening[opening.hold[0]]?.[Number(opening.hold.slice(1))];
+      if (!holderPoint || Math.hypot(holderPoint[0] - 34, holderPoint[1] - 52.5) > 0.01) {
+        push('kickoff-position', opening, 'The kickoff player is not at the center circle.', {
+          id: opening.hold
+        });
+      }
+    }
     const openingPasses = combined.filter((frame) =>
       (frame.half || (frame.sw ? 2 : 1)) === half &&
       frame.t > opening.t && frame.t <= opening.t + (Number(D.meta?.initialSequenceSeconds) || 3) &&
       (frame.pass || frame.comment?.type === 'pass')
     );
-    if (openingPasses.length < expectedPasses) {
+    if (openingPasses.length !== expectedPasses) {
       push('initial-passes', opening, `Half ${half} has ${openingPasses.length} initial passes; ${expectedPasses} are required.`, { half });
     }
     }

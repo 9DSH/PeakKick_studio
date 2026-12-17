@@ -119,53 +119,166 @@ export function applyReplayLimit(project, options = {}) {
   }
 
   const kfs = [...(project.kfs || [])];
-  const groups = collectMoments(kfs);
-  const selected = new Set(groups.map((group) => group.key));
-  const tailSeconds = matchRules.timeline.replayTailSeconds;
-  const gapSeconds = matchRules.timeline.betweenMomentsSeconds;
+  const tailSeconds = matchRules.tailSeconds ?? matchRules.timeline.replayTailSeconds;
+  const originalLength = +(kfs.at(-1)?.t || 0) + tailSeconds;
+  const actions = [];
   const dropped = [];
-  const originalLength = (kfs.at(-1)?.t || 0) + tailSeconds;
+  let working = kfs.map((frame) => structuredClone(frame));
 
-  if (originalLength > maxSeconds) {
-    const mandatory = groups.filter((group) => group.protected || group.goal);
-    const goalsAloneDoNotFit = compactedLength(
-      groups, new Set(groups.filter((group) => group.goal).map((group) => group.key)),
-      gapSeconds, tailSeconds
-    ) > maxSeconds;
-    const candidates = groups
-      .filter((group) => !group.protected && !group.goal)
-      .sort((a, b) => a.priority - b.priority || b.start - a.start);
-
-    while (compactedLength(groups, selected, gapSeconds, tailSeconds) > maxSeconds &&
-        candidates.length) {
-      const group = candidates.shift();
-      selected.delete(group.key);
-      dropped.push(droppedMoment(group));
+  if (enabled && +(working.at(-1)?.t || 0) + tailSeconds > maxSeconds) {
+    // 1. Shorten idle groups before touching event or protected moments.
+    const idleFrames = working.filter((frame) =>
+      (frame.idle || frame.momentType === 'idle' || frame.momentType === 'quiet') &&
+      !frame.manual?.keyframeLocked && !frame.manual?.momentLocked && !frame.manual?.players?.length);
+    if (idleFrames.length) {
+      const byMoment = new Map();
+      idleFrames.forEach((frame) => {
+        const key = frame.momentId || `idle-${frame.id}`;
+        if (!byMoment.has(key)) byMoment.set(key, []);
+        byMoment.get(key).push(frame);
+      });
+      byMoment.forEach((frames) => {
+        if (frames.length < 2) return;
+        const start = Math.min(...frames.map((frame) => frame.t));
+        frames.sort((a, b) => a.t - b.t);
+        frames.forEach((frame, index) => {
+          frame.t = +(start + index * 0.5).toFixed(3);
+        });
+      });
+      working.sort((a, b) => a.t - b.t || a.id - b.id);
+      actions.push('idle keyframes shortened');
     }
 
-    const selectedLength = compactedLength(groups, selected, gapSeconds, tailSeconds);
-    if (dropped.length && selectedLength < originalLength) {
-      retimeGroups(kfs, groups, selected, gapSeconds);
+    // 2. Close dead gaps by compacting whole moments.
+    const groups = collectMoments(working);
+    const selected = new Set(groups.map((group) => group.key));
+    let cursor = 0;
+    groups.forEach((group, index) => {
+      const duration = Math.max(0, group.end - group.start);
+      const start = index === 0 ? 0 : cursor + matchRules.timeline.betweenMomentsSeconds;
+      const offset = start - group.start;
+      group.frames.forEach((frame) => {
+        frame.t = +(Number(frame.t) + offset).toFixed(3);
+      });
+      cursor = start + duration;
+    });
+    working.sort((a, b) => a.t - b.t || a.id - b.id);
+    if (+(working.at(-1)?.t || 0) + tailSeconds <= maxSeconds) {
+      actions.push('dead gaps closed');
+    } else {
+      actions.push('dead gaps closed');
     }
-    project.kfs = kfs.filter((frame) => selected.has(frame.momentId));
-    project.kfs.sort((a, b) => a.t - b.t || a.id - b.id);
-    project.meta.replayLimit = {
-      enabled: true, seconds: maxSeconds, dropped,
-      replayLength: project.kfs.at(-1)?.t || 0,
-      goalsKept: groups.filter((group) => group.goal && selected.has(group.key)).length,
-      goalsAloneDoNotFit,
-      overLimit: selectedLength > maxSeconds
-    };
-    return project;
+
+    // 3. Remove idle keyframes that are no longer needed.
+    if (+(working.at(-1)?.t || 0) + tailSeconds > maxSeconds) {
+      const removableIdle = working.filter((frame) =>
+        (frame.idle || frame.momentType === 'idle' || frame.momentType === 'quiet') &&
+        !frame.manual?.keyframeLocked && !frame.manual?.momentLocked && !frame.manual?.players?.length);
+      if (removableIdle.length) {
+        const removedIds = new Set(removableIdle.map((frame) => frame.id));
+        const remaining = working.filter((frame) => !removedIds.has(frame.id));
+        if (remaining.length) {
+          working = remaining;
+          retimeGroups(working, collectMoments(working),
+            new Set(collectMoments(working).map((group) => group.key)),
+            matchRules.timeline.betweenMomentsSeconds);
+          actions.push('idle keyframes removed');
+          dropped.push(...removableIdle.map(droppedMomentForFrame));
+        }
+      }
+    }
+
+    // 4. Drop low-priority whole moments, never protected moments or goals.
+    if (+(working.at(-1)?.t || 0) + tailSeconds > maxSeconds) {
+      const groups = collectMoments(working);
+      const selected = new Set(groups.map((group) => group.key));
+      const candidates = groups
+        .filter((group) => !group.protected && !group.goal &&
+          !group.frames.some((frame) =>
+            frame.manual?.keyframeLocked || frame.manual?.momentLocked || frame.manual?.players?.length))
+        .sort((a, b) => a.priority - b.priority || b.start - a.start);
+      for (const group of candidates) {
+        if (+(working.at(-1)?.t || 0) + tailSeconds <= maxSeconds) break;
+        selected.delete(group.key);
+        dropped.push(droppedMoment(group));
+        working = working.filter((frame) => selected.has(frame.momentId));
+        retimeGroups(working, collectMoments(working),
+          new Set(collectMoments(working).map((group) => group.key)),
+          matchRules.timeline.betweenMomentsSeconds);
+      }
+    }
   }
 
+  working.sort((a, b) => a.t - b.t || a.id - b.id);
+  const removedIds = new Set(kfs.filter((frame) =>
+    !working.some((kept) => kept.id === frame.id)
+  ).map((frame) => frame.id));
+  if (removedIds.size) {
+    const remainingIds = working.map((frame) => frame.id).sort((a, b) => a - b);
+    ['A', 'B'].forEach((team) => {
+      (project.teams?.[team]?.players || []).forEach((player) => {
+        if (removedIds.has(player.join)) {
+          player.join = remainingIds.find((id) => id >= player.join) || remainingIds.at(-1) || null;
+        }
+        if (removedIds.has(player.leave)) {
+          player.leave = remainingIds.find((id) => id >= player.leave) || remainingIds.at(-1) || null;
+        }
+      });
+    });
+  }
+
+  project.kfs = working;
+  recomputeMovementDurations(project);
+  const newLength = +(working.at(-1)?.t || 0) + tailSeconds;
+  const originalGroups = collectMoments(kfs);
+  const goalsAloneDoNotFit = compactedLength(
+    originalGroups,
+    new Set(originalGroups.filter((group) => group.goal).map((group) => group.key)),
+    matchRules.timeline.betweenMomentsSeconds,
+    tailSeconds
+  ) > maxSeconds;
   project.meta.replayLimit = {
-    enabled: true, seconds: maxSeconds, dropped: [],
-    replayLength: kfs.at(-1)?.t || 0,
-    goalsKept: groups.filter((group) => group.goal).length,
-    goalsAloneDoNotFit: false, overLimit: false
+    enabled,
+    seconds: maxSeconds,
+    dropped,
+    replayLength: +(working.at(-1)?.t || 0),
+    oldLength: originalLength,
+    newLength,
+    actions,
+    goalsAloneDoNotFit,
+    overLimit: newLength > maxSeconds
   };
   return project;
+}
+
+function droppedMomentForFrame(frame) {
+  return {
+    id: frame.momentId || `frame:${frame.id}`,
+    eventId: frame.evId || null,
+    minute: frame.minute ?? null,
+    type: frame.comment?.type || frame.momentType || frame.ev || 'idle',
+    text: frame.comment?.text || ''
+  };
+}
+
+export function recomputeMovementDurations(project) {
+  if (!project || !Array.isArray(project.kfs)) return project;
+  project.kfs.forEach((frame, index) => {
+    const previous = index > 0 ? project.kfs[index - 1] : null;
+    const elapsed = previous
+      ? Math.max(0.05, Number(frame.t) - Number(previous.t))
+      : 0;
+    Object.values(frame.movements || {}).forEach((movement) => {
+      if (movement && typeof movement === 'object') {
+        movement.duration = elapsed > 0 ? +elapsed.toFixed(3) : movement.duration;
+      }
+    });
+  });
+  return project;
+}
+
+export function fitProjectTo60(project) {
+  return applyReplayLimit(project, { enabled: true, seconds: 60 });
 }
 
 export function priorityReport(project) {

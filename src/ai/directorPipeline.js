@@ -8,7 +8,7 @@ import {
   MomentBatchSchema,
   validateMomentScript
 } from './director.js';
-import { deterministicLineupStart } from './lineups.js';
+import { deterministicLineupStart, kickoffPlayerId } from './lineups.js';
 import { writeDirectorKeyframes } from './keyframeWriter.js';
 import { validateProject } from './validate.js';
 import { applyReplayLimit } from '../timelineEngine.js';
@@ -44,8 +44,8 @@ export function buildDirectorMoments(D) {
       : secondHalfStart + Math.max(0, elapsed - 45) * secondsPerMinute;
   };
   const moments = [
-    { key: 'opening-1', momentType: 'opening', side: 'A', half: 1, minute: 0, time: 0, passCount: Math.max(3, Number(D.meta?.initialPassCount) || 3) },
-    { key: 'opening-2', momentType: 'opening', side: 'B', half: 2, minute: 45, time: secondHalfStart, passCount: Math.max(3, Number(D.meta?.initialPassCount) || 3) }
+    { key: 'opening-1', momentType: 'opening', side: 'A', half: 1, minute: 0, time: 0, passCount: Math.max(3, Number(D.meta?.initialPassCount) || 3), kickoffHolder: kickoffPlayerId(D, 'A') },
+    { key: 'opening-2', momentType: 'opening', side: 'B', half: 2, minute: 45, time: secondHalfStart, passCount: Math.max(3, Number(D.meta?.initialPassCount) || 3), kickoffHolder: kickoffPlayerId(D, 'B') }
   ];
 
   events.forEach((event, index) => {
@@ -81,35 +81,7 @@ export function buildDirectorMoments(D) {
     }
   });
   const ordered = moments.sort((a, b) => a.time - b.time);
-  const quietMoments = [];
-  for (const half of [1, 2]) {
-    const halfMoments = ordered.filter((moment) => moment.half === half)
-      .filter((moment) => moment.momentType !== 'opening');
-    const startTime = half === 1 ? 0 : secondHalfStart;
-    const endingTime = half === 1
-      ? halfTimeTime
-      : secondHalfStart + (Math.max(90, ...events.filter((event) => eventHalf(event) === 2)
-        .map((event) => parseMatchMinute(event.m).elapsed)) - 45) * secondsPerMinute;
-    let previous = { time: startTime, half, side: half === 1 ? 'A' : 'B' };
-    for (const next of [...halfMoments, { time: endingTime, half }]) {
-      for (let time = previous.time + matchRules.quietPhase.minSeconds;
-        time + matchRules.quietPhase.minSeconds <= next.time;
-        time += matchRules.quietPhase.maxSeconds) {
-        const side = previous.event?.kind === 'goal' && previous.event.outcome === 'goal'
-          ? previous.side === 'A' ? 'B' : 'A'
-          : previous.side === 'neutral' ? half === 1 ? 'A' : 'B' : previous.side;
-        const minute = half === 1
-          ? time / secondsPerMinute
-          : 45 + (time - secondHalfStart) / secondsPerMinute;
-        quietMoments.push({
-          key: `quiet-${half}-${Math.round(time * 1000)}`,
-          momentType: 'quiet', side, half, minute, time, passCount: 3
-        });
-      }
-      previous = next;
-    }
-  }
-  return [...ordered, ...quietMoments].sort((a, b) => a.time - b.time);
+  return ordered;
 }
 
 function endingPossession(script) {
@@ -151,6 +123,7 @@ function makePrompt(D, context, moments, previousScripts, validationErrors = [])
       side: moment.side,
       half: moment.half,
       minute: moment.minute,
+      kickoffHolder: moment.kickoffHolder || null,
       activePlayers: ['A', 'B'].flatMap((team) =>
         D.teams[team].players.map((_, index) => `${team}${index}`)
           .filter((id) => isActivePlayer(D, id, moment))
@@ -187,7 +160,7 @@ function validateBatch(D, scripts, moments, previousScripts = []) {
     if (moments[index].momentType === 'opening') {
       const requiredPasses = moments[index].passCount || 3;
       const passes = script.actions.filter((action) => action.type === 'pass').length;
-      if (passes < requiredPasses) errors[index].push(`Opening requires at least ${requiredPasses} completed passes.`);
+      if (passes !== requiredPasses) errors[index].push(`Opening requires exactly ${requiredPasses} completed passes.`);
     }
     if (moments[index].momentType === 'quiet' &&
       script.actions.filter((action) => action.type === 'pass').length < 3) {
@@ -456,7 +429,18 @@ export function rebuildDirectorTimelineFromCache(D) {
   ));
   let generatedFallbacks = 0;
   const scripts = moments.map((moment) => {
-    if (cachedByKey.has(moment.key)) return cachedByKey.get(moment.key);
+    if (cachedByKey.has(moment.key)) {
+      const cachedScript = cachedByKey.get(moment.key);
+      if (moment.momentType === 'opening') {
+        const required = Math.max(1, Number(project.meta?.initialPassCount) || 3);
+        const passes = cachedScript?.actions?.filter((action) =>
+          action.type === 'pass' || action.type === 'cross'
+        ).length || 0;
+        if (passes === required) return cachedScript;
+      } else {
+        return cachedScript;
+      }
+    }
     generatedFallbacks++;
     const script = buildRuleDirectorScripts(project, [moment])[0];
     cachedByKey.set(moment.key, script);

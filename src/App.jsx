@@ -39,6 +39,8 @@ import { applyMovementEngine } from './movementEngine.js';
 import { auditProject } from './simulationAudit.js';
 import matchRules, { describePlayerRule } from './rules/matchRules.js';
 import { deleteProject, loadProject, saveProject } from './projectStorage.js';
+import { fitProjectTo60 } from './timelineEngine.js';
+import { buildManualOpeningSequence } from './openingSequence.js';
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
 
 export default function App() {
@@ -78,6 +80,7 @@ export default function App() {
   const [aiProgress, setAiProgress] = useState(null);
   const [aiGenerating, setAiGenerating] = useState(false);
   const [previousRun, setPreviousRun] = useState(null);
+  const [fitUndo, setFitUndo] = useState(null);
   const aiAbort = useRef(null);
 
   const cv = useRef();
@@ -85,7 +88,7 @@ export default function App() {
   const pb = useRef({ on: false, t0: 0, hold: 0, cb: null });
   const playGeneration = useRef(0);
 
-  const tot = D.kfs.at(-1).t + 1.2;
+  const tot = D.kfs.at(-1).t + (matchRules.tailSeconds ?? matchRules.timeline.replayTailSeconds);
 
   useEffect(() => {
     let active = true;
@@ -925,6 +928,37 @@ export default function App() {
     setMsg(`Inserted ${presetId} preset and a formation reset keyframe.${built.warnings.length ? ` ${built.warnings.join(' ')}` : ''}`);
   };
 
+  const insertOpeningSequence = (options) => {
+    try {
+      const { frames, duration, participants } = buildManualOpeningSequence(D, {
+        ...options,
+        anchorIndex: sel,
+        firstId: newId(D)
+      });
+      const next = structuredClone(D);
+      next.kfs.splice(sel + 1, 0, ...frames);
+      for (let index = sel + 1 + frames.length; index < next.kfs.length; index++) {
+        next.kfs[index].t = +(next.kfs[index].t + duration).toFixed(3);
+        const previous = next.kfs[index - 1];
+        Object.entries(next.kfs[index].movements || {}).forEach(([id, movement]) => {
+          if (movement.type === 'benchEntry' || movement.type === 'benchExit') return;
+          movement.duration = +Math.max(0.05, next.kfs[index].t - previous.t).toFixed(3);
+        });
+      }
+      applyMovementEngine(next, {
+        dt: next.meta?.rules?.tickSeconds ?? matchRules.tickSeconds,
+        seed: next.meta?.rules?.seed ?? matchRules.seed,
+        trace: true
+      });
+      setD(next);
+      setSel(sel + frames.length);
+      setMode('kf');
+      setMsg(`Inserted ${options.passCount} manual passes for ${participants.join(', ')} after keyframe ${sel + 1}.`);
+    } catch (error) {
+      setMsg(`Could not insert opening sequence: ${error.message}`);
+    }
+  };
+
   const regeneratePreset = (group, editedParams) => {
     const oldFrames = D.kfs.filter((frame) => frame.preset?.group === group);
     if (!oldFrames.length) return setMsg('The selected preset group no longer exists.');
@@ -1106,6 +1140,34 @@ export default function App() {
     setMsg(`Re-simulated with current rules. ${afterAudit.rules.filter((rule) => !rule.pass).length} audit issue(s).`);
   };
 
+  const fitTo60 = () => {
+    const before = structuredClone(D);
+    const next = fitProjectTo60(structuredClone(D));
+    applyMovementEngine(next, {
+      dt: next.meta?.rules?.tickSeconds ?? matchRules.tickSeconds,
+      seed: next.meta?.rules?.seed ?? matchRules.seed,
+      trace: true
+    });
+    setFitUndo(before);
+    setD(next);
+    const report = next.meta?.replayLimit || {};
+    const oldLength = Number(report.oldLength ?? before.kfs.at(-1)?.t ?? 0).toFixed(1);
+    const newLength = Number(report.newLength ?? next.kfs.at(-1)?.t ?? 0).toFixed(1);
+    const dropped = report.dropped?.length
+      ? `Dropped: ${report.dropped.map((item) => item.id).join(', ')}.`
+      : 'Nothing dropped.';
+    setMsg(`Fit to 60 s: ${oldLength}s -> ${newLength}s. ${dropped} ${
+      report.overLimit ? 'Required moments could not fit under 60 s.' : 'Undo is available.'
+    }`);
+  };
+
+  const undoFitTo60 = () => {
+    if (!fitUndo) return;
+    setD(structuredClone(fitUndo));
+    setFitUndo(null);
+    setMsg('Fit to 60 s undone.');
+  };
+
   const regenerateMoment = () => {
     const frame = D.kfs[sel];
     if (!frame) return;
@@ -1231,6 +1293,7 @@ export default function App() {
         aiProgress={aiProgress}
         onSwapPreset={switchPresetType}
         onInsertPreset={insertPreset}
+        onInsertOpening={insertOpeningSequence}
         onRegeneratePreset={regeneratePreset}
         onRegenerateMoment={regenerateMoment}
         onDetachPreset={detachPreset}
@@ -1274,6 +1337,9 @@ export default function App() {
         onJoin={join}
         onLeave={leavePitch}
         onKeyframePlayerVisibility={setPresetPlayerVisibility}
+        onFitTo60={fitTo60}
+        onUndoFit={undoFitTo60}
+        canUndoFit={!!fitUndo}
       />
     </div>
   );

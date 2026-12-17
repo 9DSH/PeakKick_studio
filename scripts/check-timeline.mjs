@@ -142,8 +142,8 @@ applyReplayLimit(limited);
 assert.ok(limited.kfs.some((frame) => frame.lineupStart), '60-second limit keeps opening');
 assert.ok(limited.kfs.some((frame) => frame.ph === 'FT'), '60-second limit keeps full time');
 assert.ok(limited.kfs.some((frame) => frame.goalFor), '60-second limit keeps goals');
-assert.deepEqual(limited.meta.replayLimit.dropped.map((item) => item.id), ['quiet-1'],
-  '60-second limit removes lower-priority moments as a whole');
+assert.deepEqual(limited.meta.replayLimit.dropped.map((item) => item.id), [],
+  '60-second limit closes gaps before considering moment drops');
 assert.equal(limited.meta.replayLimit.goalsAloneDoNotFit, false);
 const retainedGoal = limited.kfs.filter((frame) => frame.momentId === 'goal-1');
 assert.equal(retainedGoal.at(-1).t - retainedGoal[0].t, 2.5,

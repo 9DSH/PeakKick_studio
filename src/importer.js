@@ -626,6 +626,9 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
       else if (player.role !== entry.role) {
         own[1] = player.role === 'DEF' ? 22 : player.role === 'MID' ? 34 : 46;
       }
+      if (player.role !== 'GK') {
+        own[1] = Math.max(5.5, Math.min(48.5, 5.5 + (own[1] - 5.5) * 0.6));
+      }
       return k === 'A' ? own : mirrorPoint(own);
     });
   });

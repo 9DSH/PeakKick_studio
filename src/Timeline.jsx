@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { cl, isVisibleAt } from './engine.js';
 import { PRESETS } from './presets.js';
 import { frameSw } from './orientation.js';
+import matchRules from './rules/matchRules.js';
 
 const PAD = 22;
 
@@ -28,7 +29,10 @@ export default function Timeline({
   onField,
   onSwapSides,
   swapOnlyThis,
-  onSwapOnlyThisChange
+  onSwapOnlyThisChange,
+  onFitTo60,
+  onUndoFit,
+  canUndoFit
 }) {
   const sc = useRef();
   const inner = useRef();
@@ -467,7 +471,9 @@ export default function Timeline({
 
         <button onClick={() => setZ((v) => cl(v / 1.4, 1, 24))}>−</button>
         <button onClick={() => setZ((v) => cl(v * 1.4, 1, 24))}>+</button>
-        <button onClick={() => setZ(1)}>Fit</button>
+        <button onClick={() => setZ(1)}>Fit view</button>
+        {onFitTo60 && <button onClick={onFitTo60}>Fit to 60 s</button>}
+        {canUndoFit && onUndoFit && <button onClick={onUndoFit}>Undo fit</button>}
 
         <span className="hint">{Math.round(z * 100)}%</span>
 
@@ -581,7 +587,8 @@ export default function Timeline({
 
           <i
             className="bar t"
-            style={{ left: X(k.at(-1).t), width: 1.2 * pps }}
+            style={{ left: X(k.at(-1).t),
+              width: (matchRules.tailSeconds ?? matchRules.timeline.replayTailSeconds) * pps }}
           />
 
           {k

@@ -102,4 +102,24 @@ applyMovementEngine(halftime, { validate: false });
 assert.equal(halftime.kfs[0].zoneExempt.A0, 'half-time gather', 'half-time gather is explicitly zone-exempt');
 assert.deepEqual(halftime.kfs[0].A[0], [60.5, 52.5], 'half-time gather positions are not projected away');
 
+const manuallyEditedPreset = {
+  meta: {},
+  teams: {
+    A: { formation: '4-3-3', players: [player('GK'), player('FWD', 4, 2)] },
+    B: { formation: '4-3-3', players: [player('GK'), player('DEF', 2, 1)] }
+  },
+  kfs: [
+    { id: 1, t: 0, field: 'full', A: [[34, 5.5], [34, 45]], B: [[34, 99.5], [34, 60]], ball: [34, 45] },
+    {
+      id: 2, t: 2, field: 'full', A: [[34, 5.5], [42, 48]], B: [[34, 99.5], [34, 65]],
+      ball: [42, 48], hold: 'A1', actor: 'A1',
+      preset: { tactical: true, participants: { A1: true, B1: true } },
+      manual: { modified: true, source: 'manual', players: ['A1'] }
+    }
+  ]
+};
+applyMovementEngine(manuallyEditedPreset, { validate: false });
+assert.deepEqual(manuallyEditedPreset.kfs[1].A[1], [42, 48],
+  'manual player positions on tactical AI presets survive movement simulation');
+
 console.log('check-movement: ok');

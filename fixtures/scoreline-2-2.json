@@ -1162,6 +1162,7 @@
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-1",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -1180,6 +1181,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "setup",
@@ -1387,6 +1389,7 @@
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-1",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -1405,6 +1408,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -1609,9 +1613,11 @@
         "type": "pass",
         "text": "Northbridge open the scoring · Completed pass 1 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-1",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -1630,6 +1636,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -1834,9 +1841,11 @@
         "type": "pass",
         "text": "Northbridge open the scoring · Completed pass 2 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-1",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -1855,6 +1864,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -2059,9 +2069,11 @@
         "type": "pass",
         "text": "Northbridge open the scoring · Completed pass 3 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-1",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -2080,6 +2092,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -2284,9 +2297,11 @@
         "type": "pass",
         "text": "Northbridge open the scoring · Completed pass 4 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-1",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -2305,6 +2320,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -2472,9 +2488,11 @@
         "type": "shot",
         "text": "Northbridge open the scoring · Shot after the build-up"
       },
+      "shot": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-1",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -2493,6 +2511,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "finish",
@@ -2651,7 +2670,7 @@
       ],
       "ball": [
         37,
-        106.2
+        109.5
       ],
       "hold": null,
       "actor": "A9",
@@ -2660,9 +2679,11 @@
         "type": "goal",
         "text": "Northbridge open the scoring · GOAL!"
       },
+      "shot": false,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-1",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -2681,6 +2702,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "finish",
@@ -3292,6 +3314,7 @@
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-2",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -3310,6 +3333,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "setup",
@@ -3517,6 +3541,7 @@
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-2",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -3535,6 +3560,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -3739,9 +3765,11 @@
         "type": "pass",
         "text": "Riverside equalise before half-time · Completed pass 1 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-2",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -3760,6 +3788,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -3964,9 +3993,11 @@
         "type": "pass",
         "text": "Riverside equalise before half-time · Completed pass 2 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-2",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -3985,6 +4016,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -4189,9 +4221,11 @@
         "type": "pass",
         "text": "Riverside equalise before half-time · Completed pass 3 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-2",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -4210,6 +4244,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -4414,9 +4449,11 @@
         "type": "pass",
         "text": "Riverside equalise before half-time · Completed pass 4 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-2",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -4435,6 +4472,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -4602,9 +4640,11 @@
         "type": "shot",
         "text": "Riverside equalise before half-time · Shot after the build-up"
       },
+      "shot": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-2",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -4623,6 +4663,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "finish",
@@ -4781,7 +4822,7 @@
       ],
       "ball": [
         31,
-        -1.2
+        -4.5
       ],
       "hold": null,
       "actor": "B9",
@@ -4790,9 +4831,11 @@
         "type": "goal",
         "text": "Riverside equalise before half-time · GOAL!"
       },
+      "shot": false,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-2",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -4811,6 +4854,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "finish",
@@ -6071,6 +6115,7 @@
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-3",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -6089,6 +6134,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "setup",
@@ -6296,6 +6342,7 @@
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-3",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -6314,6 +6361,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -6518,9 +6566,11 @@
         "type": "pass",
         "text": "Northbridge retake the lead · Completed pass 1 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-3",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -6539,6 +6589,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -6743,9 +6794,11 @@
         "type": "pass",
         "text": "Northbridge retake the lead · Completed pass 2 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-3",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -6764,6 +6817,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -6968,9 +7022,11 @@
         "type": "pass",
         "text": "Northbridge retake the lead · Completed pass 3 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-3",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -6989,6 +7045,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -7193,9 +7250,11 @@
         "type": "pass",
         "text": "Northbridge retake the lead · Completed pass 4 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-3",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -7214,6 +7273,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -7381,9 +7441,11 @@
         "type": "shot",
         "text": "Northbridge retake the lead · Shot after the build-up"
       },
+      "shot": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-3",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -7402,6 +7464,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "finish",
@@ -7560,7 +7623,7 @@
       ],
       "ball": [
         37,
-        -1.2
+        -4.5
       ],
       "hold": null,
       "actor": "A9",
@@ -7569,9 +7632,11 @@
         "type": "goal",
         "text": "Northbridge retake the lead · GOAL!"
       },
+      "shot": false,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-3",
+        "side": "A",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -7590,6 +7655,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "A9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "finish",
@@ -8201,6 +8267,7 @@
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-4",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -8219,6 +8286,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "setup",
@@ -8426,6 +8494,7 @@
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-4",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -8444,6 +8513,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -8648,9 +8718,11 @@
         "type": "pass",
         "text": "Riverside equalise for 2-2 · Completed pass 1 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-4",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -8669,6 +8741,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -8873,9 +8946,11 @@
         "type": "pass",
         "text": "Riverside equalise for 2-2 · Completed pass 2 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-4",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -8894,6 +8969,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -9098,9 +9174,11 @@
         "type": "pass",
         "text": "Riverside equalise for 2-2 · Completed pass 3 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-4",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -9119,6 +9197,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -9323,9 +9402,11 @@
         "type": "pass",
         "text": "Riverside equalise for 2-2 · Completed pass 4 of the move"
       },
+      "pass": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-4",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -9344,6 +9425,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "delivery",
@@ -9511,9 +9593,11 @@
         "type": "shot",
         "text": "Riverside equalise for 2-2 · Shot after the build-up"
       },
+      "shot": true,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-4",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -9532,6 +9616,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "finish",
@@ -9690,7 +9775,7 @@
       ],
       "ball": [
         31,
-        106.2
+        109.5
       ],
       "hold": null,
       "actor": "B9",
@@ -9699,9 +9784,11 @@
         "type": "goal",
         "text": "Riverside equalise for 2-2 · GOAL!"
       },
+      "shot": false,
       "preset": {
         "id": "buildUp",
         "group": "scoreline-2-2-goal-4",
+        "side": "B",
         "params": {
           "defenders": 4,
           "attackers": 5,
@@ -9720,6 +9807,7 @@
           "disallowReason": "",
           "countsAsGoal": false,
           "scorer": "B9",
+          "assister": "",
           "outcome": "goal"
         },
         "role": "finish",
@@ -9890,6 +9978,7 @@
         "type": "info",
         "text": "Players settle into shape before play resumes"
       },
+      "shot": false,
       "hidden": [
         "A5",
         "A6",

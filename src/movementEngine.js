@@ -92,6 +92,76 @@ function goalkeeperTarget(zone, ballPoint) {
   ]);
 }
 
+function enforceKickoffLineup(D, frame, states) {
+  ['A', 'B'].forEach((team) => {
+    const players = D.teams[team]?.players || [];
+    const ownsTopHalf = (team === 'A') !== !!frame.sw;
+    const minY = ownsTopHalf ? 4 : 53;
+    const maxY = ownsTopHalf ? 52 : 101;
+    const points = frame[team] || [];
+    const holderIndex = frame.hold?.[0] === team
+      ? Number(frame.hold.slice(1)) : -1;
+    const occupied = [];
+
+    if (holderIndex >= 0 && points[holderIndex]) {
+      points[holderIndex] = [34, 52.5];
+      occupied.push(points[holderIndex]);
+    }
+
+    players.forEach((_, index) => {
+      if (index === holderIndex) return;
+      const point = points[index];
+      if (!Array.isArray(point) || point[0] < 0 || point[0] > 68 ||
+          Math.abs(point[0] - 65.5) < 1e-6 || point[1] < 0) return;
+      const original = [point[0], Math.max(minY, Math.min(maxY, point[1]))];
+      const isAvailable = (candidate) =>
+        candidate[0] >= 0 && candidate[0] <= 68 &&
+        candidate[1] >= minY && candidate[1] <= maxY &&
+        occupied.every((other) => Math.hypot(
+          candidate[0] - other[0], candidate[1] - other[1]
+        ) >= 3.05);
+      let corrected = original;
+      if (!isAvailable(corrected)) {
+        for (let step = 1; step <= 20 && !isAvailable(corrected); step++) {
+          const offset = step * 3.1;
+          const candidates = [
+            [original[0] - offset, original[1]],
+            [original[0] + offset, original[1]],
+            [original[0], original[1] - offset],
+            [original[0], original[1] + offset]
+          ];
+          corrected = candidates.find(isAvailable) || corrected;
+        }
+      }
+      points[index] = [...corrected];
+      occupied.push(points[index]);
+      const id = `${team}${index}`;
+      frame.zoneExempt = frame.zoneExempt || {};
+      frame.zoneExempt[id] = frame.zoneExempt[id] || 'kickoff lineup';
+      if (states[id]) {
+        states[id].pos = [...points[index]];
+        states[id].vel = [0, 0];
+      }
+    });
+
+    if (holderIndex >= 0) {
+      const id = `${team}${holderIndex}`;
+      frame.zoneExempt = frame.zoneExempt || {};
+      frame.zoneExempt[id] = frame.zoneExempt[id] || 'kickoff lineup';
+      if (states[id]) {
+        states[id].pos = [34, 52.5];
+        states[id].vel = [0, 0];
+      }
+    }
+  });
+}
+
+function clampToCamera(point, field) {
+  if (!Array.isArray(point) || field === 'full') return point;
+  const [minY, maxY] = field === 'away' ? [52.5, 105] : [0, 52.5];
+  return [point[0], Math.max(minY, Math.min(maxY, point[1]))];
+}
+
 function segmentDistance(point, start, end) {
   const dx = end[0] - start[0], dy = end[1] - start[1];
   const lengthSquared = dx * dx + dy * dy;
@@ -184,6 +254,7 @@ function exemptPlayer(D, kf, team, index, frameIndex, keyframeIndex) {
   if (Array.isArray(point) && point[1] === -6) return 'bench';
   if (Array.isArray(point) && Math.abs(point[0] - 65.5) < 1e-6) return 'bench';
   if (Array.isArray(point) && (point[1] < 0 || point[1] > 105 || point[0] < 0 || point[0] > 68)) return 'off-pitch';
+  if (kf.preset?.participants?.[id] && !kf.preset.tactical) return 'preset scripted';
   if (kf.zoneExempt?.[id]) return kf.zoneExempt[id];
   return null;
 }
@@ -323,7 +394,8 @@ function separateOverlappingPlayers(D, kf, states, duration, frameIndex, keyfram
   const players = ['A', 'B'].flatMap((team) =>
     (D.teams[team]?.players || []).map((player, index) => ({
       team, index, player, id: `${team}${index}`, point: kf[team]?.[index],
-      fixed: !!exemptPlayer(D, kf, team, index, frameIndex, keyframeIndex)
+      fixed: !!exemptPlayer(D, kf, team, index, frameIndex, keyframeIndex) ||
+        !!kf.preset?.tactical && !!kf.preset.participants?.[`${team}${index}`]
     })).filter((entry) => Array.isArray(entry.point) && !entry.fixed)
   );
   const moveApart = (entry, direction, amount) => {
@@ -376,8 +448,12 @@ function constrainFrameMovement(D, kf, states, startingState, duration, frameInd
     (D.teams[team]?.players || []).forEach((player, index) => {
       const id = `${team}${index}`;
       const exemption = exemptPlayer(D, kf, team, index, frameIndex, keyframeIndex);
-      if (exemption && exemption !== 'scripted action') return;
-      if (kf.actor === id || kf.subs?.some((sub) => sub.i === id) ||
+      const tacticalParticipant = !!kf.preset?.tactical && !!kf.preset.participants?.[id];
+      if (exemption === 'manual' || exemption === 'locked' || exemption === 'hidden') return;
+      if (exemption && exemption !== 'scripted action' &&
+          !(tacticalParticipant && exemption === 'goal-involvement')) return;
+      if ((kf.actor === id && !tacticalParticipant) ||
+          kf.subs?.some((sub) => sub.i === id) ||
           kf.htSubs?.some((sub) => sub.i === id)) return;
       const state = states[id];
       const before = startingState[id];
@@ -417,7 +493,8 @@ function constrainFrameMovement(D, kf, states, startingState, duration, frameInd
         zoneTarget[0] - currentTeamPoint[0],
         zoneTarget[1] - currentTeamPoint[1]
       );
-      if (zoneDistance > 1e-6) {
+      if (zoneDistance > 1e-6 &&
+          !(kf.preset?.tactical && kf.preset.participants?.[id])) {
         const zoneWorld = pointWorld(team, zoneTarget, !!kf.sw);
         const correction = [
           zoneWorld[0] - before.pos[0],
@@ -455,7 +532,17 @@ export function applyMovementEngine(D, options = {}) {
   });
 
   D.kfs.forEach((kf, frameIndex) => {
-    applyPressurePass(D, kf, frameIndex, keyframeIndex);
+    if (kf.preset?.tactical && kf.instant) {
+      Object.keys(kf.preset.participants || {}).forEach((id) => {
+        const index = Number(id.slice(1));
+        const point = kf[id[0]]?.[index];
+        if (point) kf[id[0]][index] = clampToCamera(point, kf.field);
+      });
+    }
+    if (!kf.idle && kf.momentType !== 'quiet' && !kf.preset &&
+        !kf.lineupStart && !kf.kickoffRestart && !kf.openingSequence) {
+      applyPressurePass(D, kf, frameIndex, keyframeIndex);
+    }
     const hold = kf.hold || null;
     if (options.trace) kf.engineTargets = {};
     if (hold !== previousHold) {
@@ -551,6 +638,10 @@ export function applyMovementEngine(D, options = {}) {
           state.mode = 'scripted';
           kf.zoneExempt[id] = 'scripted action';
           targetWorld = point;
+        } else if (Array.isArray(kf.movements?.[id]?.end)) {
+          state.mode = 'scripted';
+          kf.zoneExempt[id] = kf.zoneExempt[id] || 'scripted action';
+          targetWorld = kf.movements[id].end;
         } else if (hold === id) {
           state.mode = 'carry';
           state.assignedTo = null;
@@ -600,10 +691,16 @@ export function applyMovementEngine(D, options = {}) {
           targetWorld = pointWorld(team, idleTarget(zone, role, id, kf.t, seed), !!kf.sw);
         }
 
+        if (kf.preset?.tactical && kf.preset.participants?.[id]) {
+          targetWorld = clampToCamera(targetWorld, kf.field);
+        }
         const scriptedAction = kf.actor === id;
+        const tacticalParticipant = !!kf.preset?.tactical && !!kf.preset.participants?.[id];
         const desiredTF = pointTeamFrame(team, targetWorld, !!kf.sw);
-        const projectedTF = scriptedAction ? desiredTF : targetWithinLeash(zone, desiredTF, role);
-        const projectedWorld = scriptedAction ? targetWorld : pointWorld(team, projectedTF, !!kf.sw);
+        const projectedTF = scriptedAction || tacticalParticipant
+          ? desiredTF : targetWithinLeash(zone, desiredTF, role);
+        const projectedWorld = scriptedAction || tacticalParticipant
+          ? targetWorld : pointWorld(team, projectedTF, !!kf.sw);
         state.target = [...projectedWorld];
         const incomingSub = kf.subs?.some((sub) => sub.i === id) || kf.htSubs?.some((sub) => sub.i === id);
         if (incomingSub) {
@@ -614,6 +711,7 @@ export function applyMovementEngine(D, options = {}) {
         } else if (frameIndex === 0 || kf.ph === 'H2' || kf.reset || kf.instant) {
           const startTF = projectIntoZone(zone, pointTeamFrame(team, point, !!kf.sw));
           state.pos = pointWorld(team, startTF, !!kf.sw);
+          if (tacticalParticipant) state.pos = clampToCamera(state.pos, kf.field);
           state.vel = [0, 0];
           kf[team][index] = [...state.pos];
         } else {
@@ -642,6 +740,9 @@ export function applyMovementEngine(D, options = {}) {
     });
     separateOverlappingPlayers(D, kf, states, duration, frameIndex, keyframeIndex);
     constrainFrameMovement(D, kf, states, startingState, duration, frameIndex, keyframeIndex);
+    if (kf.lineupStart || kf.kickoffRestart || kf.kickoff || kf.ph === 'H2') {
+      enforceKickoffLineup(D, kf, states);
+    }
     previousHold = hold;
   });
   D.generatedSource = D.generatedSource || 'engine';
