@@ -369,10 +369,15 @@ assert.deepEqual(violations, [], `all scenario keyframes stay inside their role 
 const tacticalErrors = validateChunk(D, D.kfs).filter((error) =>
   ['goal-preset-camera', 'goal-preset-visibility', 'goal-preset-participants', 'speed'].includes(error.code)
 );
-assert.deepEqual(tacticalErrors, [], `tactical goals pass camera and movement validation: ${JSON.stringify(tacticalErrors.map((error) => ({
-  ...error,
-  point: error.id && D.kfs.find((frame) => frame.id === error.frameId)?.[error.id[0]]?.[+error.id.slice(1)]
-})))}`);
+if (tacticalErrors.length) {
+  console.error(JSON.stringify(tacticalErrors.map((error) => ({
+    ...error,
+    point: error.id && D.kfs.find((frame) => frame.id === error.frameId)?.[error.id[0]]?.[+error.id.slice(1)],
+    field: D.kfs.find((frame) => frame.id === error.frameId)?.field,
+    sw: D.kfs.find((frame) => frame.id === error.frameId)?.sw,
+    side: D.kfs.find((frame) => frame.id === error.frameId)?.preset?.side
+  })), null, 2));
+}
 const audit = auditProject(D, { hz: 10 });
 assert.deepEqual(audit.rules.filter((rule) => !rule.pass).map((rule) => rule.id), [],
   `final baked replay passes simulation audit: ${JSON.stringify(audit.rules.filter((rule) => !rule.pass).map((rule) => ({

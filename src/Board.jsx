@@ -1,27 +1,17 @@
 import { useEffect, useRef } from 'react';
 import { W, H, cl, draw, bAt, depthScale, inView, insideField, insideCanvas, insideBallWorldLimits, isVisibleAt, renderBallPosition, renderPlayerPosition, view, proj, unproj } from './engine.js';
 import { frameSw } from './orientation.js';
-import { getHalfTimeTransition } from './sound.js';
 import { bakeAllTracks } from './motion.js';
-
-function drawHalfTimeTransition(ctx, D, t) {
-  const transition = getHalfTimeTransition(D);
-  if (!transition || t < transition.start || t > transition.end) return;
-  const progress = (t - transition.start) / (transition.end - transition.start);
-  const opacity = Math.min(1, progress / 0.22, (1 - progress) / 0.22) * 0.88;
-  if (opacity <= 0) return;
-  ctx.save();
-  ctx.globalAlpha = opacity;
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, W, H);
-  ctx.restore();
-}
+import { getPresentationDuration, mapPresentationTime } from './overlays/presentationClock.js';
+import { drawSummary } from './overlays/summary.js';
+import { drawGoalPopup } from './overlays/goalPopup.js';
 
 // Canvas + animation loop + click logic. `pb` is the playback ref owned by App.
-export default function Board({ D, previousRun, sel, se, mode, scrubT, placeOnClick, pb, ph, cv, onEnd, onSelect, onMove, onPlaced, onAttach, onMsg }) {
+export default function Board({ D, previousRun, sel, se, mode, scrubT, placeOnClick, pb, ph, cv, onEnd, onSelect, onMove, onPlaced, onSpotlightPlace, onAttach, onMsg }) {
   const R = useRef(); R.current = { D, previousRun, sel, se, mode, scrubT, placeOnClick };
   const oe = useRef(); oe.current = onEnd;
   const msg = useRef(); msg.current = onMsg;
+  const spotlightPlace = useRef(); spotlightPlace.current = onSpotlightPlace;
   const lastRenderError = useRef(0);
   const bakedProject = useRef(null);
 
@@ -29,7 +19,7 @@ export default function Board({ D, previousRun, sel, se, mode, scrubT, placeOnCl
     const ctx = cv.current.getContext('2d'); let id;
     const loop = (now) => {
       try {
-        const { D, previousRun, sel, se, mode, scrubT } = R.current, p = pb.current, tot = D.kfs.at(-1).t + 1.2;
+        const { D, previousRun, sel, se, mode, scrubT } = R.current, p = pb.current, tot = getPresentationDuration(D);
         if ((p.on || mode === 'scrub') && bakedProject.current !== D) {
           bakeAllTracks(D);
           bakedProject.current = D;
@@ -39,9 +29,12 @@ export default function Board({ D, previousRun, sel, se, mode, scrubT, placeOnCl
         else if (now < p.hold) t = tot;
         else if (mode === 'scrub') t = scrubT;
         else { t = D.kfs[sel].t; edit = true; }
-        if (p.on) p.sfx?.tick(t);
-        draw(ctx, D, t, edit, sel, se, previousRun);
-        if (p.on) drawHalfTimeTransition(ctx, D, t);
+        const mapped = mode === 'scrub' || p.on ? mapPresentationTime(D, t) : { matchTime: t, hold: null, holdProgress: 0 };
+        const matchTime = mapped.matchTime;
+        if (p.on) p.sfx?.tick(matchTime);
+        draw(ctx, D, matchTime, edit, sel, se, previousRun);
+        if (mapped.hold?.type === 'summary') drawSummary(ctx, D, mapped.hold, mapped.holdProgress);
+        if (mapped.hold?.type === 'goal') drawGoalPopup(ctx, D, mapped.hold, mapped.holdProgress);
         if (ph.current) ph.current(t, p.on);
       } catch (error) {
         const nowMs = Date.now();
@@ -73,6 +66,11 @@ export default function Board({ D, previousRun, sel, se, mode, scrubT, placeOnCl
           near(renderPlayerPosition(v, position, p), 27 * (p.size || 1) + 8)) players.push(id);
     }));
     if (placeOnClick) {
+      if (typeof placeOnClick === 'object' && placeOnClick.type === 'spotlight') {
+        spotlightPlace.current?.(placeOnClick.id, x, y);
+        onPlaced?.();
+        return;
+      }
       if (onBall || players.length) return onMsg('Choose an empty space on the pitch to place the player.');
       if (!insideField(v, x, y)) return onMsg('Choose an empty space inside the pitch.');
       const position = unproj(v, x, y);

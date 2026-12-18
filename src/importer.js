@@ -21,6 +21,7 @@ import { buildStarterLayout } from './lineupLayout.js';
 import { applyMovementEngine } from './movementEngine.js';
 import { getBakedPosition } from './motion.js';
 import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from './roleZones.js';
+import { linkGoalToShot } from './overlays/stats.js';
 
 // Passing simulation tuning
 export const DEFAULT_INITIAL_SEQUENCE_SECONDS = 3;
@@ -259,6 +260,11 @@ export async function listRecent(days, onProgress) {
 const num = (s) =>
   parseFloat(String(s ?? '').replace(',', '.')) || 0;
 
+function idxForLineup(lineup, playerId) {
+  const roster = [...(lineup?.startXI || []), ...(lineup?.substitutes || [])];
+  return roster.findIndex(({ player }) => String(player.id) === String(playerId));
+}
+
 export function toLineup(team, ln) {
   const mkP = (p) => ({
     player: {
@@ -281,48 +287,34 @@ export function toLineup(team, ln) {
   };
 }
 
+function displayValue(value) {
+  if (value == null || value === '') return '–';
+  return String(value);
+}
+
 function toStats(statsData, home, away) {
   const periods = statsData?.periods || [];
-
-  const find = (re) =>
-    periods.find((p) => re.test(p.period || ''));
-
-  const all = find(/^all$/i) || periods[0];
+  const find = (re) => periods.find((p) => re.test(p.period || p.name || p.label || ''));
+  const all = find(/^all$/i) || find(/full/i) || periods[0];
   const p1 = find(/first/i);
   const p2 = find(/second/i);
 
   const pick = (period, side) => {
-    const items = (period?.groups || []).flatMap(
-      (g) => g.items || []
-    );
-
-    const v = (keys, titles) =>
-      num(
-        items.find(
-          (i) =>
-            keys.test(i.key || '') ||
-            titles.test(i.title || '')
-        )?.[side]
-      );
-
-    return [
-      {
-        type: 'Ball Possession',
-        value: v(/possess?ion/i, /^ball possession$/i)
-      },
-      {
-        type: 'Total Shots',
-        value: v(/^total_?shots$/i, /^total shots$/i)
-      },
-      {
-        type: 'Shots on Goal',
-        value: v(/^shots_?on_?target$/i, /^shots on target$/i)
-      },
-      {
-        type: 'Corner Kicks',
-        value: v(/^corners?$/i, /^corners?$/i)
-      }
-    ];
+    const groups = [];
+    (period?.groups || []).forEach((group) => {
+      if (/^top stats$/i.test(group.name || group.title || '')) return;
+      const items = (group.items || []).map((item) => ({
+        key: item.key,
+        title: item.title,
+        formatType: item.format_type,
+        value: displayValue(item[side])
+      })).filter((item) => item.key || item.title);
+      if (items.length) groups.push({
+        name: group.name || group.title || 'Statistics',
+        items
+      });
+    });
+    return groups;
   };
 
   return [
@@ -415,11 +407,12 @@ function toEvents(evData, lineups, home, away, live) {
 }
 
 export async function loadMatch(id, options = {}) {
-  const [m, ln, ev, st, live] = await Promise.all([
+  const [m, ln, ev, st, sh, live] = await Promise.all([
     api(`/matches/${id}`),
     api(`/matches/${id}/lineups`),
     api(`/matches/${id}/events`),
     api(`/matches/${id}/stats`).catch(() => null),
+    api(`/matches/${id}/shots`).catch(() => null),
     api(`/matches/${id}/live`).catch(() => null)
   ]);
 
@@ -480,8 +473,54 @@ export async function loadMatch(id, options = {}) {
     : [];
 
   const matchEvents = toEvents(ev, lineups, fx.teams.home, fx.teams.away, live);
+  const shots = (sh?.periods || []).flatMap((period) => period.shots || []).map((shot) => {
+    const team = shot.team_id === fx.teams.home.id ? 'A'
+      : shot.team_id === fx.teams.away.id ? 'B' : null;
+    const playerIndex = team
+      ? idxForLineup(team === 'A' ? lineups[0] : lineups[1], shot.player?.id)
+      : null;
+    return {
+      id: shot.id,
+      playerId: playerIndex != null && team ? `${team}${playerIndex}` : null,
+      teamId: team,
+      minute: shot.minute,
+      minuteAdded: shot.minute_added,
+      expectedGoals: shot.expected_goals,
+      eventType: shot.event_type,
+      situation: shot.situation,
+      isOwnGoal: !!shot.is_own_goal
+    };
+  });
   const D = buildMatch(fx, lineups, matchEvents, stats, {}, { ...options, shellOnly: true });
-  D.source = { fx, lineups, events: matchEvents, stats };
+  D.source = {
+    fx,
+    lineups,
+    events: matchEvents,
+    stats,
+    fullStats: stats,
+    shots
+  };
+  D.match = D.match || {};
+  D.match.shotsAvailable = shots.length > 0;
+  D.match.fullStatsAvailable = !!st;
+  (D.events || []).forEach((event) => {
+    if (event.kind !== 'goal') return;
+    event.xg = linkGoalToShot(D, {
+      minute: event.m,
+      minuteAdded: 0,
+      playerId: event.ownGoal ? null : event.scorer,
+      ownGoal: !!event.ownGoal
+    });
+  });
+  (D.kfs || []).forEach((frame) => {
+    if (!frame.goalFor && frame.comment?.type !== 'goal') return;
+    frame.xg = linkGoalToShot(D, {
+      minute: frame.minute,
+      minuteAdded: frame.minuteAdded || 0,
+      playerId: frame.actor,
+      ownGoal: !!frame.og
+    });
+  });
   return { D };
 }
 // ---------- conversion: API data -> app project ----------
@@ -638,14 +677,24 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
   // Otherwise, they are estimated from full-match statistics.
 
   const pick = (arr) => {
-    const g = (n) =>
-      parseFloat(String(arr?.find((x) => x.type === n)?.value ?? 0)) || 0;
+    const items = Array.isArray(arr)
+      ? arr.flatMap((entry) => Array.isArray(entry.items) ? entry.items : [])
+      : [];
+    const g = (n) => {
+      const item = items.find((entry) =>
+        new RegExp(n, 'i').test(entry.key || '') ||
+        new RegExp(n, 'i').test(entry.title || '')
+      );
+      const value = item?.value === '–' ? '' : item?.value;
+      return num(value);
+    };
 
     return {
       poss: g('Ball Possession'),
       shots: g('Total Shots'),
       sot: g('Shots on Goal'),
-      big: g('Corner Kicks')
+      big: g('Corner Kicks'),
+      xg: g('Expected Goals|expected_goals|xg')
     };
   };
 
@@ -678,7 +727,8 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
           poss: full.poss,
           shots: full.shots - h1.shots,
           sot: full.sot - h1.sot,
-          big: full.big - h1.big
+          big: full.big - h1.big,
+          xg: full.xg - h1.xg
         };
       }
     } else {
@@ -688,14 +738,16 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
         poss: full.poss,
         shots: e('shots'),
         sot: e('sot'),
-        big: e('big')
+        big: e('big'),
+        xg: 0
       };
 
       h2 = {
         poss: full.poss,
         shots: full.shots - h1.shots,
         sot: full.sot - h1.sot,
-        big: full.big - h1.big
+        big: full.big - h1.big,
+        xg: full.xg
       };
     }
 

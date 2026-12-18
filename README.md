@@ -18,6 +18,7 @@ Your work is saved automatically in IndexedDB. On first use, older localStorage 
 - `src/SidePanel.jsx` players, colors, face photos, text, import, and JSON tools
 - `src/styles.css`
 - `src/presets.js` shared event preset registry and builders
+- `src/overlays/` scoreboard helpers, avatars, notifications, presentation clock, summaries, goal pop-ups and player spotlights
 - `src/narration.js` narration parsing, player resolution and validation
 - `src/behaviours.js` behaviour catalogue used by AI context and validation UI
 - `src/ai/` OpenAI client, schemas, context, prompts, generation pipeline and validation
@@ -60,6 +61,13 @@ export function attackerForField(field, sw = false) {
 
 Use **⇄ Swap sides** in the selected keyframe's Timing & view section or in the Timeline to mirror the on-pitch positions and toggle orientation. By default it applies from that keyframe until the next half-time boundary; **This keyframe only** limits it to the selected frame.
 
+## Broadcast overlays
+
+All overlays are drawn directly on the 1080 x 1920 canvas, so they appear in browser playback and `.webm` recordings. Match > Overlays configures the channel logo, half-time and full-time summaries, and goal pop-ups. Events > Notifications replaces commentary with substitution and card pop-ups; notification edits and visibility survive re-simulation. Keyframe > Players > Spotlight adds a separate enlarged player photo and supports size, position, canvas placement and apply-to-next-keyframes.
+
+The replay clock can include summary and goal holds. Keyframe times remain unchanged; the timeline, scrubbing and final replay duration use presentation time while players, ball, sound and match minutes keep match time. Holds count toward the optional 60-second limit and are never shortened below their minimum duration.
+
+PitchAPI imports cache shots, xG, full-match statistics and half statistics with the project. The scoreboard displays possession, shots on target and cumulative xG. Missing API values are shown as `–`; old projects without shot data show **Re-import match to get xG**.
 
 ## Real match import (PitchAPI, free)
 1. Get a free key at https://pitchapi.dev/get-api-key (no card, no request limit).
@@ -189,6 +197,6 @@ Before the first upload, use **Choose project folder** and select the PeakKick p
 
 For a cue, press **Add sounds** and choose one or more WAV, MP3, OGG, or M4A files. When a cue has custom samples, playback randomly chooses one (avoiding the same sample twice in a row where possible); each uploaded item has its own preview/pause controls, volume, and remove action. Cues without uploaded samples use the synth. One-shot custom sounds may be 1.5 MB and 12 seconds; ambient samples may be 4 MB and 60 seconds. Files are decoded before saving. Project JSON keeps only sample metadata; audio files are excluded from exported JSON and AI prompts. Resetting the app or sound controls keeps uploaded files; remove them individually from the Sound panel when you want to delete them.
 
-Playback uses a text-free black fade between halves. At the second-half restart, lingering first-half cues are stopped and stadium ambience fades back in. Substitutions trigger both a referee whistle and a standalone stadium PA-style player announcement; the PA cue is not cross-faded with the next event. Configure or replace it under **Stadium PA**.
+Playback uses presentation holds for half-time/full-time summaries and goal pop-ups instead of a text-free fade. At the second-half restart, lingering first-half cues are stopped and stadium ambience fades back in. Substitutions trigger both a referee whistle and a standalone stadium PA-style player announcement; the PA cue is not cross-faded with the next event. Configure or replace it under **Stadium PA**.
 
 **Play** starts the mixed Web Audio output. Editing and timeline scrubbing remain silent. **Record .webm** adds the same mixed audio track to the video capture, where supported. The final replay tail leaves time for whistle and crowd decay. Reset sound controls or the full project without deleting uploaded files; use a sample’s **Remove** button in Match > Sound to delete it from disk.

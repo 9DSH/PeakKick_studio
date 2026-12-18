@@ -8,6 +8,10 @@ import { drawStadiumFlashes, drawVisualDebugZones, normalizeVisualSettings } fro
 import { getBakedPosition, getBakedSpecialAt, getBakedState } from './motion.js';
 import { isInZone, pointTeamFrame, pointWorld, projectIntoZone, roleClass, zoneFor } from './roleZones.js';
 import { roleLeash, roleReactionExitRadius, roleReactionRadius } from './rules/matchRules.js';
+import { cumulativeXg, getOfficialXg } from './overlays/stats.js';
+import { normalizeOverlaySettings } from './overlays/overlaySettings.js';
+import { drawNotifications } from './overlays/notifications.js';
+import { drawSpotlights } from './overlays/spotlights.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -313,7 +317,7 @@ export const mustShowNames = (D, frame) => frame.field === 'full' &&
 
 // ---------- data model ----------
 export const dflt = (k, i) => [10 + (i % 4) * 16, (k === 'A' ? 25 : 85) + Math.floor(i / 4) * (k === 'A' ? 14 : -14)];
-const STAT0 = () => ({ poss: [50, 50], shots: [0, 0], sot: [0, 0], big: [0, 0] });
+const STAT0 = () => ({ poss: [50, 50], shots: [0, 0], sot: [0, 0], big: [0, 0], xg: [null, null] });
 export const mk = (t, nA, nB, id = 1, field = 'away') => {
   const a = dflt('A', 0);
   return {
@@ -376,6 +380,7 @@ export function normalize(n) {
   n.meta = n.meta || { showNames: true };
   n.meta.sound = normalizeSoundSettings(n.meta);
   n.meta.visual = normalizeVisualSettings(n.meta);
+  n.meta.overlays = normalizeOverlaySettings(n.meta);
   n.schemaVersion = n.schemaVersion || 2;
   n.narration = n.narration || [];
   n.pendingNarration = n.pendingNarration || null;
@@ -418,7 +423,7 @@ export function normalize(n) {
 
     // Do not carry event-specific data into later keyframes.
     ['subs', 'ev', 'evId', 'goalFor', 'og', 'pen', 'ph', 'htSubs', 'instant',
-      'preset', 'movements', 'ballMovement', 'manual', 'generated', 'isolation', 'hidden', 'visiblePlayers'].forEach((x) => {
+      'preset', 'movements', 'ballMovement', 'manual', 'generated', 'isolation', 'hidden', 'visiblePlayers', 'spotlights'].forEach((x) => {
       if (f[x] === undefined) delete g[x];
     });
     ['showNames', 'showBallTrail'].forEach((x) => {
@@ -778,11 +783,27 @@ function ui(ctx, D, t, edit, sel) {
   });
 
   const period = { '1H': '1st half', '2H': '2nd half', FT: 'Full time' }[st.sl] || '';
+  const minuteValue = minuteAt(D, t);
+  const cumulative = cumulativeXg(D, minuteValue);
+  let xgA = cumulative.A, xgB = cumulative.B;
+  if (Array.isArray(s.xg)) {
+    if (s.xg[0] != null) xgA = +s.xg[0];
+    if (s.xg[1] != null) xgB = +s.xg[1];
+  }
+  if (minuteValue >= 45 && st.sl !== '2H') {
+    const official = getOfficialXg(D, 'h1');
+    if (official.A != null) xgA = official.A;
+    if (official.B != null) xgB = official.B;
+  }
+  if (st.sl === 'FT' || minuteValue >= 90) {
+    const official = getOfficialXg(D, 'full');
+    if (official.A != null) xgA = official.A;
+    if (official.B != null) xgB = official.B;
+  }
   const stats = [
     { key: 'poss', label: `Possession${period ? ` · ${period}` : ''}`, suffix: '%' },
-    { key: 'shots', label: 'Total shots', suffix: '' },
     { key: 'sot', label: 'Shots on target', suffix: '' },
-    { key: 'big', label: D.meta?.bigLabel || 'Corners', suffix: '' }
+    { key: 'xg', label: 'xG', suffix: '', valuesOverride: [xgA, xgB] }
   ];
   const statValue = (text, x, y, color) => {
     ctx.save();
@@ -799,8 +820,15 @@ function ui(ctx, D, t, edit, sel) {
     ctx.restore();
   };
   stats.forEach(({ key, label, suffix }, i) => {
-    const values = Array.isArray(s[key]) ? s[key] : [0, 0];
-    const y = 140 + i * 35, a = +values[0] || 0, b = +values[1] || 0;
+    const configured = Array.isArray(s[key]) ? s[key] : [0, 0];
+    const values = stats[i].valuesOverride || configured;
+    const y = 140 + i * 42, aRaw = values[0], bRaw = values[1];
+    const a = key === 'xg'
+      ? (aRaw == null ? '–' : Number(aRaw).toFixed(2))
+      : (+aRaw || 0);
+    const b = key === 'xg'
+      ? (bRaw == null ? '–' : Number(bRaw).toFixed(2))
+      : (+bRaw || 0);
     ctx.fillStyle = TA.color; ctx.beginPath(); ctx.roundRect(288, y, 80, 32, 10); ctx.fill();
     ctx.fillStyle = TB.color; ctx.beginPath(); ctx.roundRect(712, y, 80, 32, 10); ctx.fill();
     statValue(`${a}${suffix}`, 327, y + 16, TA.color);
@@ -808,22 +836,7 @@ function ui(ctx, D, t, edit, sel) {
     tx(ctx, label, 540, y + 16, fit(ctx, label, 310, 23, 700, 15), '#fff', 'center', 700);
   });
 
-  // ---- commentator box: title and text centred ----
-  const cm = commentatorAt(D, t, edit, sel), ev = EV[cm.type] || EV.info, goal = cm.type === 'goal', ac = goal ? '#f5c542' : '#22d3ee';
-  panel(ctx, 40, 298, 1000, 100, ac);
-  const head = `${ev[0]}  ${ev[1]}`; ctx.font = `800 22px ${FONT}`; const hw = ctx.measureText(head).width + 48;
-  ctx.fillStyle = ac + '22'; ctx.beginPath(); ctx.roundRect(540 - hw / 2, 306, hw, 28, 14); ctx.fill(); ctx.strokeStyle = ac + '88'; ctx.lineWidth = 2; ctx.stroke();
-  tx(ctx, head, 540, 320, 22, goal ? '#f5c542' : '#00e5ff', 'center', 800);
-  if (cm.substitution) {
-    tx(ctx, `▲ ${cm.substitution.incoming}`, 515, 359, fit(ctx, `▲ ${cm.substitution.incoming}`, 390, 23, 700, 13), '#3ddc84', 'right', 700, 390);
-    tx(ctx, '', 540, 359, 16, '#d4e0e5', 'center', 800);
-    tx(ctx, `${cm.substitution.outgoing} ▼`, 565, 359, fit(ctx, `${cm.substitution.outgoing} ▼`, 390, 23, 700, 13), '#ff5d5d', 'left', 700, 390);
-  } else {
-    ctx.font = `600 23px ${FONT}`; const lines = wrap(ctx, cm.text, 900);
-    lines.forEach((l, i) => tx(ctx, l, 540, (lines.length > 1 ? 348 : 359) + i * 23, 23, '#fff', 'center', 600));
-  }
-  ctx.fillStyle = '#ffffff22'; ctx.fillRect(95, 382, 890, 4); ctx.fillStyle = ac; ctx.fillRect(95, 382, 890 * cl(t / tot, 0, 1), 4);
-  D.kfs.forEach((k) => { ctx.fillStyle = k.comment?.type === 'goal' ? '#f5c542' : '#ffffffaa'; ctx.beginPath(); ctx.arc(95 + 890 * (k.t / tot), 384, k.comment?.type === 'goal' ? 5 : 3, 0, 7); ctx.fill(); });
+  drawNotifications(ctx, D, t);
   ctx.restore();
 }
 
@@ -1316,8 +1329,6 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null) {
   }
   drawStadiumFlashes(ctx, D, v, t, edit, visualDrawHelpers);
   if (import.meta.env?.DEV && edit && m.showVisualDebug) drawVisualDebugZones(ctx, v);
-  ui(ctx, D, t, edit, sel);
-
   ctx.save();
   try {
   ctx.beginPath();
@@ -1441,10 +1452,22 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null) {
   ctx.stroke();
 
   subFx(ctx, D, v, t, edit, sel);
+  drawSpotlights(
+    ctx,
+    D,
+    s0,
+    prev,
+    v,
+    proj,
+    (id) => edit ? gp(cur, id) : pos(D, id, t),
+    t
+  );
 
   } finally {
   ctx.restore();
   }
+
+  ui(ctx, D, t, edit, sel);
 
   if (edit) {
     tx(

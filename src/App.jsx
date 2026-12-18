@@ -29,6 +29,7 @@ import {
 } from './orientation.js';
 import { createCuePlayer, getAudio, normalizeSoundSettings } from './sound.js';
 import { normalizeVisualSettings } from './visualEffects.js';
+import { normalizeOverlaySettings } from './overlays/overlaySettings.js';
 import { generateMatch, regenerateDirectorMoment } from './ai/pipeline.js';
 import { buildMatchContext } from './ai/context.js';
 import { callOpenAI } from './ai/openaiClient.js';
@@ -40,6 +41,7 @@ import { auditProject } from './simulationAudit.js';
 import matchRules, { describePlayerRule } from './rules/matchRules.js';
 import { deleteProject, loadProject, saveProject } from './projectStorage.js';
 import { fitProjectTo60 } from './timelineEngine.js';
+import { getPresentationDuration } from './overlays/presentationClock.js';
 import { buildManualOpeningSequence } from './openingSequence.js';
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
 
@@ -53,6 +55,7 @@ export default function App() {
     d.pendingNarration = null;
     d.meta.sound = normalizeSoundSettings(d.meta);
     d.meta.visual = normalizeVisualSettings(d.meta);
+    d.meta.overlays = normalizeOverlaySettings(d.meta);
     d.meta.initialPassCount = d.meta.initialPassCount ?? 3;
     d.meta.initialSequenceSeconds = cl(d.meta.initialSequenceSeconds ?? 3, d.meta.initialPassCount * 0.6, 15);
     d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
@@ -88,7 +91,7 @@ export default function App() {
   const pb = useRef({ on: false, t0: 0, hold: 0, cb: null });
   const playGeneration = useRef(0);
 
-  const tot = D.kfs.at(-1).t + (matchRules.tailSeconds ?? matchRules.timeline.replayTailSeconds);
+  const tot = getPresentationDuration(D);
 
   useEffect(() => {
     let active = true;
@@ -109,6 +112,7 @@ export default function App() {
         project.meta.fieldSemantics = 2;
         project.meta.sound = normalizeSoundSettings(project.meta);
         project.meta.visual = normalizeVisualSettings(project.meta);
+        project.meta.overlays = normalizeOverlaySettings(project.meta);
         project.meta.replayLimit = project.meta.replayLimit || { enabled: false, seconds: 60 };
         project.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(project.meta.ai || {}) };
         project.meta.initialPassCount = cl(Math.round(Number.isFinite(+project.meta.initialPassCount)
@@ -517,6 +521,19 @@ export default function App() {
         f.visiblePlayers = remapPlayerIds(f.visiblePlayers);
         if (!f.hidden.length) delete f.hidden;
         if (!f.visiblePlayers.length) delete f.visiblePlayers;
+        if (f.spotlights) {
+          const remappedSpotlights = {};
+          Object.entries(f.spotlights).forEach(([playerId, setting]) => {
+            if (playerId === id) return;
+            const playerIndex = Number(playerId.slice(1));
+            const nextId = playerId[0] === k
+              ? playerIndex > i ? `${k}${playerIndex - 1}` : playerId
+              : playerId;
+            remappedSpotlights[nextId] = setting;
+          });
+          f.spotlights = remappedSpotlights;
+          if (!Object.keys(f.spotlights).length) delete f.spotlights;
+        }
 
         if (f.hold && f.hold[0] === k) {
           const j = +f.hold.slice(1);
@@ -1259,6 +1276,7 @@ export default function App() {
           }}
           onMove={move}
           onPlaced={() => setPendingPlacement(null)}
+          onSpotlightPlace={(id,x,y)=>upd(d=>{d.kfs[sel].spotlights=d.kfs[sel].spotlights||{};d.kfs[sel].spotlights[id]={...(d.kfs[sel].spotlights[id]||{visible:true,size:220}),x:Math.round(x),y:Math.round(y)}})}
           onAttach={attach}
           onMsg={setMsg}
         />
@@ -1306,6 +1324,7 @@ export default function App() {
         onJoin={join}
         onLeave={leavePitch}
         onRoleChange={setPlayerRole}
+        onPlaceSpotlight={(id)=>setPendingPlacement({ type:'spotlight', id })}
       />
 
       <Timeline

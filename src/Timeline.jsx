@@ -3,6 +3,7 @@ import { cl, isVisibleAt } from './engine.js';
 import { PRESETS } from './presets.js';
 import { frameSw } from './orientation.js';
 import matchRules from './rules/matchRules.js';
+import { matchTimeToPresentationTime } from './overlays/presentationClock.js';
 
 const PAD = 22;
 
@@ -94,6 +95,7 @@ export default function Timeline({
   const pps = ((cw - 2 * PAD) / Math.max(1, b - a)) * z;
   const W = 2 * PAD + (b - a) * pps;
   const X = (t) => PAD + (t - a) * pps;
+  const KP = (matchTime) => X(matchTimeToPresentationTime(D, matchTime));
 
   useEffect(() => {
     const el = sc.current;
@@ -146,7 +148,7 @@ export default function Timeline({
 
   useEffect(() => {
     const s = sc.current;
-    const x = X(cur.t);
+    const x = KP(cur.t);
 
     if (
       s &&
@@ -309,7 +311,7 @@ export default function Timeline({
   let lastX = -1e9;
 
   const showLabel = k.map((f, i) => {
-    const x = X(f.t);
+    const x = KP(f.t);
     const s = i === sel || x - lastX >= 92;
 
     if (s) lastX = x;
@@ -509,7 +511,7 @@ export default function Timeline({
                     <i
                       className="bar"
                       style={{
-                        left: X(f.t),
+                        left: KP(f.t),
                         width: (n.t - f.t) * pps
                       }}
                     />
@@ -517,7 +519,7 @@ export default function Timeline({
                     {(n.t - f.t) * pps >= 44 && (
                       <span
                         className="seg"
-                        style={{ left: X((f.t + n.t) / 2) }}
+                        style={{ left: KP((f.t + n.t) / 2) }}
                       >
                         {(n.t - f.t).toFixed(1)}s
                       </span>
@@ -535,7 +537,7 @@ export default function Timeline({
                   (selectedIndices.includes(i) ? ' multi-selected' : '') +
                     (f.manual?.modified ? ' manual' : ' generated')
                   }
-                  style={{ left: X(f.t) }}
+                  style={{ left: KP(f.t) }}
                   title={
                     f.manual?.modified
                       ? `Manually modified${f.preset ? ` · ${PRESETS[f.preset.id]?.label || f.preset.id}` : ''}`
@@ -544,20 +546,20 @@ export default function Timeline({
                 >
                   {i + 1}
                 </div>}
-                {visible && orientationChanged && <span className="swap-mark" style={{ left: X(f.t) }} title="Sides changed">⇄</span>}
+                {visible && orientationChanged &&                 <span className="swap-mark" style={{ left: KP(f.t) }} title="Sides changed">⇄</span>}
 
                 {visible && firstInGroup.has(i) && (() => {
                   const range = firstInGroup.get(i);
                   return <div
                     className="preset-bracket"
                     data-preset-group={range.group}
-                    style={{ left: X(k[range.first].t), width: Math.max(10, X(k[range.last].t) - X(k[range.first].t)) }}
+                    style={{                     left: KP(k[range.first].t), width: Math.max(10, KP(k[range.last].t) - KP(k[range.first].t)) }}
                     title={`${PRESETS[range.id]?.label || range.id} · ${range.group}`}
                   ><span>{PRESETS[range.id]?.label || range.id}</span></div>;
                 })()}
 
                 {visible && D.evOn?.sub !== false && (f.ev === 'sub' || f.htSubs) && (
-                  <span className="evmark sub" style={{ left: X(f.t) }}>
+                  <span className="evmark sub" style={{ left: KP(f.t) }}>
                     SUB
                   </span>
                 )}
@@ -569,14 +571,14 @@ export default function Timeline({
                     className={`evmark ${
                       f.comment?.type === 'red' ? 'red' : 'yellow'
                     }`}
-                    style={{ left: X(f.t) }}
+                    style={{ left: KP(f.t) }}
                   >
                     {f.comment?.type === 'red' ? 'RED' : 'YC'}
                   </span>
                 )}
 
                 {visible && showLabel[i] && (
-                  <span className="mt" style={{ left: X(f.t) }}>
+                  <span className="mt" style={{ left: KP(f.t) }}>
                     {f.t.toFixed(1)}s · {f.field[0].toUpperCase()}{f.preset ? ` · ${PRESETS[f.preset.id]?.label || f.preset.id}` : ' '}
                     <b style={{ color: '#00e5ff' }}>{joins(f)}</b>
                   </span>
@@ -587,20 +589,20 @@ export default function Timeline({
 
           <i
             className="bar t"
-            style={{ left: X(k.at(-1).t),
+            style={{ left: KP(k.at(-1).t),
               width: (matchRules.tailSeconds ?? matchRules.timeline.replayTailSeconds) * pps }}
           />
 
           {k
             .filter((f) => f.comment?.type === 'goal' && inRange(f))
             .map((f) => (
-              <div key={'g' + f.id} className="gl" style={{ left: X(f.t) }}>
+              <div key={'g' + f.id} className="gl" style={{ left: KP(f.t) }}>
                 ⚽
               </div>
             ))}
 
           {((half === '2' ? secondStart : firstEnd) > 0) && inRange(k[half === '2' ? secondStart : firstEnd]) && (
-            <div className="htl" style={{ left: X(k[half === '2' ? secondStart : firstEnd].t) }}>
+            <div className="htl" style={{ left: KP(k[half === '2' ? secondStart : firstEnd].t) }}>
               <span>{half === '2' ? '2H' : 'HT'}</span>
             </div>
           )}

@@ -26,6 +26,7 @@ export function kickoffPlayerId(D, side) {
 
 export function deterministicLineupStart(D, half, id) {
   const sw = half === 2;
+  const holder = kickoffPlayerId(D, half === 1 ? 'A' : 'B');
   const positions = { A: [], B: [] };
   ['A', 'B'].forEach((team) => {
     const slots = formationSlots(D.teams[team].formation);
@@ -59,7 +60,7 @@ export function deterministicLineupStart(D, half, id) {
   return {
     id, t: half === 1 ? 0 : 30, minute: half === 1 ? 0 : 45, field: 'full', sw,
     sl: half === 1 ? '1H' : '2H', half, lineupStart: true, instant: true, score: [0, 0],
-    A: positions.A, B: positions.B, actor: null, hold: null, ball: [34, 52.5],
+    A: positions.A, B: positions.B, actor: holder, hold: holder, ball: [34, 52.5],
     comment: { type: 'info', text: half === 1 ? 'Starting lineups' : 'Second-half lineups' }
   };
 }

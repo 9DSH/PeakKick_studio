@@ -300,7 +300,7 @@ export function createEmptyKeyframe(source, teams, id, t) {
   ];
   frame.empty = true;
   RESET_EVENT_KEYS.forEach((key) => delete frame[key]);
-  ['hidden', 'visiblePlayers', 'ballMovement', 'reset', 'instant', 'ph'].forEach((key) => delete frame[key]);
+  ['hidden', 'visiblePlayers', 'ballMovement', 'reset', 'instant', 'ph', 'spotlights'].forEach((key) => delete frame[key]);
   return frame;
 }
 
@@ -318,7 +318,7 @@ export function createFormationResetFrame(source, id, t) {
   frame.generated = { source: 'reset' };
   frame.reset = true;
   RESET_EVENT_KEYS.forEach((key) => delete frame[key]);
-  ['hidden', 'visiblePlayers', 'ballMovement', 'empty'].forEach((key) => delete frame[key]);
+  ['hidden', 'visiblePlayers', 'ballMovement', 'empty', 'spotlights'].forEach((key) => delete frame[key]);
   if (frame.ph === 'HT') delete frame.ph;
   frame.instant = true;
   return frame;

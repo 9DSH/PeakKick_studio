@@ -7,6 +7,21 @@ const freezeDeep = (value) => {
 export const matchRules = {
   rulesVersion: 1,
   tailSeconds: 1.2,
+  overlays: {
+    notifications: {
+      enabled: true, duration: 2.5, width: 720, height: 100, y: 298,
+      accent: { substitution: '#22d3ee', yellow: '#f5c542', red: '#ff4d4d' },
+      fontSize: 23, animation: 'slideFade',
+      fields: { avatar: true, name: true, number: true, minute: true }
+    },
+    summary: {
+      enabled: true, seconds: 4, blur: 18, panelSize: 0.78, logoSize: 220
+    },
+    goalPopup: {
+      enabled: true, delay: 1, duration: 2, cardSize: 1, x: 540, y: 960, logoSize: 220
+    },
+    channelLogo: '/logo.png'
+  },
   replayLimit: { enabled: false, seconds: 60 }, // Optional cap; disabled means retain every moment.
   goals: {
     types: ['openPlay', 'penalty', 'ownGoal', 'freeKick', 'corner', 'header', 'longShot'],

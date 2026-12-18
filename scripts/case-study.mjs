@@ -69,8 +69,9 @@ try {
   await page.goto(url, { waitUntil: 'networkidle' });
 
   const captures = [];
-  const captureFrame = async (frame, name, label, expectedText) => {
-    assert.equal(frame.field, 'full', `${label} uses full view`);
+  const captureFrame = async (frame, name, label, expectedText, allowedFields = ['full']) => {
+    assert.ok(allowedFields.includes(frame.field),
+      `${label} uses an allowed view (${allowedFields.join(', ')}); got ${frame.field}`);
     const index = scenario.kfs.indexOf(frame);
     await page.locator(`[data-i="${index}"]`).dispatchEvent('pointerdown', {
       pointerType: 'mouse', button: 0, buttons: 1, clientX: 1, clientY: 1
@@ -111,7 +112,10 @@ try {
     const side = event.side === 'A' ? 'northbridge' : 'riverside';
     await captureFrame(frame, `goal-${index + 1}-${side}-${event.minute}m`,
       `${event.minute}' ${event.side === 'A' ? 'Northbridge' : 'Riverside'} goal (${frame.score.join('-')})`,
-      event.text);
+      event.text,
+      event.side === 'A'
+        ? [frame.sw ? 'home' : 'away']
+        : [frame.sw ? 'away' : 'home']);
   }
 
   const idleFrames = scenario.kfs.filter((frame) => frame.generated?.source === 'idle-event');
@@ -131,7 +135,7 @@ try {
     '# 2-2 role-zone case study',
     '',
     'Synthetic match: Northbridge 2-2 Riverside, with a 1-1 half-time score.',
-    'Lineup, opening-pass, and idle captures show all 22 players in full view; event captures show the preset participants.',
+    'Lineup, opening-pass, and idle captures show all 22 players in full view; goal captures use the defending-goal camera and show only tactical preset participants.',
     '',
     `Audit: ${audit.rules.map((rule) => `${rule.id}: ${rule.summary}`).join('; ')}.`,
     '',

@@ -12,6 +12,7 @@ import { normalizeVisualSettings } from './visualEffects.js';
 import { BEHAVIOURS } from './behaviours.js';
 import { validateProject } from './ai/validate.js';
 import { describePlayerRule } from './rules/matchRules.js';
+import { buildNotifications, getNotifications } from './overlays/notifications.js';
 // Resize an uploaded photo to max 256px and return a small data URL.
 const readPhoto = (file, png) => new Promise((res) => {
   const im = new Image(), u = URL.createObjectURL(file);
@@ -34,7 +35,12 @@ function PhotoControls({ obj, onChange }) {
   );
 }
 
-const STATS = [['poss', 'Possession %'], ['shots', 'Total shots'], ['sot', 'On target'], ['big', 'Big chances']];
+const STATS = [['poss', 'Possession %'], ['sot', 'Shots on target'], ['xg', 'xG']];
+const parseMinute = (text) => {
+  const match = String(text).trim().match(/^(\d+)(?:\+(\d+))?$/);
+  if (!match) return null;
+  return match[2] ? +match[1] + +match[2] : +match[1];
+};
 const AI_GENERATION_STEPS = [
   ['preparing', 'Preparing match data'],
   ['match-director', 'Generating action scripts'],
@@ -165,7 +171,7 @@ function RulesPanel({ D, upd, selectedId, frameIndex, onSelectKeyframe, onOpenKe
   </>;
 }
 
-export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange }) {
+export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange, onPlaceSpotlight }) {
   const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [importSub, setImportSub] = useState('match'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
   const [openingSide, setOpeningSide] = useState('A');
@@ -539,6 +545,7 @@ Return this shape (add your described narration events):
         })()}
         <div className="r"><input placeholder="or match ID" value={fid} onChange={(e) => setFid(e.target.value)} style={{ width: 130 }} /><button onClick={() => load(fid)}>Load</button></div>
         <p className="hint">{ist}</p>
+        {D.match && D.match.shotsAvailable !== true && <p className="hint">Re-import match to get xG.</p>}
         <Section title="JSON">
           <textarea value={json ?? noPhotos(D)} onChange={(e) => setJson(e.target.value)} />
           <div className="r">
@@ -948,7 +955,7 @@ Return this shape (add your described narration events):
   )}
 </>}
 
-        {kfSub==='stats'&&<Section title="Score, possession & match statistics"><div className="g4"><span/><span>{D.teams.A.name}</span><span>{D.teams.B.name}</span>{STATS.map(([key,label])=>[<span key={key}>{key==='big'?D.meta.bigLabel||label:label}</span>,<input key={key+'a'} type="number" value={kf.stats?.[key]?.[0]??0} onChange={(e)=>K(f=>{f.stats[key][0]=+e.target.value})}/>,<input key={key+'b'} type="number" value={kf.stats?.[key]?.[1]??0} onChange={(e)=>K(f=>{f.stats[key][1]=+e.target.value})}/>])}</div></Section>}
+        {kfSub==='stats'&&<Section title="Score, possession & match statistics"><div className="g4"><span/><span>{D.teams.A.name}</span><span>{D.teams.B.name}</span>{STATS.map(([key,label])=>[<span key={key}>{label}</span>,<input key={key+'a'} type="number" step={key==='xg'?0.01:1} value={kf.stats?.[key]?.[0]??''} placeholder={key==='xg'?'Auto':''} onChange={(e)=>K(f=>{f.stats[key]=Array.isArray(f.stats[key])?f.stats[key]:[null,null];f.stats[key][0]=e.target.value===''?null:+e.target.value})}/>,<input key={key+'b'} type="number" step={key==='xg'?0.01:1} value={kf.stats?.[key]?.[1]??''} placeholder={key==='xg'?'Auto':''} onChange={(e)=>K(f=>{f.stats[key]=Array.isArray(f.stats[key])?f.stats[key]:[null,null];f.stats[key][1]=e.target.value===''?null:+e.target.value})}/>])}</div></Section>}
       </>}
       {tab === 'fo' && <>
         <SubTabs items={[['team','Team layout'],['halves','Half setup']]} value={formationSub} onChange={setFormationSub}/>
@@ -956,7 +963,7 @@ Return this shape (add your described narration events):
         {formationSub==='team'?['A','B'].map(k=> <Section key={k} title={`${k==='A'?'Home':'Away'} · ${D.teams[k].name}`}><label className="hint">Preset<select value={D.teams[k].formation||'4-3-3'} onChange={(e)=>upd(d=>setTeamFormation(d,k,formationHalf,e.target.value))}>{Object.keys(FORMATIONS).map(x=> <option key={x}>{x}</option>)}</select></label><div className="r"><button onClick={()=>upd(d=>setTeamFormation(d,k,formationHalf,D.teams[k].formation||'4-3-3'))}>Apply preset</button><button onClick={()=>upd(d=>d.kfs.forEach(kf=>{if((formationHalf==='second')!==frameSw(kf))return;(kf[k]||[]).forEach((q,i)=>kf[k][i]=mirrorPitch(q))}))}>Mirror</button><button onClick={()=>upd(d=>setTeamFormation(d,k,formationHalf,D.teams[k].formation||'4-3-3',true))}>Mirror & apply</button></div></Section>):<Section title="Copy & reset"><p className="hint">Choose a team and preset to update only the selected half. Dragging a player on the pitch edits the current keyframe without replacing unrelated positions.</p></Section>}
       </>}
       {tab === 'pl' && <>
-        <SubTabs items={[['check','Lineup check'],['active','Active / bench'],['roster','Full roster']]} value={playerSub} onChange={setPlayerSub}/>
+        <SubTabs items={[['check','Lineup check'],['active','Active / bench'],['roster','Full roster'],['spotlight','Spotlight']]} value={playerSub} onChange={setPlayerSub}/>
         {playerSub==='check'&&['A','B'].map(k=>{
           const T=D.teams[k], count=T.starterCount??T.players.filter(p=>!p.bench).length;
           const starters=T.players.slice(0,count), warnings=D.meta.lineupWarnings?.[k]||[];
@@ -1020,9 +1027,20 @@ Return this shape (add your described narration events):
         </div>})}
         <div className="r"><button className="pri" disabled={!bulk.length} onClick={()=>bulk.forEach(id=>onJoin(id[0],+id.slice(1)))}>Add selected to this keyframe</button><button className="dng" disabled={!bulk.length} onClick={()=>upd(d=>bulk.forEach(id=>{d.teams[id[0]].players[+id.slice(1)].join='never'}))}>Move selected to bench</button></div>
         </>}
+        {playerSub==='spotlight'&&<Section title="Player photo spotlight">
+          {!se || se==='ball'?<small className="hint">Select a player on the pitch first.</small>:<>
+            <label className="hint toggle-row"><input type="checkbox" checked={!!kf.spotlights?.[se]?.visible} onChange={(e)=>upd(d=>{d.kfs[sel].spotlights=d.kfs[sel].spotlights||{};d.kfs[sel].spotlights[se]={...(d.kfs[sel].spotlights[se]||{x:540,y:960,size:220}),visible:e.target.checked}})}/>Show spotlight</label>
+            <label className="sl">Size<input type="range" min="80" max="500" value={kf.spotlights?.[se]?.size||220} onChange={(e)=>upd(d=>{d.kfs[sel].spotlights=d.kfs[sel].spotlights||{};d.kfs[sel].spotlights[se]={...(d.kfs[sel].spotlights[se]||{visible:true,x:540,y:960}),size:+e.target.value}})}/></label>
+            <div className="f">
+              <label>X<input type="number" min="0" max="1080" value={kf.spotlights?.[se]?.x||540} onChange={(e)=>upd(d=>{d.kfs[sel].spotlights=d.kfs[sel].spotlights||{};d.kfs[sel].spotlights[se]={...(d.kfs[sel].spotlights[se]||{visible:true,size:220,y:960}),x:+e.target.value}})}/></label>
+              <label>Y<input type="number" min="0" max="1920" value={kf.spotlights?.[se]?.y||960} onChange={(e)=>upd(d=>{d.kfs[sel].spotlights=d.kfs[sel].spotlights||{};d.kfs[sel].spotlights[se]={...(d.kfs[sel].spotlights[se]||{visible:true,size:220,x:540}),y:+e.target.value}})}/></label>
+            </div>
+            <div className="r"><button onClick={()=>onPlaceSpotlight?.(se)}>Place by clicking the canvas</button><button onClick={()=>upd(d=>{const setting=structuredClone(d.kfs[sel].spotlights?.[se]||{visible:true,x:540,y:960,size:220});for(let i=sel+1;i<d.kfs.length;i++)d.kfs[i].spotlights=d.kfs[i].spotlights||{},d.kfs[i].spotlights[se]=structuredClone(setting)})}>Apply to next keyframes</button></div>
+          </>}
+        </Section>}
       </>}
       {tab === 'ev' && <>
-        <SubTabs items={ [['types','Event types'],['commentary','Commentary'],['inventory','Event list']] } value={eventSub} onChange={setEventSub}/>
+        <SubTabs items={ [['types','Event types'],['notifications','Notifications'],['inventory','Event list']] } value={eventSub} onChange={setEventSub}/>
         {eventSub === 'types' ? <>
           {['sub', 'yellow', 'red'].map((kind) => {
             const list = (D.events || []).filter((event) =>
@@ -1071,22 +1089,39 @@ Return this shape (add your described narration events):
               </div>;
             })}
           </Section>
-        </> : eventSub === 'commentary' ? <Section title="Commentary text">
-          <p className="hint">Edit the text shown in the commentator box for each keyframe. Substitutions keep their colored player layout unless you enter custom text.</p>
-          <div className="mlist">
-            {commentaryFrames.map(({ frame, index }) => {
-              const substitution = !!(frame.subs?.length || frame.htSubs?.length);
-              return <label className="mrow" key={index}>
-                <b>Keyframe {index + 1} · {frame.minute ?? 0}' · {frame.comment.type || 'info'}</b>
-                <input
-                  value={substitution ? frame.comment.displayText || '' : frame.comment.text || ''}
-                  placeholder={substitution ? 'Default: colored substitution names' : 'Commentary text'}
-                  onChange={(event) => editCommentary(index, event.target.value, substitution)}
-                />
-              </label>;
-            })}
-          </div>
-        </Section> : <Section title="Match events">
+        </> : eventSub === 'notifications' ? <>
+          <Section title="Notifications">
+            <div className="r">
+              <button onClick={()=>upd(d=>{d.meta.overlays.notifications.items=buildNotifications(d)})}>Reset to match events</button>
+            </div>
+            <div className="mlist">
+              {getNotifications(D).map((item,index)=><label className="mrow" key={item.id}>
+                <b>{item.type === 'sub' ? 'Substitution' : item.type === 'yellow' ? 'Yellow card' : 'Red card'} · {item.half === 1 ? '1st half' : '2nd half'}</b>
+                <div className="f">
+                  <span>Minute</span>
+                  <input value={item.minute < 46 ? String(Math.floor(item.minute)) : `${Math.floor(item.minute)}+${Math.round((item.minute-Math.floor(item.minute))*100)}`} onChange={(e)=>{const v=parseMinute(e.target.value);if(v!=null)upd(d=>{const items=getNotifications(d);items[index]={...items[index],minute:v};d.meta.overlays.notifications.items=items})}}/>
+                  <span>Duration</span>
+                  <input type="number" min="1" max="8" step="0.1" value={item.duration} onChange={(e)=>upd(d=>{const items=getNotifications(d);items[index]={...items[index],duration:+e.target.value};d.meta.overlays.notifications.items=items})}/>
+                  <span>Visible</span>
+                  <input type="checkbox" checked={item.visible!==false} onChange={(e)=>upd(d=>{const items=getNotifications(d);items[index]={...items[index],visible:e.target.checked};d.meta.overlays.notifications.items=items})}/>
+                </div>
+                <div className="r">
+                  <button onClick={()=>{
+                    const nearest=D.kfs.reduce((best,kf,i)=>Math.abs((kf.minute||0)-item.minute)<Math.abs((D.kfs[best].minute||0)-item.minute)?i:best,0);
+                    onSelectKeyframe?.(nearest);
+                  }}>Preview</button>
+                  <button className="dng" onClick={()=>upd(d=>{const items=getNotifications(d);items.splice(index,1);d.meta.overlays.notifications.items=items})}>Delete</button>
+                </div>
+              </label>)}
+            </div>
+          </Section>
+          <Section title="Notification settings">
+            <label className="hint toggle-row"><input type="checkbox" checked={D.meta.overlays.notifications.enabled} onChange={(e)=>upd(d=>{d.meta.overlays.notifications.enabled=e.target.checked})}/>Enabled</label>
+            <label className="sl">Width<input type="range" min="320" max="1000" value={D.meta.overlays.notifications.width} onChange={(e)=>upd(d=>{d.meta.overlays.notifications.width=+e.target.value})}/></label>
+            <label className="sl">Height<input type="range" min="60" max="180" value={D.meta.overlays.notifications.height} onChange={(e)=>upd(d=>{d.meta.overlays.notifications.height=+e.target.value})}/></label>
+            <label className="sl">Vertical position<input type="range" min="0" max="1920" value={D.meta.overlays.notifications.y} onChange={(e)=>upd(d=>{d.meta.overlays.notifications.y=+e.target.value})}/></label>
+          </Section>
+        </> : <Section title="Match events">
           <div className="mlist">
             {(D.events || []).map((event, index) => {
               const names = (event.swaps || []).map((swap) => {
@@ -1111,7 +1146,7 @@ Return this shape (add your described narration events):
         </Section>}
       </>}
       {tab === 'ma' && <>
-        <SubTabs items={[['teams','Teams'],['display','Display'],['sound','Sound'],['visual','Visual'],['rules','Rules']]} value={matchSub} onChange={setMatchSub}/>
+        <SubTabs items={[['teams','Teams'],['display','Display'],['overlays','Overlays'],['sound','Sound'],['visual','Visual'],['rules','Rules']]} value={matchSub} onChange={setMatchSub}/>
         {matchSub==='teams'
           ? <>
               <Section title="Team names">
@@ -1151,7 +1186,33 @@ Return this shape (add your described narration events):
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showPitchDebug} onChange={(e)=>upd(d=>{d.meta.showPitchDebug=e.target.checked})}/>Show pitch boundary + calibration</label>}
                 {import.meta.env.DEV&&<label className="hint toggle-row"><input type="checkbox" checked={!!D.meta.showVisualDebug} onChange={(e)=>upd(d=>{d.meta.showVisualDebug=e.target.checked})}/>Show visual flash zones</label>}
               </Section>
-            </> : matchSub === 'sound'
+            </> : matchSub === 'overlays'
+              ? <>
+                <Section title="Channel logo">
+                  <label>Logo path<input value={D.meta.overlays.channelLogo||''} onChange={(e)=>upd(d=>{d.meta.overlays.channelLogo=e.target.value})}/></label>
+                  <small className="hint">External paths must be browser-accessible. The overlay remains usable if the logo fails.</small>
+                </Section>
+                <Section title="Half-time / full-time summary">
+                  <label className="hint toggle-row"><input type="checkbox" checked={D.meta.overlays.summary.enabled!==false} onChange={(e)=>upd(d=>{d.meta.overlays.summary.enabled=e.target.checked})}/>Enabled</label>
+                  <label className="sl">Display seconds<input type="range" min="2" max="15" value={D.meta.overlays.summary.seconds} onChange={(e)=>upd(d=>{d.meta.overlays.summary.seconds=+e.target.value})}/></label>
+                  <label className="sl">Blur<input type="range" min="0" max="40" value={D.meta.overlays.summary.blur} onChange={(e)=>upd(d=>{d.meta.overlays.summary.blur=+e.target.value})}/></label>
+                  <label className="sl">Panel size<input type="range" min=".45" max="1" step=".01" value={D.meta.overlays.summary.panelSize} onChange={(e)=>upd(d=>{d.meta.overlays.summary.panelSize=+e.target.value})}/></label>
+                  <label className="sl">Logo size<input type="range" min="80" max="360" value={D.meta.overlays.summary.logoSize} onChange={(e)=>upd(d=>{d.meta.overlays.summary.logoSize=+e.target.value})}/></label>
+                  <div className="r">
+                    <button onClick={()=>onSelectKeyframe?.(D.kfs.findIndex(k=>k.ph==='HT')>=0?D.kfs.findIndex(k=>k.ph==='HT'):sel)}>Preview half-time</button>
+                    <button onClick={()=>onSelectKeyframe?.(D.kfs.findIndex(k=>k.ph==='FT')>=0?D.kfs.findIndex(k=>k.ph==='FT'):sel)}>Preview full-time</button>
+                  </div>
+                </Section>
+                <Section title="Goal pop-up">
+                  <label className="hint toggle-row"><input type="checkbox" checked={D.meta.overlays.goalPopup.enabled!==false} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.enabled=e.target.checked})}/ >Enabled</label>
+                  <label className="sl">Delay<input type="range" min="0" max="6" step=".1" value={D.meta.overlays.goalPopup.delay} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.delay=+e.target.value})}/></label>
+                  <label className="sl">Duration<input type="range" min="2" max="6" step=".1" value={D.meta.overlays.goalPopup.duration} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.duration=+e.target.value})}/></label>
+                  <label className="sl">Card size<input type="range" min=".5" max="1.5" step=".05" value={D.meta.overlays.goalPopup.cardSize} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.cardSize=+e.target.value})}/></label>
+                  <label className="sl">Logo size<input type="range" min="80" max="360" value={D.meta.overlays.goalPopup.logoSize} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.logoSize=+e.target.value})}/></label>
+                  <button onClick={()=>{const i=D.kfs.findIndex(k=>k.goalFor||k.comment?.type==='goal'||k.ev==='goal');if(i>=0)onSelectKeyframe?.(i)}}>Preview goal</button>
+                </Section>
+              </>
+              : matchSub === 'sound'
               ? <SoundPanel D={D} upd={upd} setMsg={setMsg}/>
               : matchSub === 'rules'
                 ? <RulesPanel D={D} upd={upd} selectedId={se} frameIndex={sel} onSelectKeyframe={onSelectKeyframe} onOpenKeyframes={() => setTab('kf')}/>

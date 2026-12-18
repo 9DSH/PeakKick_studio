@@ -2,6 +2,7 @@ import { bAt } from './engine.js';
 import { frameSw } from './orientation.js';
 import { getSample } from './soundStore.js';
 import { specialMovesInRange } from './motion.js';
+import { getPresentationDuration } from './overlays/presentationClock.js';
 
 export const SOUND_DEFAULTS = Object.freeze({
   master: 0.8,
@@ -250,7 +251,7 @@ export function buildCues(D) {
   });
 
   const sorted = cues.sort((a, b) => a.t - b.t || a.type.localeCompare(b.type));
-  env.push({ t: frames.at(-1).t + 1.2, level: 0 });
+  env.push({ t: getPresentationDuration(D), level: 0 });
   const envelope = env.sort((a, b) => a.t - b.t);
   return { cues: sorted, crowdEnvelope: envelope };
 }

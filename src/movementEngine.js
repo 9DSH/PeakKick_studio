@@ -740,7 +740,19 @@ export function applyMovementEngine(D, options = {}) {
     });
     separateOverlappingPlayers(D, kf, states, duration, frameIndex, keyframeIndex);
     constrainFrameMovement(D, kf, states, startingState, duration, frameIndex, keyframeIndex);
-    if (kf.lineupStart || kf.kickoffRestart || kf.kickoff || kf.ph === 'H2') {
+    if (kf.preset?.tactical) {
+      Object.keys(kf.preset.participants || {}).forEach((id) => {
+        if (!/^([AB])(\d+)$/.test(id)) return;
+        const team = id[0];
+        const index = Number(id.slice(1));
+        const state = states[id];
+        if (!state || !Array.isArray(kf[team]?.[index])) return;
+        state.pos = clampToCamera(state.pos, kf.field);
+        kf[team][index] = [...state.pos];
+      });
+    }
+    if (!kf.preset?.tactical &&
+        (kf.lineupStart || kf.kickoffRestart || kf.kickoff || kf.ph === 'H2')) {
       enforceKickoffLineup(D, kf, states);
     }
     previousHold = hold;
