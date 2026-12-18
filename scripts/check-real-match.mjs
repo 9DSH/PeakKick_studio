@@ -9,6 +9,7 @@ import matchRules from '../src/rules/matchRules.js';
 
 const cacheRoot = path.resolve('scripts/fixtures/real-madrid-osasuna-2026-12-13');
 const refresh = process.argv.includes('--refresh');
+const liveCompare = process.argv.includes('--live');
 const key = process.env.PITCHAPI_KEY;
 const originalFetch = globalThis.fetch;
 let matchId = null;
@@ -106,6 +107,23 @@ for (let time = 0; time <= (ruleProject.kfs.at(-1)?.t || 0); time += 0.1) {
   const minute = minuteAt(ruleProject, time);
   if (frame.half === 1) assert.ok(minute <= 48, `H1 scoreboard showed ${minute}'`);
   if (frame.half === 2) assert.ok(minute >= 45, `H2 scoreboard showed ${minute}'`);
+}
+
+if (refresh || liveCompare) {
+  try {
+    const fixture = JSON.parse(await readFile(
+      new URL('./fixtures/real-madrid-osasuna-2026-12-13.json', import.meta.url),
+      'utf8'
+    ));
+    const liveGoals = (D.events || []).filter((event) => event.kind === 'goal').length;
+    const fixtureGoals = (fixture.events.events || []).filter((event) => event.event_type === 'goal').length;
+    const drift = liveGoals !== fixtureGoals
+      ? `goal count live=${liveGoals} fixture=${fixtureGoals}`
+      : 'no detected goal-count drift';
+    console.log(`Live fixture comparison: ${drift}`);
+  } catch (error) {
+    console.log(`Live fixture comparison: not run (${error.message})`);
+  }
 }
 
 console.log('Real-match invariant table complete.');

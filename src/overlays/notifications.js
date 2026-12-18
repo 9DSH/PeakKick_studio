@@ -18,16 +18,20 @@ export function buildNotifications(D) {
     if (kind === 'subst' || kind === 'sub') {
       const swaps = event.swaps || event.substitutions || [];
       if (swaps.length) {
-        swaps.forEach((swap, index) => {
-          items.push({
-            id: `${event.id || 'sub'}-${index}`,
-            evId: event.id,
-            type: 'sub',
-            minute, half, duration: D.meta?.overlays?.notifications?.duration || 2.5, visible: true,
+        const first = swaps[0];
+        items.push({
+          id: `${event.id || 'sub'}-0`,
+          evId: event.id,
+          type: 'sub',
+          minute, half, duration: D.meta?.overlays?.notifications?.duration || 2.5, visible: true,
+          team: first.k || event.team,
+          incoming: resolvePlayerId(D, first.i, first.k || event.team),
+          outgoing: resolvePlayerId(D, first.o, first.k || event.team),
+          swaps: swaps.map((swap) => ({
             team: swap.k || event.team,
             incoming: resolvePlayerId(D, swap.i, swap.k || event.team),
             outgoing: resolvePlayerId(D, swap.o, swap.k || event.team)
-          });
+          }))
         });
       } else if (event.incoming || event.outgoing) {
         items.push({
@@ -57,7 +61,7 @@ export function buildNotifications(D) {
       items.push({
         id: `ht-${frame.id || frame.t}-${index}`,
         evId: null,
-        frameId: frame.id,
+        swapKey: `${sub.k}:${sub.o}:${sub.i}`,
         type: 'sub',
         minute: frame.minute ?? 45,
         half: 2,
@@ -73,9 +77,20 @@ export function buildNotifications(D) {
 }
 
 export function getNotifications(D) {
+  return reconcileNotifications(D);
+}
+
+export function reconcileNotifications(D) {
+  const built = buildNotifications(D);
   const saved = D?.meta?.overlays?.notifications?.items;
-  if (Array.isArray(saved)) return saved;
-  return buildNotifications(D);
+  if (!Array.isArray(saved)) return built;
+  return built.map((item) => {
+    const edit = saved.find((savedItem) =>
+      (item.evId && savedItem.evId === item.evId) ||
+      (item.swapKey && savedItem.swapKey === item.swapKey)
+    );
+    return edit ? { ...item, ...edit, evId: item.evId, swapKey: item.swapKey } : item;
+  });
 }
 
 export function minuteLabel(minute) {
@@ -84,7 +99,18 @@ export function minuteLabel(minute) {
   return extraTenths > 0 ? `${whole}+${extraTenths}` : `${whole}`;
 }
 
-export function drawNotification(ctx, D, item, index, presentationTime) {
+export function cardIconSpec(item, settings) {
+  if (item?.type !== 'yellow' && item?.type !== 'red') return null;
+  return {
+    color: item.type === 'red'
+      ? settings.accent.red
+      : settings.accent.yellow,
+    width: 22,
+    height: 30
+  };
+}
+
+export function drawNotification(ctx, D, item, index, presentationTime, edit = false) {
   const settings = D.meta?.overlays?.notifications;
   if (!settings?.enabled || item.visible === false) return;
   const width = settings.width;
@@ -95,10 +121,10 @@ export function drawNotification(ctx, D, item, index, presentationTime) {
   const elapsed = presentationTime - start;
   const duration = Number(item.duration || settings.duration);
   if (elapsed < 0 || elapsed > duration) return;
-  const fadeIn = clamp(elapsed / 0.35, 0, 1);
-  const fadeOut = clamp((duration - elapsed) / 0.35, 0, 1);
-  const alpha = Math.min(fadeIn, fadeOut);
-  const slide = settings.animation?.includes('slide') ? (1 - fadeIn) * 60 : 0;
+  const fadeIn = edit ? 1 : clamp(elapsed / 0.35, 0, 1);
+  const fadeOut = edit ? 1 : clamp((duration - elapsed) / 0.35, 0, 1);
+  const alpha = edit ? 1 : Math.min(fadeIn, fadeOut);
+  const slide = !edit && settings.animation?.includes('slide') ? (1 - fadeIn) * 60 : 0;
   const accent = item.type === 'red' ? settings.accent.red
     : item.type === 'yellow' ? settings.accent.yellow
       : settings.accent.substitution;
@@ -126,22 +152,27 @@ export function drawNotification(ctx, D, item, index, presentationTime) {
   ctx.font = `800 ${fontSize}px Verdana, Tahoma, Arial, sans-serif`;
 
   if (item.type === 'sub') {
-    const incomingId = item.incoming, outgoingId = item.outgoing;
-    const incoming = playerFor(incomingId), outgoing = playerFor(outgoingId);
-    const teamColor = D.teams?.[item.team]?.color || '#22d3ee';
-    if (fields.avatar) {
-      drawAvatar(ctx, incoming, '#3ddc84', x + 58, y + height / 2, 34);
-      drawAvatar(ctx, outgoing, '#ff5d5d', x + width - 58, y + height / 2, 34);
-    }
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#3ddc84';
-    ctx.fillText(`IN  ${incoming.name || 'Player'}${fields.number && incoming.n != null ? ` #${incoming.n}` : ''}`, x + width / 2 - 36, y + height / 2);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#ff5d5d';
-    ctx.fillText(`OUT  ${outgoing.name || 'Player'}${fields.number && outgoing.n != null ? ` #${outgoing.n}` : ''}`, x + width / 2 + 36, y + height / 2);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#fff';
-    ctx.fillText('→', x + width / 2, y + height / 2);
+    const swaps = item.swaps?.length ? item.swaps : [{
+      incoming: item.incoming,
+      outgoing: item.outgoing
+    }];
+    const stackHeight = Math.min(height - 12, swaps.length * 26);
+    swaps.slice(0, 4).forEach((swap, index) => {
+      const incoming = playerFor(swap.incoming);
+      const outgoing = playerFor(swap.outgoing);
+      const lineY = y + (height - stackHeight) / 2 + (index + 0.5) * (stackHeight / swaps.slice(0, 4).length);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#3ddc84';
+      ctx.fillText(`IN  ${incoming.name || 'Player'}${fields.number && incoming.n != null ? ` #${incoming.n}` : ''}`,
+        x + width / 2 - 36, lineY);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ff5d5d';
+      ctx.fillText(`OUT  ${outgoing.name || 'Player'}${fields.number && outgoing.n != null ? ` #${outgoing.n}` : ''}`,
+        x + width / 2 + 36, lineY);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff';
+      ctx.fillText('→', x + width / 2, lineY);
+    });
   } else {
     const player = playerFor(item.player);
     const teamColor = D.teams?.[item.team]?.color || accent;
@@ -153,20 +184,36 @@ export function drawNotification(ctx, D, item, index, presentationTime) {
   if (fields.minute) {
     ctx.textAlign = 'right';
     ctx.fillStyle = accent;
-    ctx.fillText(`${minuteLabel(item.minute)}'`, x + width - 22, y + height - 24);
+    ctx.fillText(`${minuteLabel(item.minute)}'`, x + width - 22,
+      (item.type === 'yellow' || item.type === 'red') ? y + 18 : y + height - 24);
+  }
+  if (item.type === 'yellow' || item.type === 'red') {
+    const cardWidth = Math.max(12, Math.min(22, width * 0.031));
+    const cardHeight = Math.max(18, Math.min(30, height * 0.30));
+    const cardX = x + width - 22 - cardWidth / 2;
+    const cardY = y + 34;
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.roundRect(cardX, cardY, cardWidth, cardHeight, Math.min(4, cardWidth * 0.18));
+    ctx.fill();
   }
   ctx.restore();
 }
 
-export function drawNotifications(ctx, D, matchTime) {
+export function drawNotifications(ctx, D, matchTime, edit = false, selectedFrame = null) {
   const items = getNotifications(D);
   const frames = D.kfs || [];
   items.forEach((item) => {
     if (item.visible === false) return;
-    let frame = item.frameId != null
-      ? frames.find((kf) => kf.id === item.frameId)
-      : item.evId != null
-        ? frames.find((kf) => kf.evId === item.evId)
+    let frame = item.evId != null
+      ? frames.find((kf) => kf.evId === item.evId)
+      : item.swapKey
+        ? frames.find((kf) =>
+          (kf.htSubs || []).some((sub) =>
+            `${sub.k}:${sub.o}:${sub.i}` === item.swapKey
+          ) || (kf.subs || []).some((sub) =>
+            `${sub.k}:${sub.o}:${sub.i}` === item.swapKey
+          ))
         : null;
     if (!frame) return;
     const override = frame.banner || {};
@@ -177,6 +224,8 @@ export function drawNotifications(ctx, D, matchTime) {
       text: override.text ?? item.text,
       visible: override.visible ?? item.visible
     };
-    drawNotification(ctx, D, linked, 0, matchTime - frame.t);
+    drawNotification(ctx, D, linked, 0,
+      edit && selectedFrame && frame.id === selectedFrame.id ? 0 : matchTime - frame.t,
+      edit && selectedFrame && frame.id === selectedFrame.id);
   });
 }

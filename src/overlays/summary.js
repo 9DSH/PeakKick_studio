@@ -6,7 +6,7 @@ function numericValue(value) {
   return Number.isFinite(+String(value).replace(/[^0-9.-]/g, '')) ? +String(value).replace(/[^0-9.-]/g, '') : null;
 }
 
-function periodStats(D, period) {
+export function periodStats(D, period) {
   const result = [];
   const teams = ['A', 'B'];
   const records = D?.source?.fullStats || [];
@@ -23,6 +23,24 @@ function periodStats(D, period) {
         if (!row) row = { key, name: item.title || item.key, values: { A: null, B: null } }, result.push(row);
         row.values[team] = item.value;
       });
+    });
+  }
+  if (!result.length) {
+    const periodKey = period === 'h1' ? 'h1' : period === 'full' ? 'full' : 'h2';
+    const core = [
+      ['Possession', 'poss'],
+      ['Shots', 'shots'],
+      ['Shots on target', 'sot'],
+      ['Expected goals (xG)', 'xg'],
+      ['Corners', 'big']
+    ];
+    core.forEach(([name, key]) => {
+      const values = { A: null, B: null };
+      teams.forEach((team) => {
+        const stats = D?.teams?.[team]?.stats?.[periodKey];
+        if (stats && stats[key] != null) values[team] = stats[key];
+      });
+      result.push({ key: `fallback:${key}`, name, values });
     });
   }
   return result;

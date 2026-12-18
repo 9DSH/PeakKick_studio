@@ -42,7 +42,7 @@ export function normalizeOverlaySettings(meta) {
       enabled: summary.enabled !== false,
       firstHalfEnabled: summary.firstHalfEnabled !== false,
       fullTimeEnabled: summary.fullTimeEnabled !== false,
-      seconds: clamp(summary.seconds, defaults.popup?.minSeconds ?? 1, 15, defaults.summary.seconds),
+      seconds: clamp(summary.seconds, 2, 15, defaults.summary.seconds),
       blur: clamp(summary.blur, 0, 40, defaults.summary.blur),
       panelSize: clamp(summary.panelSize, 0.45, 1, defaults.summary.panelSize),
       logoSize: clamp(summary.logoSize, 80, 360, defaults.summary.logoSize)

@@ -498,15 +498,41 @@ export function scoreAt(D, t) {
     .sort((left, right) => left.frame.t - right.frame.t);
   goals.forEach(({ event, frame }) => {
     if (frame.t > t + 1e-6) return;
-    if (Array.isArray(event.score)) {
-      score = event.score.map((value) => Number(value) || 0);
-    } else if (event.team === 'A' || event.team === 'B') {
+    if (event.team === 'A' || event.team === 'B') {
       score[event.team === 'A' ? 0 : 1]++;
     } else if (frame.goalFor === 'A' || frame.goalFor === 'B') {
       score[frame.goalFor === 'A' ? 0 : 1]++;
     }
   });
   return score;
+}
+
+export function goalRowsAt(D, t, team) {
+  const scorers = new Map();
+  (D?.events || []).filter((event) =>
+    event.kind === 'goal' && event.outcome === 'goal'
+  ).forEach((event) => {
+    const frame = (D.kfs || []).find((kf) =>
+      kf.apiFact && kf.evId === event.id && kf.outcome === 'goal'
+    );
+    if (!frame || frame.t > t + 1e-6) return;
+    const eventTeam = event.team || frame.goalFor;
+    if (eventTeam !== team) return;
+    const actor = event.ownGoal
+      ? event.player
+      : event.scorer || event.player || frame.scorer || frame.actor;
+    if (!actor) return;
+    const player = D.teams?.[actor[0]]?.players?.[Number(actor.slice(1))] || {};
+    const name = player.name?.trim().split(/\s+/).filter(Boolean).at(-1) ||
+      (player.n != null ? `#${player.n}` : actor);
+    if (!scorers.has(actor)) scorers.set(actor, { name, minutes: [] });
+    scorers.get(actor).minutes.push(
+      `${Math.floor(frame.minute || event.m || 0)}'${event.ownGoal ? ' (OG)' : event.penalty ? ' (P)' : ''}`
+    );
+  });
+  return [...scorers.values()].map(({ name, minutes }) =>
+    `⚽ ${name} ${minutes.join(', ')}`
+  );
 }
 
 // Player visibility:
@@ -793,7 +819,10 @@ function ui(ctx, D, t, edit, sel) {
   const s = statsAt(D, statsMinute, statsPeriod), tot = D.kfs.at(-1).t + 1.2;
   panel(ctx, 40, 6, 1000, 285);
 
-  const minute = `${Math.floor(minuteAt(D, t))}'`;
+  const minuteValue = minuteAt(D, t);
+  const minute = st.half === 1 && minuteValue > 45
+    ? `45+${Math.floor(minuteValue - 45)}'`
+    : `${Math.floor(minuteValue)}'`;
   ctx.fillStyle = '#0a1115'; ctx.beginPath(); ctx.roundRect(494, 27, 92, 34, 17); ctx.fill();
   ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.stroke();
   tx(ctx, minute, 540, 44, 23, '#00e5ff', 'center', 800);
@@ -818,36 +847,13 @@ function ui(ctx, D, t, edit, sel) {
     });
   });
 
-  const goals = (D.events || []).filter((event) =>
-    event.kind === 'goal' && event.outcome === 'goal'
-  ).map((event) => ({
-    event,
-    frame: (D.kfs || []).find((frame) =>
-      frame.apiFact && frame.evId === event.id && frame.outcome === 'goal'
-    )
-  })).filter(({ frame }) => frame && frame.t <= t + 1e-6);
-  const goalRows = (team) => {
-    const scorers = new Map();
-    goals.filter(({ event, frame }) =>
-      (event.team || frame.goalFor || frame.actor?.[0]) === team
-    ).forEach(({ event, frame }) => {
-      const actor = event.player || event.scorer || frame.actor;
-      if (!actor) return;
-      const p = D.teams[actor[0]]?.players[+actor.slice(1)] || {};
-      const name = p.name?.trim().split(/\s+/).filter(Boolean).at(-1) || '#' + p.n;
-      if (!scorers.has(actor)) scorers.set(actor, { name, minutes: [] });
-      scorers.get(actor).minutes.push(`${Math.floor(frame.minute || event.m || 0)}'${event.ownGoal ? ' (OG)' : event.penalty ? ' (P)' : ''}`);
-    });
-    return [...scorers.values()].map(({ name, minutes }) => `\u26bd ${name} ${minutes.join(', ')}`);
-  };
   [['A', 420, 'right'], ['B', 660, 'left']].forEach(([team, x, align]) => {
-    const rows = goalRows(team), lineHeight = Math.min(24, 88 / Math.max(rows.length, 1));
+    const rows = goalRowsAt(D, t, team), lineHeight = Math.min(24, 88 / Math.max(rows.length, 1));
     const fontSize = Math.min(21, lineHeight * .9);
     rows.forEach((text, i) => tx(ctx, text, x, 43 + i * lineHeight, fit(ctx, text, 220, fontSize, 700, Math.min(18, fontSize)), '#e7f0f3', align, 700, 220));
   });
 
   const period = { '1H': '1st half', '2H': '2nd half', FT: 'Full time' }[st.sl] || '';
-  const minuteValue = minuteAt(D, t);
   const cumulative = cumulativeXg(D, minuteValue);
   let xgA = cumulative.A, xgB = cumulative.B;
   if (Array.isArray(s.xg)) {
@@ -900,7 +906,7 @@ function ui(ctx, D, t, edit, sel) {
     tx(ctx, label, 540, y + 16, fit(ctx, label, 310, 23, 700, 15), '#fff', 'center', 700);
   });
 
-  drawNotifications(ctx, D, t);
+  drawNotifications(ctx, D, t, edit, D.kfs[sel]);
   ctx.restore();
 }
 

@@ -8,23 +8,34 @@ export function shotMatchMinute(shot) {
 }
 
 export function shotIsOnTarget(shot) {
-  if (shot?.onTarget === true || shot?.on_target === true || shot?.isOnTarget === true) return true;
+  if (shot?.onTarget === true || shot?.on_target === true ||
+      shot?.isOnTarget === true || shot?.is_on_target === true) return true;
   const text = `${shot?.eventType || ''} ${shot?.situation || ''} ${shot?.detail || ''} ${shot?.outcome || ''}`
     .toLowerCase();
   return /\bon.target\b|\bsaved\b|\bgoal\b/.test(text);
 }
 
 function periodTotals(D, period) {
-  const totals = { poss: [50, 50], shots: [0, 0], sot: [0, 0], big: [0, 0], xg: [0, 0] };
+  const totals = { poss: [50, 50], shots: [null, null], sot: [null, null], big: [null, null], xg: [null, null] };
   ['A', 'B'].forEach((team, index) => {
     const stats = D?.teams?.[team]?.stats?.[period] ||
       (period === 'full' ? D?.teams?.[team]?.stats?.full : D?.teams?.[team]?.stats?.h1);
     if (stats) {
-      totals.poss[index] = Number(stats.poss ?? stats.possession) || totals.poss[index];
-      totals.shots[index] = Number(stats.shots) || 0;
-      totals.sot[index] = Number(stats.sot) || 0;
-      totals.big[index] = Number(stats.big ?? stats.corners) || 0;
-      totals.xg[index] = Number(stats.xg ?? stats.expectedGoals ?? stats.expected_goals) || 0;
+      const toNullableNumber = (value) => {
+        if (value == null || value === '' || value === '–') return null;
+        const number = Number(value);
+        return Number.isFinite(number) ? number : null;
+      };
+      const poss = toNullableNumber(stats.poss ?? stats.possession);
+      const shots = toNullableNumber(stats.shots);
+      const sot = toNullableNumber(stats.sot);
+      const big = toNullableNumber(stats.big ?? stats.corners);
+      const xg = toNullableNumber(stats.xg ?? stats.expectedGoals ?? stats.expected_goals);
+      totals.poss[index] = poss ?? totals.poss[index];
+      totals.shots[index] = shots;
+      totals.sot[index] = sot;
+      totals.big[index] = big;
+      totals.xg[index] = xg;
     }
   });
   return totals;
@@ -45,9 +56,13 @@ export function statsAt(D, matchMinute, period) {
   let xg = [0, 0];
   shots.forEach((shot) => {
     if (shotMatchMinute(shot) > minute) return;
-    const team = teamsById[String(shot.teamId ?? shot.team?.id)] ||
-      (String(shot.team || shot.side).toLowerCase() === 'a' ||
-       String(shot.team || shot.side).toLowerCase() === 'home' ? 'A' : 'B');
+    const sideValue = shot.teamId ?? shot.team?.id ?? shot.team ?? shot.side;
+    const team = teamsById[String(sideValue)] ||
+      (sideValue === 'A' || sideValue === 'B'
+        ? sideValue
+        : String(sideValue).toLowerCase() === 'home' ? 'A'
+          : String(sideValue).toLowerCase() === 'away' ? 'B'
+            : 'B');
     const index = team === 'A' ? 0 : 1;
     countShots[index]++;
     if (shotIsOnTarget(shot)) countOnTarget[index]++;
@@ -66,16 +81,26 @@ export function statsAt(D, matchMinute, period) {
   };
   if (period === 'h1' || period === 'h2' || period === 'full') {
     const official = periodTotals(D, period);
+    const atHalfTime = period === 'h1' && minute >= 45;
+    const atFullTime = period === 'full' && minute >= 90;
+    const officialShots = atHalfTime || atFullTime ? official.shots : null;
+    const officialSot = atHalfTime || atFullTime ? official.sot : null;
+    const officialXg = atHalfTime || atFullTime ? official.xg : null;
     stats = {
       ...stats,
-      shots: minute >= (period === 'h1' ? 45 : period === 'h2' ? 46 : 90)
-        ? official.shots
+      shots: officialShots
+        ? officialShots.map((value, index) =>
+          value == null ? stats.shots[index] : Math.max(stats.shots[index], value))
         : stats.shots,
-      sot: minute >= (period === 'h1' ? 45 : period === 'h2' ? 46 : 90)
-        ? official.sot
+      sot: officialSot
+        ? officialSot.map((value, index) =>
+          value == null ? stats.sot[index] : Math.max(stats.sot[index], value))
         : stats.sot,
       poss: official.poss,
-      xg: official.xg,
+      xg: officialXg
+        ? officialXg.map((value, index) =>
+          value == null ? stats.xg[index] : Math.max(stats.xg[index], value))
+        : stats.xg,
       big: official.big
     };
   }

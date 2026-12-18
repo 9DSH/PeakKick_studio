@@ -6,6 +6,7 @@
   "scripts": {
     "check:all": "node scripts/check-all.mjs",
     "check:real": "node --env-file=.env scripts/check-real-match.mjs",
+    "check:real-fixture": "node scripts/check-real-fixture.mjs",
     "check:events": "node scripts/check-events.mjs",
     "check:agents": "node scripts/check-agents.mjs",
     "check:ui-regressions": "node scripts/check-ui-regressions.mjs",
@@ -36,7 +37,8 @@
     "check:ai-pipeline": "node scripts/check-ai-pipeline.mjs",
     "check:phase5": "node scripts/check-phase5.mjs",
     "check:overlays": "node scripts/check-overlays.mjs",
-    "case-study": "node scripts/case-study.mjs",
+    "case-study": "node scripts/case-study-real.mjs",
+    "case-study:real": "node scripts/case-study-real.mjs",
     "scenario:2-2": "node scripts/scenario-2-2.mjs"
   },
   "dependencies": {

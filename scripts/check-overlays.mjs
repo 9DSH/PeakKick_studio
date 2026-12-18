@@ -52,14 +52,14 @@ const holds = buildPresentationHolds(mock);
 assert.deepEqual(holds, []);
 mock.meta.overlays.summary.enabled = true;
 mock.meta.overlays.summary.firstHalfEnabled = true;
-mock.meta.overlays.summary.seconds = 4;
+mock.meta.overlays.summary.seconds = 5;
 const summaryHolds = buildPresentationHolds(mock);
 assert.ok(summaryHolds.length >= 1);
 const atStart = mapPresentationTime(mock, 30);
 assert.equal(atStart.matchTime, 30);
 
 const duration = getPresentationDuration(mock);
-assert.equal(duration, 69.2);
+assert.equal(duration, 71.2);
 
 const normalized = normalize({
   meta: { overlays: {}, sound: {}, visual: {} },

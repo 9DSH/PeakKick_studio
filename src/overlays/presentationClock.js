@@ -1,3 +1,6 @@
+import matchRules from '../rules/matchRules.js';
+import { periodStats } from './summary.js';
+
 export function buildPresentationHolds(D) {
   const holds = [];
   const settings = D?.meta?.overlays || {};
@@ -8,11 +11,19 @@ export function buildPresentationHolds(D) {
   if (settings?.summary?.enabled !== false) {
     const ht = frames.find((frame) => frame.ph === 'HT');
     if (ht && settings.summary.firstHalfEnabled !== false) {
-      holds.push({ atMatchTime: ht.t, duration: Math.max(matchRules.overlays.popup.minSeconds, settings.summary.seconds || 1), type: 'summary', data: { period: 'h1', frameId: ht.id } });
+      const rows = periodStats(D, 'h1');
+      const pages = Math.max(1, Math.ceil(rows.length / 11));
+      const base = settings.summary.seconds ?? matchRules.overlays.summary.seconds;
+      const duration = Math.max(5, Number(base) || 5, pages * 2.5);
+      holds.push({ atMatchTime: ht.t, duration, type: 'summary', data: { period: 'h1', frameId: ht.id } });
     }
     const ft = frames.find((frame) => frame.ph === 'FT');
     if (ft && settings.summary.fullTimeEnabled !== false) {
-      holds.push({ atMatchTime: ft.t, duration: Math.max(matchRules.overlays.popup.minSeconds, settings.summary.seconds || 1), type: 'summary', data: { period: 'full', frameId: ft.id } });
+      const rows = periodStats(D, 'full');
+      const pages = Math.max(1, Math.ceil(rows.length / 11));
+      const base = settings.summary.seconds ?? matchRules.overlays.summary.seconds;
+      const duration = Math.max(5, Number(base) || 5, pages * 2.5);
+      holds.push({ atMatchTime: ft.t, duration, type: 'summary', data: { period: 'full', frameId: ft.id } });
     }
   }
 
@@ -85,5 +96,4 @@ export function getPresentationDuration(D) {
   const matchLength = (D?.kfs?.at(-1)?.t || 0) + 1.2;
   return matchLength + buildPresentationHolds(D).reduce((sum, hold) => sum + hold.duration, 0);
 }
-import matchRules from '../rules/matchRules.js';
 

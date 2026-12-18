@@ -48,7 +48,7 @@ export const matchRules = {
       fields: { avatar: true, name: true, number: true, minute: true }
     },
     summary: {
-      enabled: true, seconds: 1, blur: 18, panelSize: 0.78, logoSize: 220
+      enabled: true, seconds: 5, blur: 18, panelSize: 0.78, logoSize: 220
     },
     goalPopup: {
       enabled: true, delay: 1, duration: 2, cardSize: 1, x: 540, y: 960, logoSize: 220

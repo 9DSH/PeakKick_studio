@@ -543,23 +543,53 @@ export function writeDirectorKeyframes(D, moments, scripts) {
           positions.B = source.B.map((point) => [...point]);
           positions.ball = [...source.ball];
           const isFinal = index === template.length - 1;
-          const fact = eventFrame(D, event, positions, activePlayers, source.t, id, score, moment);
-          const attachedFact = attachApiFact({
+          const cleanSource = {
             ...source,
-            ...fact,
             id,
             t: source.t,
+            minute: parseMatchMinute(event.m).elapsed,
+            half,
+            sw: half === 2,
+            sl: half === 1 ? '1H' : '2H',
+            field: camera,
+            attackingSide: awardedSide,
             momentId: moment.key,
-            pass: source.pass || source.comment?.type === 'pass',
-            shot: source.shot || source.comment?.type === 'shot' ||
-              source.comment?.type === 'goal' || !!source.goalFor,
+            momentType: 'event',
             preset: source.preset
               ? { ...source.preset, tactical: true, side: awardedSide, momentKey: moment.key }
               : source.preset,
             generated: { source: 'director', preset: presetId }
-          }, event, moment.key);
-          frames.push(isFinal ? {
-            ...attachedFact,
+          };
+          delete cleanSource.goalFor;
+          delete cleanSource.og;
+          delete cleanSource.pen;
+          delete cleanSource.ev;
+          delete cleanSource.evId;
+          delete cleanSource.apiFact;
+          delete cleanSource.outcome;
+          delete cleanSource.scorer;
+          delete cleanSource.assister;
+          delete cleanSource.xg;
+          if (!isFinal) {
+            frames.push({
+              ...cleanSource,
+              ...(index === 0 ? { instant: true } : {}),
+              ...(camera === 'full' ? { cameraFallback: true,
+                cameraFallbackReason: 'Goal preset participants could not stay in the defender camera.' } : {})
+            });
+          } else {
+            const fact = eventFrame(D, event, positions, activePlayers, source.t, id, score, moment);
+            const attachedFact = attachApiFact({
+              ...cleanSource,
+              ...fact,
+              id,
+              t: source.t,
+              pass: source.pass || source.comment?.type === 'pass',
+              shot: source.shot || source.comment?.type === 'shot' ||
+                source.comment?.type === 'goal' || !!source.goalFor,
+            }, event, moment.key);
+            frames.push({
+              ...attachedFact,
             ...(index === 0 ? { instant: true } : {}),
             t: source.t,
             field: camera,
@@ -567,17 +597,8 @@ export function writeDirectorKeyframes(D, moments, scripts) {
               cameraFallbackReason: 'Goal preset participants could not stay in the defender camera.' } : {}),
             attackingSide: awardedSide,
             momentType: 'event',
-          } : {
-            ...source,
-            ...attachedFact,
-            ...(index === 0 ? { instant: true } : {}),
-            t: source.t,
-            field: camera,
-            ...(camera === 'full' ? { cameraFallback: true,
-              cameraFallbackReason: 'Goal preset participants could not stay in the defender camera.' } : {}),
-            attackingSide: awardedSide,
-            momentType: 'event',
-          });
+            });
+          }
           if (isFinal) {
             const finalTemplate = template.at(-1);
             cursor = Math.max(cursor, source.t);

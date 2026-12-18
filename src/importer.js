@@ -259,8 +259,11 @@ export async function listRecent(days, onProgress) {
 
 // ---------- PitchAPI -> the shape buildMatch reads ----------
 
-const num = (s) =>
-  parseFloat(String(s ?? '').replace(',', '.')) || 0;
+const num = (s) => {
+  if (s == null || s === '' || s === '–') return null;
+  const number = parseFloat(String(s).replace(',', '.'));
+  return Number.isFinite(number) ? number : null;
+};
 
 function idxForLineup(lineup, playerId) {
   const roster = [...(lineup?.startXI || []), ...(lineup?.substitutes || [])];
@@ -298,8 +301,8 @@ function toStats(statsData, home, away) {
   const periods = statsData?.periods || [];
   const find = (re) => periods.find((p) => re.test(p.period || p.name || p.label || ''));
   const all = find(/^all$/i) || find(/full/i) || periods[0];
-  const p1 = find(/first/i);
-  const p2 = find(/second/i);
+  const p1 = find(/(^|[^a-z])(first|1st|1h)([^a-z]|$)/i) || find(/^firsthal/i);
+  const p2 = find(/(^|[^a-z])(second|2nd|2h)([^a-z]|$)/i) || find(/^secondhal/i);
 
   const pick = (period, side) => {
     const groups = [];
@@ -696,10 +699,10 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
     };
 
     return {
-      poss: g('Ball Possession'),
+      poss: g('Ball Possession') ?? 50,
       shots: g('Total Shots'),
-      sot: g('Shots on Goal'),
-      big: g('Corner Kicks'),
+      sot: g('Shots on (Goal|Target)|ShotsOnTarget'),
+      big: g('Corner(s| Kicks)|^Corners?$|corners'),
       xg: g('Expected Goals|expected_goals|xg')
     };
   };
@@ -903,7 +906,10 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
           ? 'h1'
           : 'h2';
 
-    const f = (key, k) => Math.round(fin[k][src][key] * s);
+    const f = (key, k) => {
+      const value = fin[k]?.[src]?.[key];
+      return value == null ? null : Math.round(value * s);
+    };
 
     return {
       poss: [
