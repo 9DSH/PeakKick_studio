@@ -17,6 +17,7 @@ export function buildPresentationHolds(D) {
   }
 
   if (settings?.goalPopup?.enabled !== false) {
+    const goalKeys = new Set();
     frames.forEach((frame) => {
       if (frame.popup?.enabled === false) return;
       const goal = (frame.goalFor || frame.comment?.type === 'goal' || frame.ev === 'goal') &&
@@ -24,11 +25,24 @@ export function buildPresentationHolds(D) {
         frame.outcome !== 'post';
       if (!goal) return;
       if (frame.reset || frame.empty) return;
+      if (!frame.apiFact && !frame.momentId && !frame.preset?.group) return;
+      const key = frame.evId
+        ? `ev:${frame.evId}`
+        : frame.momentId
+          ? `moment:${frame.momentId}`
+          : frame.preset?.group
+            ? `group:${frame.preset.group}`
+            : frame.goalFor
+              ? `goal:${frame.goalFor}:${frame.minute}`
+              : `frame:${frame.id}`;
+      if (goalKeys.has(key)) return;
+      if (!frame.apiFact && !frame.goalFor) return;
+      goalKeys.add(key);
       const duration = frame.popup?.duration != null
         ? Math.max(matchRules.overlays.popup.minSeconds, Math.min(6, Number(frame.popup.duration)))
         : Math.max(matchRules.overlays.popup.minSeconds,
           Math.min(6, settings.goalPopup.duration || 2));
-      const delay = Math.max(0, settings.goalPopup.delay || 1);
+      const delay = Math.max(0, settings.goalPopup.delay ?? 0);
       let at = frame.t + delay;
       const nextKickoff = frames.find((next) => next.t > frame.t && next.ph === 'H2');
       if (nextKickoff) at = Math.min(at, Math.max(frame.t, nextKickoff.t - duration));

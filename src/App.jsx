@@ -1,5 +1,6 @@
 
 import { useEffect, useRef, useState } from 'react';
+import { normalizeProjectMeta } from './projectMeta.js';
 import Board from './Board.jsx';
 import Timeline from './Timeline.jsx';
 import SidePanel from './SidePanel.jsx';
@@ -50,6 +51,7 @@ export default function App() {
   const [D, setD] = useState(() => {
     const d = ensureRoles(demo());
     d.schemaVersion = 4;
+    d.meta = normalizeProjectMeta(d.meta);
     d.meta.fieldSemantics = 2;
     d.narration = [];
     d.pendingNarration = null;
@@ -60,7 +62,6 @@ export default function App() {
     d.meta.initialSequenceSeconds = cl(d.meta.initialSequenceSeconds ?? 3, d.meta.initialPassCount * 0.6, 15);
     d.meta.idleSequenceSeconds = d.meta.idleSequenceSeconds ?? 3;
     d.meta.idleForwardBlend = d.meta.idleForwardBlend ?? 0.65;
-    d.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(d.meta.ai || {}) };
     delete d.meta.motion;
     delete d.meta.idleMinimumShareSeconds;
     delete d.meta.autoFitOnSimulate;
@@ -108,13 +109,12 @@ export default function App() {
         project.kfs = normalizeSecondHalfFrames(project.kfs || []);
         project.narration = project.narration || [];
         project.pendingNarration = project.pendingNarration || null;
-        project.meta = project.meta || {};
+        project.meta = normalizeProjectMeta(project.meta);
         project.meta.fieldSemantics = 2;
         project.meta.sound = normalizeSoundSettings(project.meta);
         project.meta.visual = normalizeVisualSettings(project.meta);
         project.meta.overlays = normalizeOverlaySettings(project.meta);
         project.meta.replayLimit = project.meta.replayLimit || { enabled: false, seconds: 60 };
-        project.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(project.meta.ai || {}) };
         project.meta.initialPassCount = cl(Math.round(Number.isFinite(+project.meta.initialPassCount)
           ? project.meta.initialPassCount : 3), 3, 7);
         project.meta.initialSequenceSeconds = cl(
@@ -439,9 +439,19 @@ export default function App() {
     ) {
       return;
     }
-    const resetMeta = { showNames: true, fit: 'stretch', bigLabel: 'Corners', fieldSemantics: 2, initialSequenceSeconds: 3, initialPassCount: 3, idleSequenceSeconds: 3, idleForwardBlend: 0.65, ai: { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90 }, simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true, eventIdle: true } };
-    resetMeta.sound = structuredClone(D.meta.sound || normalizeSoundSettings(resetMeta));
-    resetMeta.visual = structuredClone(D.meta.visual || normalizeVisualSettings(resetMeta));
+    const resetMeta = normalizeProjectMeta({
+      showNames: true,
+      fit: 'stretch',
+      bigLabel: 'Corners',
+      fieldSemantics: 2,
+      initialSequenceSeconds: 3,
+      initialPassCount: 3,
+      idleSequenceSeconds: 3,
+      idleForwardBlend: 0.65,
+      simulationFrameVisibility: { firstHalfOpening: true, secondHalfOpening: true, goals: true, fittingIdle: true, eventIdle: true },
+      sound: structuredClone(D.meta?.sound || normalizeSoundSettings({}))
+    });
+    resetMeta.visual = structuredClone(D.meta?.visual || normalizeVisualSettings(resetMeta));
     const empty = {
       schemaVersion: 4,
       meta: resetMeta,
@@ -791,7 +801,6 @@ export default function App() {
     nd.meta.initialSequenceSeconds = cl(D.meta.initialSequenceSeconds ?? 3, nd.meta.initialPassCount * 0.6, 15);
     nd.meta.idleSequenceSeconds = D.meta.idleSequenceSeconds ?? 3;
     nd.meta.idleForwardBlend = D.meta.idleForwardBlend ?? 0.65;
-    nd.meta.ai = { model: 'gpt-4.1-mini', maxRetries: 1, timeoutSec: 90, ...(D.meta.ai || {}) };
     nd.narration = D.pendingNarration?.narration || D.narration || [];
     nd.narrationDocument = D.pendingNarration || D.narrationDocument || { version: 3, narration: [] };
     nd.pendingNarration = null;
@@ -1144,7 +1153,9 @@ export default function App() {
       averageDistance: averageDistance(project),
       pressingSeconds: audit.metrics.pressingSeconds,
       leashBreaks: audit.metrics.leashBreaks,
-      overlaps: audit.metrics.overlaps
+      overlaps: audit.metrics.overlaps,
+      turnovers: project.kfs.filter((frame) => frame.engineTurnover?.kind === 'success').length,
+      nearMisses: project.kfs.filter((frame) => frame.engineTurnover?.kind === 'near-miss').length
     });
     next.meta = next.meta || {};
     next.meta.resimulation = {

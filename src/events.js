@@ -11,6 +11,50 @@ const lengthWarning = (D) => {
   return ` Replay length is ${(D.kfs.at(-1)?.t || 0).toFixed(1)} s (uncapped).`;
 };
 
+export function normalizeEvent(raw = {}) {
+  const source = raw._raw || raw;
+  const kind = source.kind || source.type || (source.subs || source.swaps ? 'sub' : null);
+  const normalizedKind = kind === 'subst' || kind === 'substitution' ? 'sub'
+    : kind === 'Card' || kind === 'card' ? 'card'
+      : kind === 'Goal' || kind === 'goal' ? 'goal' : kind;
+  const minute = source.m ?? source.minute ?? source.time?.elapsed ?? 0;
+  const explicitHalf = Number(source.h ?? source.half);
+  const h = explicitHalf === 1 || explicitHalf === 2 ? explicitHalf
+    : (String(minute).match(/^45\+/) ? 1 : Number(minute) <= 45 ? 1 : 2);
+  const team = typeof source.team === 'string' ? source.team
+    : source.team?.id != null ? null : source.k || source.side || null;
+  const player = typeof source.player === 'string' ? source.player
+    : source.scorer || (team && source.i != null ? `${team}${source.i}` : null);
+  const swaps = Array.isArray(source.swaps) ? source.swaps.map((swap) => ({
+    k: swap.k || swap.team || team,
+    o: swap.o || (swap.outgoing != null ? `${swap.k || team}${swap.outgoing}` : null),
+    i: swap.i || (swap.incoming != null ? `${swap.k || team}${swap.incoming}` : null)
+  })) : [];
+  return {
+    _raw: structuredClone(source),
+    id: source.id ?? source.evId ?? `${normalizedKind || 'event'}-${String(minute).replace(/\D/g, '') || 0}`,
+    kind: normalizedKind,
+    m: minute,
+    h,
+    team,
+    player,
+    scorer: source.scorer || (normalizedKind === 'goal' ? player : null),
+    assister: source.assister || source.assist || null,
+    ownGoal: source.ownGoal === true || source.og === true,
+    penalty: source.penalty === true || source.pen === true,
+    missed: source.missed === true || source.outcome === 'missed',
+    red: source.red === true || source.detail === 'Red Card',
+    outcome: source.outcome || (normalizedKind === 'goal' ? 'goal' : undefined),
+    swaps,
+    score: Array.isArray(source.score) ? [...source.score] : undefined,
+    text: source.text || ''
+  };
+}
+
+export function normalizeEvents(events) {
+  return Array.isArray(events) ? events.map(normalizeEvent) : [];
+}
+
 export function setEvents(D, kind, on) {
   if (!D.events) return 'This project has no event list. Import the match again to use these switches.';
   D.evOn = D.evOn || { sub: true, card: true };

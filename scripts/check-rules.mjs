@@ -15,7 +15,7 @@ const project = demo();
 assert.ok(Array.isArray(validateProject(project)), 'project validation returns structured errors');
 const audit = auditProject(project, { hz: 10 });
 assert.deepEqual(audit.rules.map((rule) => rule.id),
-  ['A-ZONES', 'A-SPEED', 'A-VISIBILITY', 'A-IDLE', 'A-SUBS', 'A-GAP', 'A-HALF', 'A-POSSESSION', 'A-SUB-BALL']);
+  ['A-ZONES', 'A-SPEED', 'A-VISIBILITY', 'A-IDLE', 'A-SUBS', 'A-GAP', 'A-HALF', 'A-POSSESSION', 'A-SUB-BALL', 'A-TURNOVER', 'A-CAMERA']);
 const halfClock = {
   kfs: [
     { id: 1, t: 0, minute: 0, half: 1, sw: false, sl: '1H' },

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import rules, { describePlayerRule, roleAcceleration, roleLeash, roleReactionRadius, roleSpeed, validateMatchRules } from '../src/rules/matchRules.js';
 import { applyMovementEngine, stepPlayer, validateFrames } from '../src/movementEngine.js';
 import { auditProject } from '../src/simulationAudit.js';
+import { protectedTurnover, resolveTurnover } from '../src/engine/turnover.js';
 
 validateMatchRules(rules);
 assert.equal(roleReactionRadius('CB'), 6);
@@ -90,6 +91,7 @@ delayedDefence.kfs = [0, 0.2, 0.4, 2].map((t, index) => {
   frame.id = index + 1;
   frame.t = t;
   frame.actor = 'A2';
+  frame.hold = 'A2';
   frame.A[2] = [34, 86];
   frame.ball = [34, 86];
   frame.B[1] = [34, 85];
@@ -199,5 +201,41 @@ assert.ok(auditMetrics.pressingSeconds >= 0.9 && auditMetrics.pressingSeconds <=
   `audit reports time spent pressing during the controlled possession interval (${auditMetrics.pressingSeconds}s)`);
 assert.ok(auditMetrics.leashBreaks > 0, 'audit counts entries into leash violations');
 assert.ok(auditMetrics.overlaps > 0, 'audit counts overlapping player-pair episodes');
+
+const turnoverFixture = structuredClone(D);
+turnoverFixture.meta = { ...(turnoverFixture.meta || {}), rules: { seed: 1 } };
+const successFrame = structuredClone(turnoverFixture.kfs[0]);
+successFrame.narration = { params: { turnover: 'success' } };
+successFrame.momentId = 'turnover-success';
+assert.equal(resolveTurnover(turnoverFixture, successFrame, 0, 1, 'B1').kind, 'success');
+const missFrame = structuredClone(turnoverFixture.kfs[0]);
+missFrame.narration = { params: { turnover: 'fail' } };
+missFrame.momentId = 'turnover-miss';
+assert.equal(resolveTurnover(turnoverFixture, missFrame, 0, 1, 'B1').kind, 'near-miss');
+const protectedFrame = structuredClone(turnoverFixture.kfs[0]);
+protectedFrame.goalFor = 'A';
+protectedFrame.comment = { type: 'goal' };
+assert.equal(protectedTurnover(protectedFrame), true);
+const seededFrame = structuredClone(turnoverFixture.kfs[0]);
+seededFrame.narration = undefined;
+seededFrame.momentId = 'seeded-turnover';
+const seedOutcomes = [];
+for (let seed = 1; seed <= 100; seed++) {
+  const seedProject = structuredClone(turnoverFixture);
+  seedProject.meta.rules.seed = seed;
+  seedOutcomes.push(resolveTurnover(seedProject, structuredClone(seededFrame), 0, 1, 'B1').kind);
+}
+const firstSuccess = seedOutcomes.indexOf('success');
+const firstMiss = seedOutcomes.indexOf('near-miss');
+assert.ok(firstSuccess >= 0 && firstMiss >= 0, 'seeded turnover has both success and near-miss outcomes');
+const seedA = structuredClone(turnoverFixture);
+const seedB = structuredClone(turnoverFixture);
+seedA.meta.rules.seed = firstSuccess + 1;
+seedB.meta.rules.seed = firstMiss + 1;
+const seedOne = resolveTurnover(seedA, structuredClone(seededFrame), 0, 1, 'B1').kind;
+const seedOneRepeat = resolveTurnover(seedA, structuredClone(seededFrame), 0, 1, 'B1').kind;
+const seedTwo = resolveTurnover(seedB, structuredClone(seededFrame), 0, 1, 'B1').kind;
+assert.equal(seedOne, seedOneRepeat, 'turnover draws are deterministic for the same seed');
+assert.notEqual(seedOne, seedTwo, 'turnover draws differ when the seed changes');
 
 console.log('check-engine: rules, attack, defence, and support scenarios passed');

@@ -6,6 +6,7 @@ import { benchFor } from '../simulation.js';
 import { buildPreset } from '../presets.js';
 import matchRules, { roleSpeed } from '../rules/matchRules.js';
 import { classifyGoal, presetForGoal } from '../engine/goalTypes.js';
+import { attachApiFact } from '../engine/apiFacts.js';
 
 const clonePoints = (frame) => ({
   A: frame.A.map((point) => [...point]),
@@ -246,7 +247,11 @@ function applyHalfTimeSubstitutions(D, frame, events, activePlayers) {
 
 function addGoalKickoffFrame(D, frames, positions, event, moment, time, id, score) {
   const scoredSide = event.team || event.k || moment.side || 'A';
-  const kickoffSide = scoredSide === 'A' ? 'B' : 'A';
+  const actorTeam = /^[AB]\d+$/.test(event.player || event.scorer || '')
+    ? (event.player || event.scorer)[0] : null;
+  const kickoffSide = event.ownGoal
+    ? (actorTeam || scoredSide)
+    : (scoredSide === 'A' ? 'B' : 'A');
   const half = Number(moment.half) === 2 ? 2 : 1;
   const minute = parseMatchMinute(event.m).elapsed;
   const lineup = deterministicLineupStart(D, half, id);
@@ -444,12 +449,23 @@ export function writeDirectorKeyframes(D, moments, scripts) {
     if (moment.event?.kind === 'goal' && moment.event.outcome === 'goal' &&
         !moment.event.penalty) {
       const event = moment.event;
-      const awardedSide = event.team || event.k || 'A';
+      const awardedSide = event.ownGoal
+        ? (event.team === 'A' ? 'B' : 'A')
+        : (event.team || event.k || 'A');
       const presetId = presetForGoal(event, moment.narration, script.preset);
       const type = classifyGoal(event, moment.narration);
       const scorer = event.player || event.scorer || null;
       const assister = event.assister || null;
-      const template = buildPreset(presetId, {
+      let template = [];
+      const presetAttempts = [presetId];
+      const choices = matchRules.goals.presetByType[type];
+      if (Array.isArray(choices)) {
+        choices.forEach((choice) => {
+          if (!presetAttempts.includes(choice)) presetAttempts.push(choice);
+        });
+      }
+      if (!presetAttempts.includes('buildUp')) presetAttempts.push('buildUp');
+      const buildGoalTemplate = (attemptPresetId) => buildPreset(attemptPresetId, {
         side: awardedSide,
         sw: half === 2,
         field: fieldForAttacker(awardedSide, half === 2),
@@ -460,78 +476,55 @@ export function writeDirectorKeyframes(D, moments, scripts) {
         teams: D.teams,
         positions: { A: positions.A, B: positions.B },
         group: `director-${moment.key}`,
-        presetId
-      }, {
-        ...(presetId === 'penalty' ? { taker: scorer, keeper: '', side: 'center', outcome: 'goal' }
-          : presetId === 'buildUp' ? {
-            scorer, assister,
-            sequence: limitedGoalSequence(event, moment.narration),
-            passes: Math.max(3, matchRules.goals.minPassesBeforeShot[type] || 3),
-            attackers: Math.max(2, Math.min(
-              GOAL_PRESET_LIMITS.attackers, script.attackers || 4
-            )),
-            defenders: Math.max(2, Math.min(
-              GOAL_PRESET_LIMITS.defenders, script.defenders || 3
-            )),
-            outcome: 'goal', disallowReason: ''
-          }                     : presetId === 'counter' ? {
-            outcome: 'goal',
-            finisher: scorer,
-            assister,
-            sequence: limitedGoalSequence(event, moment.narration),
-            attackers: Math.max(2, Math.min(
-              GOAL_PRESET_LIMITS.attackers, script.attackers || 3
-            )),
-            defenders: Math.max(2, Math.min(
-              GOAL_PRESET_LIMITS.defenders, script.defenders || 3
-            ))
-          } : presetId === 'corner' ? {
-            outcome: 'goal',
-            taker: assister || '',
-            target: scorer || '',
-            attackersInBox: 3,
-            defendersInBox: 3,
-            edgeOfBox: 0
-          } : presetId === 'freeKick' ? {
-            outcome: 'goal',
-            taker: scorer || '',
-            attackersInBox: 4,
-            defendersInBox: 3,
-            wallSize: 3
-          } : { outcome: 'goal', shooter: scorer, finisher: scorer, taker: scorer, assister })
+        presetId: attemptPresetId
+      }, attemptPresetId === 'buildUp' ? {
+        scorer, assister,
+        sequence: limitedGoalSequence(event, moment.narration),
+        passes: Math.max(3, matchRules.goals.minPassesBeforeShot[type] || 3),
+        attackers: Math.max(matchRules.goals.attackers[0], Math.min(
+          matchRules.goals.attackers[1], script.attackers || 4
+        )),
+        defenders: Math.max(matchRules.goals.defenders[0], Math.min(
+          matchRules.goals.defenders[1], script.defenders || 3
+        )),
+        outcome: 'goal', disallowReason: ''
+      } : attemptPresetId === 'counter' ? {
+        outcome: 'goal', finisher: scorer, assister,
+        sequence: limitedGoalSequence(event, moment.narration),
+        attackers: Math.max(matchRules.goals.attackers[0], Math.min(
+          matchRules.goals.attackers[1], script.attackers || 3
+        )),
+        defenders: Math.max(matchRules.goals.defenders[0], Math.min(
+          matchRules.goals.defenders[1], script.defenders || 3
+        ))
+      } : attemptPresetId === 'corner' ? {
+        outcome: 'goal', taker: assister || '', target: scorer || '',
+        attackersInBox: 3, defendersInBox: 3, edgeOfBox: 0
+      } : attemptPresetId === 'freeKick' ? {
+        outcome: 'goal', taker: scorer || '', attackersInBox: 4,
+        defendersInBox: 3, wallSize: 3
+      } : attemptPresetId === 'penalty' ? {
+        taker: scorer, keeper: '', side: 'center', outcome: 'goal'
+      } : {
+        outcome: 'goal', shooter: scorer, finisher: scorer, taker: scorer, assister
       });
+      for (const attemptPresetId of presetAttempts) {
+        try {
+          template = buildGoalTemplate(attemptPresetId);
+        } catch {
+          template = [];
+        }
+        if (template.length) break;
+      }
       if (template.length) {
         let camera = fieldForAttacker(awardedSide, half === 2);
         const visibleY = camera === 'away' ? [52.5, 105] : [0, 52.5];
-        template.forEach((source) => {
-          Object.keys(source.preset?.participants || {}).forEach((id) => {
-            const point = source[id[0]]?.[Number(id.slice(1))];
-            if (!point || point[1] >= visibleY[0] && point[1] <= visibleY[1]) return;
-            const boundary = point[1] < visibleY[0] ? visibleY[0] : visibleY[1];
-            point[1] = boundary;
-            const movement = source.movements?.[id];
-            if (movement) {
-              if (movement.start) movement.start[1] = Math.max(
-                visibleY[0], Math.min(visibleY[1], movement.start[1])
-              );
-              if (movement.end) movement.end[1] = Math.max(
-                visibleY[0], Math.min(visibleY[1], movement.end[1])
-              );
-            }
+        const finalSource = template.at(-1) || {};
+        const cameraVisible = [...new Set([finalSource.actor, finalSource.hold, scorer].filter(Boolean))]
+          .every((id) => {
+            const point = finalSource[id[0]]?.[Number(id.slice(1))];
+            return !point || (point[1] >= visibleY[0] && point[1] <= visibleY[1]);
           });
-        });
-        const cameraVisible = template.every((source) =>
-          ['A', 'B'].every((team) =>
-            (source.preset?.participants
-              ? Object.keys(source.preset.participants)
-                  .filter((id) => id[0] === team)
-                  .every((id) => {
-                    const point = source[team]?.[Number(id.slice(1))];
-                    return !point || (point[1] >= visibleY[0] && point[1] <= visibleY[1]);
-                  })
-              : true)
-          )
-        );
         if (!cameraVisible) {
           const outside = template.flatMap((source, index) =>
             Object.keys(source.preset?.participants || {}).flatMap((id) => {
@@ -541,9 +534,8 @@ export function writeDirectorKeyframes(D, moments, scripts) {
                 : [];
             })
           );
-          throw new Error(
-            `Goal preset "${moment.key}" has selected players outside the defending-goal camera: ${outside.join('; ')}.`
-          );
+          camera = 'full';
+          template.forWarnings = (template.forWarnings || []).concat(outside);
         }
         template.forEach((source, index) => {
           const id = frameId++;
@@ -552,43 +544,39 @@ export function writeDirectorKeyframes(D, moments, scripts) {
           positions.ball = [...source.ball];
           const isFinal = index === template.length - 1;
           const fact = eventFrame(D, event, positions, activePlayers, source.t, id, score, moment);
-          frames.push(isFinal ? {
+          const attachedFact = attachApiFact({
             ...source,
             ...fact,
             id,
+            t: source.t,
+            momentId: moment.key,
+            pass: source.pass || source.comment?.type === 'pass',
+            shot: source.shot || source.comment?.type === 'shot' ||
+              source.comment?.type === 'goal' || !!source.goalFor,
+            preset: source.preset
+              ? { ...source.preset, tactical: true, side: awardedSide, momentKey: moment.key }
+              : source.preset,
+            generated: { source: 'director', preset: presetId }
+          }, event, moment.key);
+          frames.push(isFinal ? {
+            ...attachedFact,
             ...(index === 0 ? { instant: true } : {}),
             t: source.t,
-            minute: parseMatchMinute(event.m).elapsed,
-            half,
-            sw: half === 2,
-            sl: half === 1 ? '1H' : '2H',
             field: camera,
+            ...(camera === 'full' ? { cameraFallback: true,
+              cameraFallbackReason: 'Goal preset participants could not stay in the defender camera.' } : {}),
             attackingSide: awardedSide,
-            momentId: moment.key,
             momentType: 'event',
-            preset: source.preset
-              ? { ...source.preset, tactical: true, side: awardedSide }
-              : source.preset,
-            hidden: source.hidden,
-            generated: { source: 'director', preset: presetId }
           } : {
             ...source,
-            id,
+            ...attachedFact,
             ...(index === 0 ? { instant: true } : {}),
             t: source.t,
-            minute: parseMatchMinute(event.m).elapsed,
-            half,
-            sw: half === 2,
-            sl: half === 1 ? '1H' : '2H',
             field: camera,
+            ...(camera === 'full' ? { cameraFallback: true,
+              cameraFallbackReason: 'Goal preset participants could not stay in the defender camera.' } : {}),
             attackingSide: awardedSide,
-            momentId: moment.key,
             momentType: 'event',
-            preset: source.preset
-              ? { ...source.preset, tactical: true, side: awardedSide }
-              : source.preset,
-            hidden: source.hidden,
-            generated: { source: 'director', preset: presetId }
           });
           if (isFinal) {
             const finalTemplate = template.at(-1);

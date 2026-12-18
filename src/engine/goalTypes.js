@@ -1,6 +1,7 @@
 import matchRules from '../rules/matchRules.js';
 
 export function classifyGoal(event = {}, narration = null) {
+  if (event.missed) return 'longShot';
   if (event.penalty) return 'penalty';
   if (event.ownGoal) return 'ownGoal';
   if (event.missed) return 'longShot';

@@ -113,6 +113,10 @@ Narration describes key moments, not every minute of play. Include the match min
 
 ### Preset reference
 
+Generation uses a rule-led or multi-agent director. Event and behaviour workers return tactical actions only; they never return coordinates. A supervisor validates API facts, goal scorers, assist patterns, score and player availability before the keyframe writer uses a preset.
+
+Preset groups are identified by `preset.momentKey` and survive re-simulation and preset switching. Every scored API goal is attached to exactly one preset moment. Own goals keep the actual player while crediting the opposing team.
+
 The Presets tab inserts and edits preset definitions used as AI context and as an offline fallback. Preset keyframes share a group; timeline brackets show the group. Use the selected group's preset control to request a different preset while preserving its API facts and timing. Use **Players → Lineup check** to inspect detected rows, roles, raw API coordinates, position IDs, and fallback warnings; lock a corrected role there if needed. The Formation panel maps players to canonical formation slots by validated role rather than roster order. When adding an off-pitch player from the Players panel or Timeline, choose **Add in formation** or **Place on pitch** and click an empty pitch spot; roster additions beyond formation capacity remain on the bench.
 
 | Preset | Main parameters |
@@ -171,6 +175,14 @@ team's raw starters and detected rows to the console. **Match → Display → Sh
 debug** adds row:column, role, and position ID labels beside players while editing.
 
 ## AI generation and validation
+
+### Overlays and notifications
+
+Notifications are keyed by API event ID. Substitution swaps for one event are rendered as one stacked banner, while cards and commentary use per-keyframe banner controls. Selecting a keyframe in edit mode previews its banner without fade.
+
+Centre pop-ups are per-keyframe, with goal, HT summary or FT summary kinds. Goal holds derive their frame and xG from the API event. HT and FT holds use period totals and the presentation clock.
+
+The scoreboard is derived from the API at render time. Shots, shots on target and xG are cumulative between events; possession and official half totals come from PitchAPI period stats.
 
 The **Behaviours & validation** panel lists the shared movement catalogue and the latest
 validation report. The generated replay starts with deterministic lineup and kickoff

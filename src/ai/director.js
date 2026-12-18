@@ -354,7 +354,7 @@ export function cacheDirectorScripts(D, scripts, cacheKey = '', source = 'ai', f
   return D.directorScripts;
 }
 
-export function directorCacheKey(D, model = D.meta?.ai?.model || matchRules.director.model) {
+export function directorCacheKey(D, model = D.meta?.ai?.model || matchRules.director.model, rosterBaseline = null) {
   const source = JSON.stringify({
     match: D.match,
     model,
@@ -366,12 +366,13 @@ export function directorCacheKey(D, model = D.meta?.ai?.model || matchRules.dire
       name: D.teams?.[team]?.name,
       formation: D.teams?.[team]?.formation,
       players: D.teams?.[team]?.players?.map((player, index) => {
-        const baseline = D.directorScripts?.rosterBaseline?.[team]?.[index];
+        const baseline = rosterBaseline?.[team]?.[index];
         const bench = baseline?.bench ?? !!player.bench;
         const join = baseline?.join ?? player.join;
         return [
           player.name, player.surname, player.n, player.role,
-          player.row, player.col, bench, join === 'never' ? 'never' : null
+          player.row, player.col, bench,
+          join === 'never' ? 'never' : null
         ];
       })
     })),

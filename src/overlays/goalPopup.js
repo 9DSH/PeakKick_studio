@@ -8,8 +8,10 @@ export function drawGoalPopup(ctx, D, hold, holdProgress) {
   const frame = (D.kfs || []).find((kf) => kf.id === hold?.data?.frameId)
     || (D.kfs || []).find((kf) => kf.goalFor);
   if (!frame) return;
-  const team = frame.goalFor || frame.actor?.[0] || 'A';
   const playerId = frame.actor;
+  const team = frame.og
+    ? playerId?.[0] || frame.goalFor || 'A'
+    : frame.goalFor || playerId?.[0] || 'A';
   const player = D.teams?.[team]?.players?.[+playerId?.slice(1)] || {};
   const accent = D.teams?.[team]?.color || '#f5c542';
 

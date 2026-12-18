@@ -6,6 +6,8 @@ import {
   ensureFormationResetKeyframes
 } from './simulation.js';
 import { GOALKEEPER_DEPTH_M } from './presetUtils.js';
+import { normalizeEvents } from './events.js';
+import { normalizeProjectMeta } from './projectMeta.js';
 import {
   attackDir,
   attackerForField,
@@ -492,6 +494,8 @@ export async function loadMatch(id, options = {}) {
     };
   });
   const D = buildMatch(fx, lineups, matchEvents, stats, {}, { ...options, shellOnly: true });
+  D.events = normalizeEvents(D.events);
+  D.meta = normalizeProjectMeta(D.meta);
   D.source = {
     fx,
     lineups,
@@ -570,6 +574,7 @@ function substituteRole(player, warnings, teamName) {
 }
 
 export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, options = {}) {
+  events = normalizeEvents(events).map((event) => event._raw || event);
   const requestedOpeningSeconds = Number(options.initialSequenceSeconds ?? DEFAULT_INITIAL_SEQUENCE_SECONDS);
   const requestedPassCount = options.initialPassCount ??
     Math.max(3, Math.round(Number.isFinite(requestedOpeningSeconds) ? requestedOpeningSeconds : DEFAULT_INITIAL_SEQUENCE_SECONDS));
@@ -768,20 +773,26 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
   // ---------- Match events and simulation state ----------
 
   const evs = events
-    .map((e) => ({
-      ...e,
-      half: Number(e.time.elapsed) <= 45 ? 1 : 2,
-      m: Number(e.time.elapsed) + Number(e.time.extra || 0)
-    }))
+    .map((e) => {
+      const elapsed = Number(e.time?.elapsed ?? e.m ?? e.minute ?? 0);
+      const extra = Number(e.time?.extra ?? 0);
+      const h = Number(e.h ?? e.half);
+      return {
+        ...e,
+        half: h === 1 || h === 2 ? h : elapsed <= 45 ? 1 : 2,
+        m: elapsed + extra
+      };
+    })
     .sort((a, b) => a.half - b.half || a.m - b.m);
 
   // Half-time substitutions are silent:
   // no bench walk, only a notification at the second-half kick-off.
   const htEvs = evs.filter(
     (e) =>
-      e.type === 'subst' &&
-      !e.time.extra &&
-      (e.time.elapsed === 45 || e.time.elapsed === 46)
+      (e.type === 'subst' || e.kind === 'sub') &&
+      !(e.time?.extra) &&
+      (Number(e.time?.elapsed ?? e.m ?? 0) === 45 ||
+       Number(e.time?.elapsed ?? e.m ?? 0) === 46)
   );
 
   if (options.shellOnly) {

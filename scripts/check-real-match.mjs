@@ -91,10 +91,15 @@ const audit = auditProject(ruleProject, { hz: 10 });
 
 const table = [];
 for (const rule of audit.rules) table.push([rule.id, rule.pass ? 'pass' : 'fail',
-  rule.offenders?.map((item) => item.reason).filter((value, index, items) => items.indexOf(value) === index).join(', ') || '-']);
+  rule.offenders?.slice(0, 8).map((item) =>
+    `${item.id}@${item.time}s:${item.reason}${item.frameId != null ? ` (frame ${item.frameId}, ${item.field || '-'})` : ''}${item.position ? ` ${item.position.map((v)=>+v.toFixed(1)).join(',')}` : ''}`).join('; ') || '-']);
 console.table(Object.fromEntries(table.map(([id, status, offenders]) => [id, { status, offenders }])));
 assert.ok(audit.rules.find((rule) => rule.id === 'A-GAP')?.pass, 'A-GAP failed');
 assert.ok(audit.rules.find((rule) => rule.id === 'A-HALF')?.pass, 'A-HALF failed');
+for (const id of ['A-ZONES', 'A-SPEED', 'A-VISIBILITY', 'A-POSSESSION',
+  'A-SUB-BALL', 'A-TURNOVER', 'A-CAMERA']) {
+  assert.ok(audit.rules.find((rule) => rule.id === id)?.pass, `${id} failed`);
+}
 
 for (let time = 0; time <= (ruleProject.kfs.at(-1)?.t || 0); time += 0.1) {
   const frame = ruleProject.kfs.findLast((item) => item.t <= time + 1e-6) || ruleProject.kfs[0];

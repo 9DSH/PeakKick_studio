@@ -140,6 +140,7 @@ function RulesPanel({ D, upd, selectedId, frameIndex, onSelectKeyframe, onOpenKe
             <small>Pressing: {Number(metrics.pressingSeconds || 0).toFixed(1)} s</small>
             <small>Leash breaks: {metrics.leashBreaks || 0}</small>
             <small>Overlap events: {metrics.overlaps || 0}</small>
+            <small>Turnovers: {metrics.turnovers || 0} success / {metrics.nearMisses || 0} near-miss</small>
           </div>;
         })}
         <small className="hint">Current audit: {D.meta.resimulation.rules.filter((rule) => !rule.pass).length} issue(s).</small>

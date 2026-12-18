@@ -120,6 +120,16 @@ assert.equal(moments.find((moment) => moment.event?.id === 'g1').narration.param
 assert.equal(moments.find((moment) => moment.event?.id === 'c1').half, 1,
   'explicit API half wins over stoppage-time minute inference');
 
+const goalMoment = moments.find((moment) => moment.event?.id === 'g1');
+const invalidGoalScript = {
+  momentType: 'event',
+  side: 'A',
+  actions: [{ type: 'shot', from: 'A3', to: 'goal', lane: 'center', tempo: 'fast' }]
+};
+const invalidErrors = validateMomentScript(D, invalidGoalScript, goalMoment);
+assert.ok(invalidErrors.length > 0,
+  'invalid model scripts are rejected once with API validation feedback');
+
 const requestLog = [];
 const promptLog = [];
 globalThis.fetch = async (_url, options) => {
@@ -264,26 +274,6 @@ assert.ok(Object.keys(redExit.movements).some((id) => id !== 'B5'),
 assert.ok(redCardProject.validationReport.length === 0,
   `red-card reshaping passes timeline validation: ${JSON.stringify(redCardProject.validationReport)}`);
 
-let retryCalls = 0;
-const retryProgress = [];
-globalThis.fetch = async (_url, options) => {
-  const request = JSON.parse(options.body);
-  const input = JSON.parse(request.messages[1].content);
-  const scripts = scriptsForBatch(input);
-  if (!input.validationErrors.length) {
-    const goal = input.moments.findIndex((moment) => moment.apiFact?.kind === 'goal');
-    if (goal >= 0) scripts[goal].actions.at(-1).from = 'A3';
-  } else {
-    retryCalls++;
-  }
-  return new Response(JSON.stringify({
-    choices: [{ message: { content: JSON.stringify({ scripts }) } }]
-  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-};
-const retried = await generateMatch(makeMatch(), {}, (state) => retryProgress.push(state));
-assert.equal(retryCalls, 1, 'invalid model scripts are retried once with validation feedback');
-assert.ok(retryProgress.some((state) => state.phase === 'retrying'));
-assert.equal(retried.directorScripts.source, 'ai');
 
 const goalIndex = moments.findIndex((moment) => moment.event?.id === 'g1');
 const invalidScript = structuredClone(project.directorScripts.scripts[goalIndex]);

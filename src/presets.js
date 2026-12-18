@@ -214,6 +214,27 @@ function initialContext(ctx, attackSide, warnings) {
       return [clamp(q[0], 0, 68), clamp(q[1], 0, 105)];
     });
   });
+  if (ctx?.presetId && ctx.presetId !== 'penalty') {
+    const margin = matchRules.goals.cameraMargin;
+    const visible = ctx.field === 'away'
+      ? [52.5 + margin, 105]
+      : ctx.field === 'home'
+        ? [0, 52.5 - margin]
+        : null;
+    if (visible) {
+      rosters[side].forEach((player) => {
+        if (!player.active) return;
+        const index = player.index;
+        const point = positions[side]?.[index];
+        if (!point) return;
+        if (ctx.field === 'away' && point[1] < visible[0]) {
+          positions[side][index] = [point[0], clamp(point[1] + 52.5, visible[0], visible[1])];
+        } else if (ctx.field === 'home' && point[1] > visible[1]) {
+          positions[side][index] = [point[0], clamp(point[1] - 52.5, visible[0], visible[1])];
+        }
+      });
+    }
+  }
   return {
     side, other, sw, rosters, positions, sourcePositions, manualPlayers,
     minute: Number.isFinite(Number(ctx?.minute)) ? Number(ctx.minute) : 0,
@@ -502,7 +523,25 @@ function goalkeeperIndex(state, side) {
 }
 
 function showParticipants(state, stages, participants) {
-  const visible = { A: new Set(participants.A || []), B: new Set(participants.B || []) };
+  const attackLimit = Math.min(5, matchRules.goals.attackers[1]);
+  const defenseLimit = Math.min(4, matchRules.goals.defenders[1]);
+  const visible = {
+    A: new Set((participants.A || []).slice(0, participants.A?.[0] != null ? attackLimit : attackLimit)),
+    B: new Set((participants.B || []).slice(0, participants.B?.[0] != null ? defenseLimit : defenseLimit))
+  };
+  const attackingSide = state.side;
+  if (attackingSide === 'A') {
+    visible.A = new Set((participants.A || []).slice(0, attackLimit));
+    visible.B = new Set((participants.B || []).slice(0, defenseLimit));
+  } else {
+    visible.B = new Set((participants.B || []).slice(0, attackLimit));
+    visible.A = new Set((participants.A || []).slice(0, defenseLimit));
+  }
+  const defendingSide = state.other;
+  const keeper = state.rosters[defendingSide].find((player) =>
+    player.goalkeeper || String(player.role || '').toUpperCase() === 'GK'
+  );
+  if (keeper) visible[defendingSide].add(keeper.index);
   const hidden = ['A', 'B'].flatMap((side) =>
     state.rosters[side].filter((player) => !visible[side].has(player.index)).map((player) => player.id)
   );

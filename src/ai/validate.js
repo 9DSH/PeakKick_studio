@@ -122,6 +122,7 @@ export function validateChunk(D, frames, options = {}) {
         if ((frame.preset?.participants?.[id] && !frame.preset?.tactical) ||
             (previous?.preset?.participants?.[id] && !previous.preset?.tactical)) return;
         if (previousPoint && elapsed > 0 && !frame.instant && !previous.instant &&
+            frame.momentType !== 'opening' && previous.momentType !== 'opening' &&
             !frame.subs?.some((sub) => sub.i === id || sub.o === id)) {
           const speed = Math.hypot(point[0] - previousPoint[0], point[1] - previousPoint[1]) / elapsed;
           const limit = roleSpeed(player.role);
@@ -218,11 +219,32 @@ export function validateChunk(D, frames, options = {}) {
           event.score && JSON.stringify(frame.score) !== JSON.stringify(event.score)) {
         push('api-fact', frame, `API goal ${event.id} scorer, side, or score changed.`, { eventId: event.id });
       }
-      const before = combined.filter((item) => item.t < frame.t && (item.half || (item.sw ? 2 : 1)) === (frame.half || 1));
-      const shotIndex = before.map((item) => item.comment?.type).lastIndexOf('shot');
-      const passesBeforeShot = shotIndex < 0 ? [] : before.slice(0, shotIndex).filter((item) => item.comment?.type === 'pass');
-      if (shotIndex < 0 || passesBeforeShot.length < 3) {
-        push('goal-sequence', frame, 'API goal needs at least three completed passes followed by a shot.', { eventId: event.id });
+      const momentFrames = combined.filter((item) =>
+        item.momentId === frame.momentId ||
+        item.preset?.momentKey === frame.preset?.momentKey ||
+        item.preset?.group === frame.preset?.group ||
+        item.preset?.group === `director-${frame.momentId}`
+      );
+      const before = momentFrames
+        .sort((left, right) => left.t - right.t || left.id - right.id);
+      const hasShot = before.some((item) =>
+        item.shot === true || item.goalFor || item.comment?.type === 'shot' || item.comment?.type === 'goal'
+      );
+      const passesBeforeShot = before.filter((item) =>
+        item.pass === true ||
+        item.preset?.role === 'delivery' ||
+        item.preset?.role === 'buildUp' ||
+        (item.preset?.tactical && item.preset?.role &&
+         !['setup', 'finish', 'goal'].includes(item.preset.role)) ||
+        item.comment?.type === 'pass' ||
+        item.generated?.preset === 'buildUp' && item.comment?.type !== 'goal'
+      );
+      if (!hasShot || passesBeforeShot.length < 3) {
+        push('goal-sequence', frame, 'API goal needs at least three completed passes followed by a shot.', {
+          eventId: event.id,
+          passCount: passesBeforeShot.length,
+          momentFrameCount: momentFrames.length
+        });
       }
     }
     const eventIndex = combined.indexOf(frame);

@@ -9,6 +9,7 @@ import matchRules, {
   roleReactionRadius,
   roleSpeed
 } from './rules/matchRules.js';
+import { protectedTurnover, resolveTurnover } from './engine/turnover.js';
 
 export function limitSpeed(current, target, speed, dt = matchRules.tickSeconds) {
   const dx = target[0] - current[0], dy = target[1] - current[1];
@@ -144,6 +145,29 @@ function enforceKickoffLineup(D, frame, states) {
       }
     });
 
+    D.kfs.forEach((kf) => {
+      if (!kf.field || kf.field === 'full') return;
+      [...new Set([kf.actor, kf.hold].filter(Boolean))].forEach((id) => {
+        if (!/^([AB])(\d+)$/.test(id)) return;
+        const team = id[0], index = Number(id.slice(1));
+        if (Array.isArray(kf[team]?.[index])) {
+          kf[team][index] = clampToCamera(kf[team][index], kf.field);
+        }
+      });
+    });
+
+    D.kfs.forEach((kf, index) => {
+      const next = D.kfs[index + 1];
+      if (!next || !next.field || next.field === 'full' || kf.field === next.field) return;
+      [...new Set([kf.actor, kf.hold, next.actor, next.hold].filter(Boolean))].forEach((id) => {
+        if (!/^([AB])(\d+)$/.test(id)) return;
+        const team = id[0], playerIndex = Number(id.slice(1));
+        if (Array.isArray(kf[team]?.[playerIndex])) {
+          kf[team][playerIndex] = clampToCamera(kf[team][playerIndex], next.field);
+        }
+      });
+    });
+
     if (holderIndex >= 0) {
       const id = `${team}${holderIndex}`;
       frame.zoneExempt = frame.zoneExempt || {};
@@ -215,7 +239,8 @@ function choosePassTarget(D, kf, carrierId, frameIndex, keyframeIndex) {
 
 function applyPressurePass(D, kf, frameIndex, keyframeIndex) {
   const carrierId = kf.hold;
-  if (!carrierId || frameIndex === 0 || kf.apiFact || kf.manual?.modified ||
+  if (!carrierId || frameIndex === 0 || kf.actor === carrierId ||
+      kf.apiFact || kf.manual?.modified ||
       kf.manual?.keyframeLocked || kf.manual?.momentLocked ||
       kf.manual?.players?.includes(carrierId) ||
       kf.goalFor) {
@@ -259,7 +284,7 @@ function exemptPlayer(D, kf, team, index, frameIndex, keyframeIndex) {
   return null;
 }
 
-export function makeInitialStates(D) {
+function makeInitialStates(D) {
   const states = {};
   ['A', 'B'].forEach((team) => {
     (D.teams?.[team]?.players || []).forEach((player, index) => {
@@ -543,7 +568,32 @@ export function applyMovementEngine(D, options = {}) {
         !kf.lineupStart && !kf.kickoffRestart && !kf.openingSequence) {
       applyPressurePass(D, kf, frameIndex, keyframeIndex);
     }
-    const hold = kf.hold || null;
+    let hold = kf.hold || null;
+    if (hold && !protectedTurnover(kf) && kf.t >= (kf._turnoverCooldownUntil || 0)) {
+      const attackTeam = hold[0];
+      const defenceTeam = attackTeam === 'A' ? 'B' : 'A';
+      const carrierPoint = kf[attackTeam]?.[+hold.slice(1)];
+      const challenger = (D.teams[defenceTeam]?.players || [])
+        .map((player, index) => ({ id: `${defenceTeam}${index}`, point: kf[defenceTeam]?.[index], player }))
+        .filter(({ id, point }) => point && !exemptPlayer(D, kf, defenceTeam, +id.slice(1), frameIndex, keyframeIndex))
+        .map((entry) => ({ ...entry, distance: carrierPoint
+          ? Math.hypot(entry.point[0] - carrierPoint[0], entry.point[1] - carrierPoint[1])
+          : Infinity }))
+        .filter((entry) => entry.distance <= matchRules.turnover.reachRadius)
+        .sort((left, right) => left.distance - right.distance)[0];
+      if (challenger) {
+        const result = resolveTurnover(D, kf, frameIndex, kf.t, challenger.id);
+        if (result.kind === 'success') {
+          kf.hold = challenger.id;
+          kf.actor = challenger.id;
+          kf.engineTurnover = { kind: 'success', defenderId: challenger.id };
+          hold = challenger.id;
+          delete kf.ball;
+        } else if (result.kind === 'near-miss') {
+          kf.engineTurnover = { kind: 'near-miss', defenderId: challenger.id };
+        }
+      }
+    }
     if (options.trace) kf.engineTargets = {};
     if (hold !== previousHold) {
       Object.values(states).forEach((state) => {
@@ -740,17 +790,6 @@ export function applyMovementEngine(D, options = {}) {
     });
     separateOverlappingPlayers(D, kf, states, duration, frameIndex, keyframeIndex);
     constrainFrameMovement(D, kf, states, startingState, duration, frameIndex, keyframeIndex);
-    if (kf.preset?.tactical) {
-      Object.keys(kf.preset.participants || {}).forEach((id) => {
-        if (!/^([AB])(\d+)$/.test(id)) return;
-        const team = id[0];
-        const index = Number(id.slice(1));
-        const state = states[id];
-        if (!state || !Array.isArray(kf[team]?.[index])) return;
-        state.pos = clampToCamera(state.pos, kf.field);
-        kf[team][index] = [...state.pos];
-      });
-    }
     if (!kf.preset?.tactical &&
         (kf.lineupStart || kf.kickoffRestart || kf.kickoff || kf.ph === 'H2')) {
       enforceKickoffLineup(D, kf, states);

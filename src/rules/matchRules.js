@@ -6,6 +6,32 @@ const freezeDeep = (value) => {
 
 export const matchRules = {
   rulesVersion: 2,
+  ai: {
+    model: 'gpt-4.1-mini',
+    maxCalls: 12,
+    rangeCalls: [1, 60],
+    maxRevisionRounds: 2,
+    rangeRevisionRounds: [0, 5],
+    maxTotalTokens: 60000,
+    rangeTotalTokens: [5000, 400000],
+    batchSize: 8,
+    llmMomentTypes: ['event', 'penalty', 'card:red', 'narrated'],
+    temperature: 0.4
+  },
+  turnover: {
+    reachRadius: 1.8,
+    baseSuccess: 0.35,
+    cooldownSeconds: 3,
+    nearMissRecoverSeconds: 1.2,
+    protect: ['goalBuildUp', 'penalty']
+  },
+  learning: {
+    maxStoredRuns: 20,
+    maxExemplarsPerType: 2,
+    maxLessons: 12,
+    exemplarTokenBudget: 400,
+    maxStoreBytes: 2000000
+  },
   tailSeconds: 1.2,
   overlays: {
     popup: {
@@ -137,6 +163,16 @@ export function validateMatchRules(rules = matchRules) {
   nonNegative('ball.passSpeed', rules.ball?.passSpeed);
   nonNegative('ball.shotSpeed', rules.ball?.shotSpeed);
   nonNegative('ball.freeBallMaxSeconds', rules.ball?.freeBallMaxSeconds);
+  nonNegative('turnover.reachRadius', rules.turnover?.reachRadius);
+  nonNegative('turnover.baseSuccess', rules.turnover?.baseSuccess);
+  nonNegative('turnover.cooldownSeconds', rules.turnover?.cooldownSeconds);
+  nonNegative('turnover.nearMissRecoverSeconds', rules.turnover?.nearMissRecoverSeconds);
+  if (rules.turnover?.baseSuccess > 1) errors.push('turnover.baseSuccess must be between zero and one');
+  if (!Number.isInteger(rules.ai?.maxCalls) || rules.ai.maxCalls < 1 ||
+      !Array.isArray(rules.ai?.rangeCalls) || rules.ai.maxCalls < rules.ai.rangeCalls[0] ||
+      rules.ai.maxCalls > rules.ai.rangeCalls[1]) {
+    errors.push('ai.maxCalls must be within ai.rangeCalls');
+  }
   if (!Number.isInteger(rules.playback?.sampleRate) || rules.playback.sampleRate <= 0) {
     errors.push('playback.sampleRate must be a positive integer');
   }
@@ -308,6 +344,15 @@ export function describePlayerRule(D, kf, id) {
   const role = String(player.role || player.autoRole || 'CM').toUpperCase();
   const point = kf[team]?.[index];
   const trace = kf.engineTargets?.[id];
+  if (kf.engineTurnover?.defenderId === id) {
+    return {
+      rule: kf.engineTurnover.kind === 'success' ? 'turnover' : 'challenging',
+      reason: kf.engineTurnover.kind === 'success'
+        ? 'turnover success; possession transferred to this defender'
+        : `challenging ${kf.hold || 'the ball'}: near-miss recovery active`,
+      target: kf.engineTurnover.target || point
+    };
+  }
   if (trace) return { rule: trace.rule, reason: trace.reason, target: trace.target };
   if (kf.hidden?.includes(id) || kf.manual?.players?.includes(id)) {
     return { rule: 'fixed', reason: kf.hidden?.includes(id) ? 'hidden or off pitch' : 'locked by a manual edit' };

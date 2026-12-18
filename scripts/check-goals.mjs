@@ -30,9 +30,11 @@ function makeMatch(events) {
   };
 }
 
+
 const match = makeMatch([
   { id: 'g1', kind: 'goal', m: 18, h: 1, team: 'A', player: 'A9', scorer: 'A9', assister: 'A8', outcome: 'goal', score: [1, 0] },
   { id: 'p1', kind: 'goal', m: 35, h: 1, team: 'B', player: 'B9', scorer: 'B9', penalty: true, outcome: 'goal', score: [1, 1] },
+  { id: 'c45', kind: 'card', m: '45+3', h: 1, team: 'A', player: 'A5', outcome: 'yellow', red: false },
   { id: 'o1', kind: 'goal', m: 62, h: 2, team: 'A', player: 'A6', ownGoal: true, outcome: 'goal', score: [1, 2] }
 ]);
 match.narration = [{
@@ -44,6 +46,17 @@ match.narration = [{
 }];
 const project = await generateMatch(match);
 
+const goalPresetFrames = project.kfs.filter((frame) =>
+  frame.preset?.tactical && frame.momentId
+);
+assert.ok(goalPresetFrames.every((frame) =>
+  frame.preset.momentKey === frame.momentId ||
+  frame.preset.group === `director-${frame.momentId}`
+), 'preset frames share one moment identifier');
+const stoppageCardFrame = project.kfs.find((frame) => frame.evId === 'c45');
+assert.ok(stoppageCardFrame, '45+3 card event has an event frame');
+assert.equal(stoppageCardFrame.half, 1, '45+3 stoppage time stays in the first half');
+
 for (const frame of project.kfs) {
   if (frame.ev === 'goal' || frame.goalFor || frame.momentType === 'penalty') {
     assert.ok(frame.preset?.id || frame.momentType === 'penalty',
@@ -51,7 +64,7 @@ for (const frame of project.kfs) {
   }
 }
 
-for (const event of project.events) {
+for (const event of project.events.filter((item) => item.kind === 'goal')) {
   const momentId = `api-${event.id}`;
   const goalFrames = project.kfs.filter((frame) =>
     frame.momentId === momentId && (frame.preset || frame.goalFor || frame.ev === 'goal')

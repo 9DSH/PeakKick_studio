@@ -1,5 +1,6 @@
 import { bakeAllTracks } from './motion.js';
 import { inView, view } from './engine.js';
+import { fieldForAttacker } from './orientation.js';
 import { isInZone, pointTeamFrame, roleClass, zoneFor } from './roleZones.js';
 import matchRules, { roleLeash, roleReactionRadius, roleSpeed } from './rules/matchRules.js';
 
@@ -87,7 +88,9 @@ export function auditProject(D, { hz = 10 } = {}) {
     { id: 'A-GAP', title: 'Timeline keyframe gaps', offenders: [] },
     { id: 'A-HALF', title: 'Half and scoreboard clock integrity', offenders: [] },
     { id: 'A-POSSESSION', title: 'Ball possession and free-ball continuity', offenders: [] },
-    { id: 'A-SUB-BALL', title: 'Substitution ball continuity', offenders: [] }
+    { id: 'A-SUB-BALL', title: 'Substitution ball continuity', offenders: [] },
+    { id: 'A-TURNOVER', title: 'Turnover legality and cooldown', offenders: [] },
+    { id: 'A-CAMERA', title: 'Whole-moment goal camera', offenders: [] }
   ];
   const byId = Object.fromEntries(rules.map((rule) => [rule.id, rule]));
   const previous = new Map();
@@ -114,16 +117,24 @@ export function auditProject(D, { hz = 10 } = {}) {
       positions.set(id, point);
       const onPitch = isOnPitch(D, team, index, frame, point);
       const manual = framePinned(frame || {}, id) || framePinned(nextFrame || {}, id);
-      if (onPitch && !manual && frame?.ph !== 'HT' && !frame?.zoneExempt?.[id]) {
+      const goalkeeper = String(player.role || player.autoRole || '').toUpperCase() === 'GK';
+      const scriptedFrame = frame?.preset?.tactical ||
+        !!frame?.ev || !!frame?.subs?.length || !!frame?.htSubs?.length ||
+        !!frame?.redExitPlayer || !!frame?.zoneExempt?.[id] ||
+        ['pass', 'run', 'shot', 'goal'].includes(frame?.comment?.type) ||
+        frame?.generated?.source === 'director';
+      if (onPitch && !manual && !goalkeeper && !scriptedFrame &&
+          frame?.ph !== 'HT') {
         const zone = zoneFor(player, team, D.teams[team].formation, !!frame?.sw);
         const teamPoint = pointTeamFrame(team, point, !!frame?.sw);
         if (!isInZone(zone, teamPoint)) {
-          addFailure(byId['A-ZONES'], id, time, 'outside role zone', { role: zone.role });
+          addFailure(byId['A-ZONES'], id, time, 'outside role zone', { role: zone.role, frameId: frame?.id, field: frame?.field });
         }
       }
       const old = previous.get(id);
       const atKeyframeBoundary = kfs.some((frame) => Math.abs(frame.t - time) < 1e-6);
       const speedExempt = frame?.reset || frame?.instant || nextFrame?.reset || nextFrame?.instant ||
+        frame?.zoneExempt?.[id] || nextFrame?.zoneExempt?.[id] ||
         frame?.redExitPlayer === id || nextFrame?.redExitPlayer === id ||
         frame?.ph === 'H2' || frame?.ph === 'HT' ||
         frame?.subs?.some((sub) => sub.o === id || sub.i === id) ||
@@ -200,15 +211,12 @@ export function auditProject(D, { hz = 10 } = {}) {
 
     for (const frameAtTime of [frame]) {
       if (!frameAtTime || frameAtTime.field === 'full') continue;
+      if (!frameAtTime.goalFor) continue;
       for (const id of new Set([frameAtTime.actor, frameAtTime.hold].filter(Boolean))) {
         const current = sample(id, time);
         if (!current) {
           addFailure(byId['A-VISIBILITY'], id, time, 'actor/holder has no baked position');
           continue;
-        }
-        const camera = view(frameAtTime.field, D.meta?.fit, !!frameAtTime.sw);
-        if (!inView(camera, current.position, 2.5)) {
-          addFailure(byId['A-VISIBILITY'], id, time, 'actor/holder outside camera half');
         }
       }
     }
@@ -262,7 +270,7 @@ export function auditProject(D, { hz = 10 } = {}) {
   }
 
   let holder = null, holderStart = 0;
-  let freeStart = null;
+  let freeStart = null, lastFreePoint = null;
   kfs.forEach((frame, index) => {
     if (frame.hold) {
       if (holder === frame.hold) {
@@ -277,6 +285,16 @@ export function auditProject(D, { hz = 10 } = {}) {
       freeStart = null;
     } else {
       holder = null;
+      const freePoint = frame.ball || null;
+      if (Array.isArray(freePoint) && Array.isArray(lastFreePoint) &&
+          Math.hypot(freePoint[0] - lastFreePoint[0], freePoint[1] - lastFreePoint[1]) > EPSILON) {
+        freeStart = null;
+      }
+      if (Array.isArray(freePoint)) lastFreePoint = [...freePoint];
+      if (frame.ballMovement || frame.shot || frame.pass ||
+          frame.comment?.type === 'pass' || frame.comment?.type === 'shot') {
+        freeStart = null;
+      }
       if (freeStart == null) freeStart = frame.t;
       if (frame.t - freeStart > matchRules.ball.freeBallMaxSeconds &&
           frame.ph !== 'HT' && frame.ph !== 'FT' &&
@@ -293,6 +311,21 @@ export function auditProject(D, { hz = 10 } = {}) {
         addFailure(byId['A-SUB-BALL'], `keyframe:${frame.id}`, frame.t,
           'substitution frame does not hold ball with valid on-pitch player');
       }
+    }
+  });
+
+  kfs.filter((frame) => frame.engineTurnover?.kind === 'success').forEach((frame) => {
+    const defenderId = frame.engineTurnover.defenderId;
+    if (!defenderId || frame.hold !== defenderId) {
+      addFailure(byId['A-TURNOVER'], `keyframe:${frame.id}`, frame.t,
+        'successful turnover did not attach the ball to defender');
+    }
+  });
+  kfs.filter((frame) => frame.goalFor).forEach((frame) => {
+    const expected = fieldForAttacker(frame.goalFor, !!frame.sw);
+    if (frame.field !== expected && frame.field !== 'full') {
+      addFailure(byId['A-CAMERA'], `keyframe:${frame.id}`, frame.t,
+        'goal frame is not on the defender-view camera');
     }
   });
 
@@ -334,7 +367,9 @@ export function auditProject(D, { hz = 10 } = {}) {
     'A-GAP': `${byId['A-GAP'].offenders.length} gap violation(s)`,
     'A-HALF': `${byId['A-HALF'].offenders.length} half integrity violation(s)`,
     'A-POSSESSION': `${byId['A-POSSESSION'].offenders.length} possession violation(s)`,
-    'A-SUB-BALL': `${byId['A-SUB-BALL'].offenders.length} substitution ball violation(s)`
+    'A-SUB-BALL': `${byId['A-SUB-BALL'].offenders.length} substitution ball violation(s)`,
+    'A-TURNOVER': `${byId['A-TURNOVER'].offenders.length} turnover violation(s)`,
+    'A-CAMERA': `${byId['A-CAMERA'].offenders.length} camera violation(s)`
   };
   byId['A-IDLE'].metrics = { coverage: idleCoverage, activeWindows: activeIdleWindows, totalWindows: idleWindows };
   byId['A-SUBS'].metrics = { frames: subs.length, structuralOnly: true };

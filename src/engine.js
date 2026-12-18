@@ -469,10 +469,45 @@ export const minuteAt = (D, t) => {
       .reduce((maximum, frame) => Math.max(maximum, Number(frame.minute) || 0), 45);
     value = Math.min(value, firstHalfStoppage);
   }
-  if (halfA === 2 || halfB === 2) value = Math.max(45, value);
+  if (halfA === 2 || halfB === 2) {
+    const secondA = rawA < 45 ? 45 : rawA;
+    const secondB = rawB < 45 ? 45 : rawB;
+    value = secondA + (secondB - secondA) *
+      cl((t - a.t) / Math.max(1e-6, b.t - a.t), 0, 1);
+  }
   if (halfA === 1 && halfB === 2) value = 45;
   return value;
 };
+
+export function scoreAt(D, t) {
+  const initial = [0, 0];
+  const opening = D?.kfs?.find((frame) => frame.lineupStart)?.score;
+  if (Array.isArray(opening) && opening.length === 2) {
+    initial[0] = Number(opening[0]) || 0;
+    initial[1] = Number(opening[1]) || 0;
+  }
+  let score = [...initial];
+  const goals = (D?.events || []).filter((event) =>
+    event.kind === 'goal' && event.outcome === 'goal'
+  ).map((event) => ({
+    event,
+    frame: (D?.kfs || []).find((frame) =>
+      frame.apiFact && frame.evId === event.id && frame.outcome === 'goal'
+    )
+  })).filter((item) => item.frame)
+    .sort((left, right) => left.frame.t - right.frame.t);
+  goals.forEach(({ event, frame }) => {
+    if (frame.t > t + 1e-6) return;
+    if (Array.isArray(event.score)) {
+      score = event.score.map((value) => Number(value) || 0);
+    } else if (event.team === 'A' || event.team === 'B') {
+      score[event.team === 'A' ? 0 : 1]++;
+    } else if (frame.goalFor === 'A' || frame.goalFor === 'B') {
+      score[frame.goalFor === 'A' ? 0 : 1]++;
+    }
+  });
+  return score;
+}
 
 // Player visibility:
 // - join: player enters at the referenced keyframe.
@@ -752,7 +787,7 @@ function commentatorAt(D, t, edit, sel) {
 function ui(ctx, D, t, edit, sel) {
   ctx.save();
   const st = stAt(D, t), TA = D.teams.A, TB = D.teams.B;
-  const sc = Array.isArray(st.score) && st.score.length === 2 ? st.score : [0, 0];
+  const sc = scoreAt(D, t);
   const statsMinute = minuteAt(D, t);
   const statsPeriod = st.half === 2 ? (statsMinute >= 90 ? 'full' : 'h2') : 'h1';
   const s = statsAt(D, statsMinute, statsPeriod), tot = D.kfs.at(-1).t + 1.2;
@@ -783,14 +818,25 @@ function ui(ctx, D, t, edit, sel) {
     });
   });
 
-  const goals = D.kfs.filter((k) => k.comment?.type === 'goal' && k.t <= t + 1e-6 && k.actor);
+  const goals = (D.events || []).filter((event) =>
+    event.kind === 'goal' && event.outcome === 'goal'
+  ).map((event) => ({
+    event,
+    frame: (D.kfs || []).find((frame) =>
+      frame.apiFact && frame.evId === event.id && frame.outcome === 'goal'
+    )
+  })).filter(({ frame }) => frame && frame.t <= t + 1e-6);
   const goalRows = (team) => {
     const scorers = new Map();
-    goals.filter((g) => (g.goalFor || g.actor[0]) === team).forEach((g) => {
-      const p = D.teams[g.actor[0]]?.players[+g.actor.slice(1)] || {};
+    goals.filter(({ event, frame }) =>
+      (event.team || frame.goalFor || frame.actor?.[0]) === team
+    ).forEach(({ event, frame }) => {
+      const actor = event.player || event.scorer || frame.actor;
+      if (!actor) return;
+      const p = D.teams[actor[0]]?.players[+actor.slice(1)] || {};
       const name = p.name?.trim().split(/\s+/).filter(Boolean).at(-1) || '#' + p.n;
-      if (!scorers.has(g.actor)) scorers.set(g.actor, { name, minutes: [] });
-      scorers.get(g.actor).minutes.push(`${Math.floor(g.minute)}'${g.og ? ' (OG)' : g.pen ? ' (P)' : ''}`);
+      if (!scorers.has(actor)) scorers.set(actor, { name, minutes: [] });
+      scorers.get(actor).minutes.push(`${Math.floor(frame.minute || event.m || 0)}'${event.ownGoal ? ' (OG)' : event.penalty ? ' (P)' : ''}`);
     });
     return [...scorers.values()].map(({ name, minutes }) => `\u26bd ${name} ${minutes.join(', ')}`);
   };

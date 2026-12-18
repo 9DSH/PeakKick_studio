@@ -16,6 +16,12 @@ import { applyMovementEngine } from '../movementEngine.js';
 import { ensureFormationResetKeyframes } from '../simulation.js';
 import matchRules from '../rules/matchRules.js';
 import { eventHalf, isHalfTimeSubstitution, parseMatchMinute } from '../timelineEngine.js';
+import { normalizeEvents } from '../events.js';
+import { normalizeProjectMeta } from '../projectMeta.js';
+import { BudgetTracker } from '../agents/budget.js';
+import { createAgentBus } from '../agents/bus.js';
+import { supervisorCritique } from '../agents/supervisor.js';
+import { recordLearningRun } from '../agents/learning.js';
 
 const BATCH_SIZE = 4;
 
@@ -27,6 +33,8 @@ function normalizeSide(value) {
 }
 
 export function buildDirectorMoments(D) {
+  D.events = normalizeEvents(D.events);
+  D.meta = normalizeProjectMeta(D.meta);
   const events = (D.events || []).filter((event) =>
     ['goal', 'card', 'sub'].includes(event.kind) &&
     D.evOn?.[event.kind] !== false && !isHalfTimeSubstitution(event)
@@ -260,6 +268,7 @@ function addTimelineStats(project) {
 }
 
 function finalizeTimeline(project, moments, scripts, options = {}) {
+  project.meta = normalizeProjectMeta(project.meta);
   project.kfs = writeDirectorKeyframes(project, moments, scripts);
   applyAuthoritativeScores(project.kfs, initialScore(project));
   addTimelineStats(project);
@@ -274,6 +283,12 @@ function finalizeTimeline(project, moments, scripts, options = {}) {
     seed: project.meta?.rules?.seed ?? matchRules.seed
   });
   project.validationReport = validateProject(project);
+  recordLearningRun(project, {
+    summary: {
+      source: project.directorScripts?.source,
+      issues: project.validationReport?.length || 0
+    }
+  });
   return project;
 }
 
@@ -288,9 +303,16 @@ export async function generateMatch(D, settings = {}, onProgress = () => {}) {
     timeoutSec: Math.max(5, Number(settings.timeoutSec ?? D.meta?.ai?.timeoutSec ?? 90)),
     temperature: settings.temperature ?? D.meta?.ai?.temperature
   };
+  const budget = new BudgetTracker({
+    maxCalls: settings.maxCalls ?? D.meta?.ai?.maxCalls ?? matchRules.ai.maxCalls,
+    maxRevisionRounds: settings.maxRevisionRounds ?? D.meta?.ai?.maxRevisionRounds ?? matchRules.ai.maxRevisionRounds,
+    maxTotalTokens: settings.maxTotalTokens ?? D.meta?.ai?.maxTotalTokens ?? matchRules.ai.maxTotalTokens
+  });
+  const agentBus = createAgentBus();
   const moments = buildDirectorMoments(D);
-  const cacheKey = directorCacheKey(D, options.model);
   const cached = D.directorScripts;
+  const rosterBaseline = cached?.rosterBaseline || captureRosterState(D);
+  const cacheKey = directorCacheKey(D, options.model, rosterBaseline);
   const cachedByKey = new Map((cached?.momentKeys || []).map((key, index) =>
     [key, cached.scripts?.[index]]
   ));
@@ -309,7 +331,6 @@ export async function generateMatch(D, settings = {}, onProgress = () => {}) {
   }
   let usage = [];
   let fallbackCount = reusedCache ? Number(cached.fallbackCount) || 0 : 0;
-  const rosterBaseline = cached?.rosterBaseline || captureRosterState(D);
   const context = buildDirectorContext(D);
   if (!scripts) {
     scripts = Array(moments.length);
@@ -324,24 +345,33 @@ export async function generateMatch(D, settings = {}, onProgress = () => {}) {
       let batchScripts = null;
       let validationErrors = [];
       try {
+        if (!budget.canCall()) throw new Error('Agent call budget exhausted.');
+        agentBus.send({ from: 'supervisor', to: 'director', type: 'task', moments: batch.map((moment) => moment.key),
+          payload: { phase: 'generate' } });
         const response = await callOpenAI({
           ...options, signal: settings.signal, schema: MomentBatchSchema, strict: true,
           system: 'You are a football match director. Return only the requested strict JSON action scripts.',
           prompt: makePrompt(D, context, batch, usedScripts.slice(-3))
         });
         usage.push(response.usage);
+        budget.record(response.usage);
         batchScripts = response.data.scripts;
         validationErrors = validateBatch(D, batchScripts, batch, usedScripts);
         const invalid = validationErrors.some((errors) => errors.length);
         if (invalid) {
           onProgress({ ...progress, phase: 'retrying', attempt: 1 });
           try {
+            if (!budget.canCall() || budget.revisionRounds >= budget.maxRevisionRounds) {
+              throw new Error('Agent revision budget exhausted.');
+            }
+            budget.revisionRounds++;
             const retry = await callOpenAI({
               ...options, signal: settings.signal, schema: MomentBatchSchema, strict: true,
               system: 'You are a football match director. Correct all validation errors and return strict JSON.',
               prompt: makePrompt(D, context, batch, usedScripts.slice(-3), validationErrors)
             });
             usage.push(retry.usage);
+            budget.record(retry.usage);
             batchScripts = retry.data.scripts;
             validationErrors = validateBatch(D, batchScripts, batch, usedScripts);
           } catch (error) {
@@ -359,6 +389,13 @@ export async function generateMatch(D, settings = {}, onProgress = () => {}) {
         const script = !validation.length ? batchScripts[index] : null;
         if (script) {
           scripts[offset + index] = script;
+          agentBus.send({
+            from: 'supervisor',
+            to: 'director',
+            type: 'approve',
+            moments: [moment.key],
+            payload: { valid: true }
+          });
           usedScripts.push({
             momentKey: moment.key, momentType: moment.momentType,
             side: moment.side, half: moment.half, minute: moment.minute,
@@ -368,6 +405,13 @@ export async function generateMatch(D, settings = {}, onProgress = () => {}) {
         } else {
           const fallback = buildRuleDirectorScripts(D, [moment])[0];
           scripts[offset + index] = fallback;
+          agentBus.send({
+            from: 'supervisor',
+            to: 'rule-director',
+            type: 'critique',
+            moments: [moment.key],
+            payload: { valid: false, errors: [validation[0]], fallback: true }
+          });
           usedScripts.push({
             momentKey: moment.key, momentType: moment.momentType,
             side: moment.side, half: moment.half, minute: moment.minute,
@@ -392,6 +436,7 @@ export async function generateMatch(D, settings = {}, onProgress = () => {}) {
   onProgress({ stage: 'finalizing', current: Math.ceil(moments.length / BATCH_SIZE) + 1,
     total: Math.ceil(moments.length / BATCH_SIZE) + 1, phase: 'finalizing' });
   const project = structuredClone(D);
+  project.agents = { budget: budget.snapshot(), bus: agentBus.list() };
   restoreRosterState(project, rosterBaseline);
   finalizeTimeline(project, moments, scripts, settings);
   project.meta = { ...project.meta, ai: { ...project.meta?.ai, ...options } };
@@ -520,5 +565,6 @@ export function regenerateDirectorMoment(D, momentKey) {
     trace: true
   });
   rebuilt.validationReport = validateProject(rebuilt);
+  recordLearningRun(rebuilt);
   return rebuilt;
 }
