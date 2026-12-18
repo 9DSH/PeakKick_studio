@@ -1,4 +1,5 @@
 import { loadLogo } from './logo.js';
+import matchRules from '../rules/matchRules.js';
 
 function numericValue(value) {
   if (value == null || value === '' || value === '–') return null;
@@ -38,8 +39,15 @@ export function drawSummary(ctx, D, hold, holdProgress) {
   const logo = loadLogo(D.meta?.overlays?.channelLogo);
   if (logo) {
     const logoSize = settings.logoSize || 220;
-    const slide = 1 - Math.min(1, holdProgress / 0.18);
-    ctx.drawImage(logo, 540 - logoSize / 2 - slide * 700, 80, logoSize, logoSize);
+    const phases = matchRules.overlays.popup;
+    const logoInEnd = phases.logoIn;
+    const logoHoldEnd = logoInEnd + phases.logoHold;
+    if (holdProgress <= logoHoldEnd) {
+      const x = 540 - logoSize / 2;
+      const y = 960 - logoSize / 2;
+      ctx.globalAlpha = Math.min(1, holdProgress / Math.max(0.001, logoInEnd));
+      ctx.drawImage(logo, x, y, logoSize, logoSize);
+    }
   }
 
   const size = settings.panelSize || 0.78;

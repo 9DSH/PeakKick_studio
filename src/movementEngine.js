@@ -215,10 +215,10 @@ function choosePassTarget(D, kf, carrierId, frameIndex, keyframeIndex) {
 
 function applyPressurePass(D, kf, frameIndex, keyframeIndex) {
   const carrierId = kf.hold;
-  if (!carrierId || frameIndex === 0 || kf.actor || kf.apiFact || kf.evId || kf.goalFor ||
-      kf.preset || kf.manual?.modified || kf.manual?.keyframeLocked || kf.manual?.momentLocked ||
+  if (!carrierId || frameIndex === 0 || kf.apiFact || kf.manual?.modified ||
+      kf.manual?.keyframeLocked || kf.manual?.momentLocked ||
       kf.manual?.players?.includes(carrierId) ||
-      !['engine', 'quiet-phase', 'idle-event', 'time-filler', 'stat-filler'].includes(kf.generated?.source)) {
+      kf.goalFor) {
     return;
   }
   const target = choosePassTarget(D, kf, carrierId, frameIndex, keyframeIndex);

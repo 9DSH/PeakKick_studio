@@ -619,6 +619,7 @@ export function buildMatch(fx, lineups, events, stats, roleOverrides = {}, optio
 
     teams[k] = {
       name: name[k],
+      id: k === 'A' ? fx.teams.home.id : fx.teams.away.id,
       color: kit(
         ln.team.colors?.player?.primary,
         k === 'A' ? '#00e5ff' : '#f5c542'

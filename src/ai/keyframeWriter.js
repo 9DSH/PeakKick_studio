@@ -86,7 +86,6 @@ function rolePositions(D, positions, activePlayers, side, targetId, sw) {
 
 function eventFrame(D, event, positions, activePlayers, time, id, score, moment) {
   let side = event.team || event.k || 'A';
-  if (event.ownGoal) side = side === 'A' ? 'B' : 'A';
   const half = eventHalf(event);
   const sw = half === 2;
   const actor = event.player || event.scorer || null;
@@ -114,8 +113,8 @@ function eventFrame(D, event, positions, activePlayers, time, id, score, moment)
       players[outgoingIndex].leave = id;
       players[incomingIndex].join = id;
       players[incomingIndex].bench = false;
-      movements[swap.o] = { start: [...outgoing], end: [65.5, 52.5], duration: 1.8, type: 'benchExit' };
-      movements[swap.i] = { start: [65.5, 52.5], end: [...entryPoint], duration: 1.8, type: 'benchEntry' };
+      movements[swap.o] = { start: [...outgoing], end: [65.5, 52.5], duration: Math.min(1, matchRules.timeline.maxKeyframeGapSeconds), type: 'benchExit' };
+      movements[swap.i] = { start: [65.5, 52.5], end: [...entryPoint], duration: Math.min(1, matchRules.timeline.maxKeyframeGapSeconds), type: 'benchEntry' };
       activePlayers.delete(swap.o);
       activePlayers.add(swap.i);
     });
@@ -127,7 +126,24 @@ function eventFrame(D, event, positions, activePlayers, time, id, score, moment)
     A: positions.A.map((point) => [...point]),
     B: positions.B.map((point) => [...point]),
     ball: isScoredGoal ? goalBallPoint(side, sw) : [...positions.ball],
-    hold: null, actor, score: [...score], evId: event.id, ev: event.kind, apiFact: true,
+    hold: event.kind === 'sub'
+      ? (() => {
+          const team = event.swaps?.[0]?.k || actor?.[0] || 'A';
+          const candidates = (D.teams[team]?.players || [])
+            .map((_, index) => `${team}${index}`)
+            .filter((id) => activePlayers.has(id) && id !== event.swaps?.[0]?.o);
+          return candidates[0] || null;
+        })()
+      : event.kind === 'card'
+        ? (() => {
+            const team = actor?.[0] || event.team || 'A';
+            const candidates = (D.teams[team]?.players || [])
+              .map((_, index) => `${team}${index}`)
+              .filter((id) => activePlayers.has(id) && id !== actor);
+            return candidates[0] || null;
+          })()
+      : null,
+    actor, score: [...score], evId: event.id, ev: event.kind, apiFact: true,
     momentId: moment.key, momentType: moment.momentType,
     attackingSide: isScoredGoal ? side : undefined,
     ...(isScoredGoal ? { shot: true } : {}),
@@ -140,6 +156,8 @@ function eventFrame(D, event, positions, activePlayers, time, id, score, moment)
     ...(event.kind === 'goal' ? { outcome: event.outcome || 'missed' } : {}),
     ...(isScoredGoal ? {
       goalFor: side,
+      og: !!event.ownGoal,
+      pen: !!event.penalty,
       scorer: actor,
       assister: event.assister || null,
       ownGoal: !!event.ownGoal,
@@ -189,7 +207,7 @@ function reshapeAfterRedCard(D, positions, activePlayers, team, sw) {
     ]), sw);
     if (Math.hypot(target[0] - start[0], target[1] - start[1]) < 0.1) return;
     positions[team][index] = target;
-    movements[id] = { start: [...start], end: [...target], duration: 1.8, type: 'run' };
+    movements[id] = { start: [...start], end: [...target], duration: Math.min(1, matchRules.timeline.maxKeyframeGapSeconds), type: 'run' };
     zoneExempt[id] = 'scripted action';
   });
   return { movements, zoneExempt };
@@ -227,9 +245,7 @@ function applyHalfTimeSubstitutions(D, frame, events, activePlayers) {
 }
 
 function addGoalKickoffFrame(D, frames, positions, event, moment, time, id, score) {
-  const scoredSide = event.ownGoal
-    ? event.team === 'A' ? 'B' : 'A'
-    : event.team || event.k || moment.side || 'A';
+  const scoredSide = event.team || event.k || moment.side || 'A';
   const kickoffSide = scoredSide === 'A' ? 'B' : 'A';
   const half = Number(moment.half) === 2 ? 2 : 1;
   const minute = parseMatchMinute(event.m).elapsed;
@@ -246,6 +262,43 @@ function addGoalKickoffFrame(D, frames, positions, event, moment, time, id, scor
   positions.ball = [34, 52.5];
   frames.push(frame);
   return frame;
+}
+
+function addQuietPassFrames(D, frames, positions, activePlayers, side, half, cursor,
+  frameId, moment, count) {
+  const passCount = Math.max(matchRules.timeline.quietPassesMin,
+    Math.min(matchRules.timeline.quietPassesMax, count));
+  let holder = null;
+  for (let index = 0; index < passCount; index++) {
+    const candidates = (D.teams[side]?.players || [])
+      .map((_, playerIndex) => `${side}${playerIndex}`)
+      .filter((id) => activePlayers.has(id) &&
+        positions[id[0]]?.[Number(id.slice(1))]?.[1] >= 0 &&
+        !D.teams[id[0]]?.players?.[Number(id.slice(1))]?.bench);
+    if (!candidates.length) break;
+    const nextIndex = candidates[(index + 1) % candidates.length];
+    const current = holder && candidates.includes(holder) ? holder : candidates[index % candidates.length];
+    holder = nextIndex;
+    const point = positions[holder[0]]?.[Number(holder.slice(1))];
+    if (!point) continue;
+    cursor = +(cursor + matchRules.timeline.quietPassGapSeconds).toFixed(2);
+    positions.ball = [...point];
+    frames.push({
+      id: frameId++, t: cursor,
+      minute: parseMatchMinute(moment.minute).elapsed,
+      half, sw: half === 2, sl: half === 1 ? '1H' : '2H',
+      field: 'full',
+      A: positions.A.map((value) => [...value]),
+      B: positions.B.map((value) => [...value]),
+      ball: [...point], hold: holder, actor: current,
+      pass: true, shot: false,
+      momentId: moment.key, momentType: 'quiet',
+      comment: { type: 'pass', text: `Quiet play · ${current} to ${holder}` },
+      generated: { source: 'quiet-moment' },
+      idle: false
+    });
+  }
+  return { cursor, frameId, holder };
 }
 
 export function writeDirectorKeyframes(D, moments, scripts) {
@@ -265,11 +318,6 @@ export function writeDirectorKeyframes(D, moments, scripts) {
   const events = (D.events || []).filter((event) =>
     ['goal', 'card', 'sub'].includes(event.kind) && D.evOn?.[event.kind] !== false
   );
-  const secondHalfStart = moments.find((moment) =>
-    moment.half === 2 && moment.momentType === 'opening'
-  )?.time ?? 45 * matchRules.timeline.secondsPerMatchMinute +
-    matchRules.timeline.halfTimeBreakSeconds;
-  const halfTimeTime = secondHalfStart - matchRules.timeline.halfTimeBreakSeconds;
   let cursor = firstKickoff.t;
   let score = [...(D.kfs?.[0]?.score || [0, 0])];
   firstLineup.momentId = 'lineup-1';
@@ -279,13 +327,17 @@ export function writeDirectorKeyframes(D, moments, scripts) {
   let halfTime = null;
 
   const ordered = moments.map((moment, index) => ({ moment, script: scripts[index] }))
-    .sort((left, right) => left.moment.time - right.moment.time);
+    .sort((left, right) =>
+      (Number(left.moment.half) === 2 ? 2 : 1) - (Number(right.moment.half) === 2 ? 2 : 1) ||
+      parseMatchMinute(left.moment.minute).elapsed - parseMatchMinute(right.moment.minute).elapsed ||
+      ((left.moment.apiOrder ?? 999) - (right.moment.apiOrder ?? 999))
+    );
   for (const { moment, script } of ordered) {
     if (!script) continue;
     const half = Number(moment.half) === 2 ? 2 : 1;
     if (half === 2 && !secondLineup) {
       halfTime = {
-        id: frameId++, t: +Math.max(halfTimeTime, cursor + 0.5).toFixed(2),
+        id: frameId++, t: +(cursor + matchRules.timeline.halfTimeBreakSeconds).toFixed(2),
         minute: 45, half: 1, sw: false, sl: 'HT', ph: 'HT', field: 'full', instant: true,
         A: positions.A.map((point) => [...point]), B: positions.B.map((point) => [...point]),
         ball: [34, 52.5], hold: null, score: [...score],
@@ -293,8 +345,7 @@ export function writeDirectorKeyframes(D, moments, scripts) {
         comment: { type: 'info', text: 'Half time' }
       };
       secondLineup = deterministicLineupStart(D, 2, frameId++);
-      secondLineup.t = +Math.max(secondHalfStart, halfTime.t +
-        matchRules.timeline.halfTimeBreakSeconds).toFixed(2);
+      secondLineup.t = +(halfTime.t + matchRules.timeline.halfTimeBreakSeconds).toFixed(2);
       secondLineup.id = frameId++;
       applyHalfTimeSubstitutions(D, secondLineup, events, activePlayers);
       secondLineup.momentId = 'lineup-2';
@@ -312,7 +363,6 @@ export function writeDirectorKeyframes(D, moments, scripts) {
       frames.push(halfTime, secondLineup, secondKickoff);
       cursor = secondKickoff.t;
     }
-    const baseTime = Number(moment.time) || 0;
     let renderedActions = script.actions;
     if (moment.momentType === 'opening') {
       const required = Math.max(1, Number(D.meta?.initialPassCount) || 3);
@@ -325,13 +375,13 @@ export function writeDirectorKeyframes(D, moments, scripts) {
       renderedActions = passActions;
     }
     const actionCount = renderedActions.length;
-    let actionTime = Math.max(cursor + 0.08, baseTime);
-    if (moment.momentType === 'opening') actionTime = Math.max(cursor + 0.08, baseTime);
+    let actionTime = +(cursor + matchRules.timeline.quietPassGapSeconds).toFixed(2);
+    if (moment.momentType === 'opening') actionTime = +(cursor + matchRules.timeline.quietPassGapSeconds).toFixed(2);
     if (moment.event?.kind === 'goal' && moment.event.penalty) {
       const penaltySide = moment.event.team || moment.event.k || moment.side || 'A';
       const penaltyAwardedSide = penaltySide === 'B' ? 'B' : 'A';
       const template = buildPenaltyTemplate(
-        D, moment, Math.max(cursor + 0.08, baseTime - 1), frameId, score, positions
+        D, moment, +(cursor + 0.08).toFixed(2), frameId, score, positions
       );
       if (template.length) {
         template.forEach((source, index) => {
@@ -384,7 +434,7 @@ export function writeDirectorKeyframes(D, moments, scripts) {
         if (moment.event.outcome === 'goal') {
           const restart = addGoalKickoffFrame(
             D, frames, positions, moment.event, moment,
-            Math.max(cursor + 0.6, baseTime + 0.2), frameId++, score
+            +(cursor + Math.min(1, matchRules.timeline.quietPassGapSeconds)).toFixed(2), frameId++, score
           );
           cursor = restart.t;
         }
@@ -394,9 +444,7 @@ export function writeDirectorKeyframes(D, moments, scripts) {
     if (moment.event?.kind === 'goal' && moment.event.outcome === 'goal' &&
         !moment.event.penalty) {
       const event = moment.event;
-      const awardedSide = event.ownGoal
-        ? (event.team === 'A' ? 'B' : 'A')
-        : (event.team || event.k || 'A');
+      const awardedSide = event.team || event.k || 'A';
       const presetId = presetForGoal(event, moment.narration, script.preset);
       const type = classifyGoal(event, moment.narration);
       const scorer = event.player || event.scorer || null;
@@ -406,7 +454,7 @@ export function writeDirectorKeyframes(D, moments, scripts) {
         sw: half === 2,
         field: fieldForAttacker(awardedSide, half === 2),
         minute: parseMatchMinute(event.m).elapsed,
-        startT: Math.max(cursor + 0.08, baseTime - 1),
+        startT: +(cursor + 0.08).toFixed(2),
         nextId: frameId,
         score,
         teams: D.teams,
@@ -550,33 +598,15 @@ export function writeDirectorKeyframes(D, moments, scripts) {
         if (event.outcome === 'goal') {
           const restart = addGoalKickoffFrame(
             D, frames, positions, event, moment,
-            Math.max(cursor + 0.6, baseTime + 0.2), frameId++, score
+            +(cursor + Math.min(1, matchRules.timeline.quietPassGapSeconds)).toFixed(2), frameId++, score
           );
           cursor = restart.t;
-          const idleSeconds = Number(D.meta?.idleSequenceSeconds ?? 3);
-          if (idleSeconds > 0) {
-            const idle = {
-              id: frameId++,
-              t: +(restart.t + idleSeconds).toFixed(2),
-              minute: parseMatchMinute(event.m).elapsed,
-              half,
-              sw: half === 2,
-              sl: half === 1 ? '1H' : '2H',
-              field: 'full',
-              A: positions.A.map((point) => [...point]),
-              B: positions.B.map((point) => [...point]),
-              ...(restart.hold ? {} : { ball: [...positions.ball] }),
-              hold: restart.hold || null,
-              actor: null,
-              idle: true,
-              momentId: moment.key,
-              momentType: 'idle',
-              comment: { type: 'info', text: 'Post-goal kickoff idle sequence' },
-              generated: { source: 'idle-sequence' }
-            };
-            frames.push(idle);
-            cursor = idle.t;
-          }
+          const scoredSide = event.team || event.k || moment.side || 'A';
+          const quiet = addQuietPassFrames(D, frames, positions, activePlayers,
+            scoredSide, half, cursor, frameId, moment,
+            matchRules.timeline.quietPassesMin);
+          cursor = quiet.cursor;
+          frameId = quiet.frameId;
         }
         continue;
       }
@@ -620,11 +650,9 @@ export function writeDirectorKeyframes(D, moments, scripts) {
         const passIndex = renderedActions.slice(0, actionIndex).filter((item) =>
           item.type === 'pass' || item.type === 'cross'
         ).length;
-        const total = Math.max(0.6, Number(D.meta?.initialSequenceSeconds) || 3);
-        t = moment.time + ((passIndex + 1) / Math.max(1, openingCount)) * total;
-        t = Math.max(cursor + 0.08, t);
+        t = +(cursor + matchRules.timeline.quietPassGapSeconds).toFixed(2);
       } else {
-        t = Math.max(actionTime, cursor + 0.6);
+        t = +(Math.max(actionTime, cursor + matchRules.timeline.quietPassGapSeconds)).toFixed(2);
       }
       const holder = action.type === 'pass' || action.type === 'cross' ? action.to
         : ['run', 'take', 'tackle', 'save'].includes(action.type)
@@ -657,42 +685,25 @@ export function writeDirectorKeyframes(D, moments, scripts) {
     }
     if (moment.momentType === 'opening' &&
         Number(D.meta?.idleSequenceSeconds ?? 3) > 0) {
-      const idleSeconds = Number(D.meta?.idleSequenceSeconds ?? 3);
-      const idleTime = +Math.max(cursor + 0.08, cursor + idleSeconds).toFixed(2);
-      frames.push({
-        id: frameId++, t: idleTime,
-        minute: parseMatchMinute(moment.minute).elapsed,
-        half, sw: half === 2, sl: half === 1 ? '1H' : '2H',
-        field: 'full', A: positions.A.map((point) => [...point]),
-        B: positions.B.map((point) => [...point]),
-        ball: [...positions.ball], hold: script.actions.at(-1)?.to || null,
-        actor: null, idle: true, momentId: moment.key, momentType: 'idle',
-        comment: { type: 'info', text: 'Idle sequence' },
-        generated: { source: 'idle-sequence' }
-      });
-      cursor = idleTime;
+      const quiet = addQuietPassFrames(D, frames, positions, activePlayers,
+        moment.side || 'A', half, cursor, frameId, moment,
+        matchRules.timeline.quietPassesMin);
+      cursor = quiet.cursor;
+      frameId = quiet.frameId;
     }
     if (moment.event) {
       const event = moment.event;
-      const eventTime = Math.max(baseTime, cursor + 0.2);
+      const eventTime = +(cursor + matchRules.timeline.quietPassGapSeconds).toFixed(2);
       const fact = eventFrame(D, event, positions, activePlayers, eventTime, frameId++, score, moment);
       frames.push(fact);
       cursor = eventTime;
       if (Number(D.meta?.idleSequenceSeconds ?? 3) > 0) {
-        const idleTime = +Math.max(cursor + 0.08,
-          cursor + Number(D.meta?.idleSequenceSeconds ?? 3)).toFixed(2);
-        frames.push({
-          id: frameId++, t: idleTime,
-          minute: parseMatchMinute(moment.minute).elapsed,
-          half, sw: half === 2, sl: half === 1 ? '1H' : '2H',
-          field: 'full', A: positions.A.map((point) => [...point]),
-          B: positions.B.map((point) => [...point]),
-          ball: [...positions.ball], hold: fact.hold || null, actor: null,
-          idle: true, momentId: moment.key, momentType: 'idle',
-          comment: { type: 'info', text: 'Post-event idle sequence' },
-          generated: { source: 'idle-sequence' }
-        });
-        cursor = idleTime;
+        const eventSide = String(event.team || event.k || moment.side || 'A').toLowerCase();
+        const quiet = addQuietPassFrames(D, frames, positions, activePlayers,
+          eventSide === 'b' || eventSide === 'away' ? 'B' : 'A', half, cursor,
+          frameId, moment, matchRules.timeline.quietPassesMin);
+        cursor = quiet.cursor;
+        frameId = quiet.frameId;
       }
       if (event.kind === 'card' && event.red && event.player) {
         const [team, ...digits] = event.player;
@@ -703,21 +714,29 @@ export function writeDirectorKeyframes(D, moments, scripts) {
           positions[team][playerIndex] = [...end];
           activePlayers.delete(event.player);
           const reshaped = reshapeAfterRedCard(D, positions, activePlayers, team, half === 2);
+          reshaped.zoneExempt[event.player] = 'red-card exit';
           const exitFrame = {
             id: frameId++,
-            t: +(cursor + 1.8).toFixed(2),
+            t: +(cursor + Math.min(1, matchRules.timeline.maxKeyframeGapSeconds)).toFixed(2),
             minute: parseMatchMinute(moment.minute).elapsed,
             half, sw: half === 2, sl: half === 1 ? '1H' : '2H',
             field: 'full',
             A: positions.A.map((point) => [...point]),
             B: positions.B.map((point) => [...point]),
-            ball: [...positions.ball], hold: null, actor: event.player,
+            ball: [...positions.ball],
+            hold: (() => {
+              const candidates = (D.teams[team]?.players || [])
+                .map((_, index) => `${team}${index}`)
+                .filter((id) => activePlayers.has(id) && id !== event.player);
+              return candidates[0] || null;
+            })(),
+            actor: event.player,
             momentId: moment.key, momentType: moment.momentType,
             redExitPlayer: event.player,
             movements: {
               ...reshaped.movements,
               [event.player]: {
-                start: [...start], end: [...end], duration: 1.8, type: 'benchExit'
+                start: [...start], end: [...end], duration: Math.min(1, matchRules.timeline.maxKeyframeGapSeconds), type: 'benchExit'
               }
             },
             zoneExempt: reshaped.zoneExempt,
@@ -730,7 +749,7 @@ export function writeDirectorKeyframes(D, moments, scripts) {
         }
       }
     } else if (moment.narration) {
-      const t = Math.max(baseTime, cursor + 0.2);
+      const t = +(cursor + matchRules.timeline.quietPassGapSeconds).toFixed(2);
       frames.push({
         id: frameId++, t: +t.toFixed(2),
         minute: parseMatchMinute(moment.minute).elapsed, half, sw: half === 2,
@@ -748,7 +767,7 @@ export function writeDirectorKeyframes(D, moments, scripts) {
 
   if (!secondLineup) {
     halfTime = {
-      id: frameId++, t: +Math.max(halfTimeTime, cursor + 0.5).toFixed(2),
+      id: frameId++, t: +(cursor + matchRules.timeline.halfTimeBreakSeconds).toFixed(2),
       minute: 45, half: 1, sw: false, sl: 'HT', ph: 'HT', field: 'full', instant: true,
       A: positions.A.map((point) => [...point]), B: positions.B.map((point) => [...point]),
       ball: [34, 52.5], hold: null, score: [...score],
@@ -757,8 +776,7 @@ export function writeDirectorKeyframes(D, moments, scripts) {
     };
     secondLineup = deterministicLineupStart(D, 2, frameId++);
     applyHalfTimeSubstitutions(D, secondLineup, events, activePlayers);
-    secondLineup.t = +Math.max(secondHalfStart, halfTime.t +
-      matchRules.timeline.halfTimeBreakSeconds).toFixed(2);
+    secondLineup.t = +(halfTime.t + matchRules.timeline.halfTimeBreakSeconds).toFixed(2);
     secondLineup.id = frameId++;
     secondLineup.momentId = 'lineup-2';
     secondLineup.momentType = 'opening';
@@ -779,12 +797,7 @@ export function writeDirectorKeyframes(D, moments, scripts) {
   const lastSecondMinute = Math.max(90, ...events.filter((event) =>
     eventHalf(event) === 2
   ).map((event) => parseMatchMinute(event.m).elapsed));
-  const fullTimeTime = secondHalfStart +
-    (lastSecondMinute - 45) * matchRules.timeline.secondsPerMatchMinute;
-  const endTime = Math.max(
-    fullTimeTime,
-    cursor + 1
-  );
+  const endTime = +(cursor + 1).toFixed(2);
   frames.push({
     id: frameId++, t: +endTime.toFixed(2), minute: lastSecondMinute, half: 2, sw: true,
     sl: 'FT', ph: 'FT', field: 'full',
@@ -794,14 +807,81 @@ export function writeDirectorKeyframes(D, moments, scripts) {
     comment: { type: 'info', text: `Full time: ${D.teams.A.name} ${score[0]}-${score[1]} ${D.teams.B.name}` }
   });
 
-  const withQuietFrames = frames.sort((a, b) => a.t - b.t || a.id - b.id);
+  let withQuietFrames = frames.sort((a, b) => a.t - b.t || a.id - b.id);
+  for (let index = 1; index < withQuietFrames.length;) {
+    const previous = withQuietFrames[index - 1];
+    const frame = withQuietFrames[index];
+    const gap = frame.t - previous.t;
+    const exception = frame.ph === 'HT' || frame.ph === 'FT' ||
+      previous.ph === 'HT' || previous.ph === 'FT';
+    if (!exception && gap > matchRules.timeline.maxKeyframeGapSeconds + 1e-6 &&
+        previous.half === frame.half) {
+      const bridgeTime = +(previous.t + matchRules.timeline.maxKeyframeGapSeconds).toFixed(2);
+      if (bridgeTime < frame.t - 1e-6) {
+        const progress = (bridgeTime - previous.t) / Math.max(1e-6, frame.t - previous.t);
+        const bridge = structuredClone(previous);
+        bridge.id = 100000 + index;
+        bridge.t = bridgeTime;
+        bridge.minute = +(Number(previous.minute || 0) +
+          (Number(frame.minute || previous.minute || 0) -
+           Number(previous.minute || 0)) * progress).toFixed(2);
+        bridge.half = previous.half;
+        bridge.sw = previous.half === 2;
+        bridge.sl = previous.half === 1 ? '1H' : '2H';
+        bridge.momentId = frame.momentId || previous.momentId;
+        bridge.momentType = 'quiet';
+        bridge.comment = { type: 'pass', text: 'Quiet-play bridge pass' };
+        bridge.pass = true;
+        bridge.idle = false;
+        bridge.generated = { source: 'quiet-moment' };
+        ['A', 'B'].forEach((team) => {
+          bridge[team] = (previous[team] || []).map((point, playerIndex) => {
+            const end = frame[team]?.[playerIndex] || point;
+            return [
+              +(point[0] + (end[0] - point[0]) * progress).toFixed(3),
+              +(point[1] + (end[1] - point[1]) * progress).toFixed(3)
+            ];
+          });
+        });
+        const from = previous.ball || (previous.hold ? previous[previous.hold[0]]?.[Number(previous.hold.slice(1))] : null);
+        const to = frame.ball || (frame.hold ? frame[frame.hold[0]]?.[Number(frame.hold.slice(1))] : null);
+        if (Array.isArray(from) && Array.isArray(to)) {
+          bridge.ball = [
+            +(from[0] + (to[0] - from[0]) * progress).toFixed(3),
+            +(from[1] + (to[1] - from[1]) * progress).toFixed(3)
+          ];
+        }
+        withQuietFrames.splice(index, 0, bridge);
+        continue;
+      }
+    }
+    index++;
+  }
   withQuietFrames.forEach((frame, index) => {
     frame.id = index + 1;
+    if (frame.ph === 'HT') {
+      frame.half = 1;
+      frame.sw = false;
+      frame.sl = 'HT';
+    } else if (frame.ph === 'H2') {
+      frame.half = 2;
+      frame.sw = true;
+      frame.sl = '2H';
+    } else if (frame.ph === 'FT') {
+      frame.half = 2;
+      frame.sw = true;
+      frame.sl = 'FT';
+    } else if (frame.half == null) {
+      frame.half = frame.sw ? 2 : 1;
+      frame.sl = frame.sw ? '2H' : '1H';
+    } else {
+      frame.sw = Number(frame.half) === 2;
+      frame.sl = Number(frame.half) === 1 ? '1H' : '2H';
+    }
     if (frame.redExitPlayer) {
       const [team, ...digits] = frame.redExitPlayer;
       const player = D.teams[team]?.players[Number(digits.join(''))];
       if (player) player.leave = frame.id;
-      delete frame.redExitPlayer;
     }
     if (frame.hold) delete frame.ball;
   });

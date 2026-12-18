@@ -4,6 +4,8 @@
   "version": "2.0.0",
   "type": "module",
   "scripts": {
+    "check:all": "node scripts/check-phase5.mjs && node scripts/check-ai-context.mjs && node scripts/check-ai-validate.mjs && node scripts/check-ai-pipeline.mjs && node scripts/check-importer.mjs && node scripts/check-presets.mjs && node scripts/check-narration.mjs && node scripts/check-timeline.mjs && node scripts/check-lineups.mjs && node scripts/check-orientation.mjs && node scripts/check-sound.mjs && node scripts/check-visual.mjs && node scripts/check-ball-bounds.mjs && node scripts/check-motion.mjs && node scripts/check-movement.mjs && node scripts/check-render.mjs && node scripts/check-rules.mjs && node scripts/check-engine.mjs && node scripts/check-goals.mjs && node scripts/check-overlays.mjs",
+    "check:real": "node --env-file=.env scripts/check-real-match.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

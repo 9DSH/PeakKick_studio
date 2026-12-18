@@ -8,20 +8,26 @@ export function buildPresentationHolds(D) {
   if (settings?.summary?.enabled !== false) {
     const ht = frames.find((frame) => frame.ph === 'HT');
     if (ht && settings.summary.firstHalfEnabled !== false) {
-      holds.push({ atMatchTime: ht.t, duration: Math.max(2, settings.summary.seconds || 4), type: 'summary', data: { period: 'h1' } });
+      holds.push({ atMatchTime: ht.t, duration: Math.max(matchRules.overlays.popup.minSeconds, settings.summary.seconds || 1), type: 'summary', data: { period: 'h1', frameId: ht.id } });
     }
     const ft = frames.find((frame) => frame.ph === 'FT');
     if (ft && settings.summary.fullTimeEnabled !== false) {
-      holds.push({ atMatchTime: ft.t, duration: Math.max(2, settings.summary.seconds || 4), type: 'summary', data: { period: 'full' } });
+      holds.push({ atMatchTime: ft.t, duration: Math.max(matchRules.overlays.popup.minSeconds, settings.summary.seconds || 1), type: 'summary', data: { period: 'full', frameId: ft.id } });
     }
   }
 
   if (settings?.goalPopup?.enabled !== false) {
     frames.forEach((frame) => {
-      const goal = !!frame.goalFor || frame.comment?.type === 'goal' || frame.ev === 'goal';
-      if (!goal || frame.outcome === 'missed') return;
+      if (frame.popup?.enabled === false) return;
+      const goal = (frame.goalFor || frame.comment?.type === 'goal' || frame.ev === 'goal') &&
+        frame.outcome !== 'missed' && frame.outcome !== 'saved' &&
+        frame.outcome !== 'post';
+      if (!goal) return;
       if (frame.reset || frame.empty) return;
-      const duration = Math.max(2, Math.min(6, settings.goalPopup.duration || 2));
+      const duration = frame.popup?.duration != null
+        ? Math.max(matchRules.overlays.popup.minSeconds, Math.min(6, Number(frame.popup.duration)))
+        : Math.max(matchRules.overlays.popup.minSeconds,
+          Math.min(6, settings.goalPopup.duration || 2));
       const delay = Math.max(0, settings.goalPopup.delay || 1);
       let at = frame.t + delay;
       const nextKickoff = frames.find((next) => next.t > frame.t && next.ph === 'H2');
@@ -65,3 +71,5 @@ export function getPresentationDuration(D) {
   const matchLength = (D?.kfs?.at(-1)?.t || 0) + 1.2;
   return matchLength + buildPresentationHolds(D).reduce((sum, hold) => sum + hold.duration, 0);
 }
+import matchRules from '../rules/matchRules.js';
+

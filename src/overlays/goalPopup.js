@@ -1,5 +1,6 @@
 import { drawAvatar } from './avatar.js';
 import { loadLogo } from './logo.js';
+import matchRules from '../rules/matchRules.js';
 
 export function drawGoalPopup(ctx, D, hold, holdProgress) {
   const settings = D.meta?.overlays?.goalPopup || {};
@@ -13,24 +14,26 @@ export function drawGoalPopup(ctx, D, hold, holdProgress) {
   const accent = D.teams?.[team]?.color || '#f5c542';
 
   ctx.save();
-  const wipe = Math.min(1, holdProgress / 0.18);
+  const phases = matchRules.overlays.popup;
+  const logoInEnd = phases.logoIn;
+  const logoHoldEnd = logoInEnd + phases.logoHold;
+  const contentStart = logoHoldEnd;
+  const wipe = Math.min(1, holdProgress / Math.max(0.001, logoInEnd));
   const logo = loadLogo(D.meta?.overlays?.channelLogo);
-  if (logo) {
-    ctx.beginPath();
-    ctx.moveTo(-500 + wipe * 1800, 0);
-    ctx.lineTo(200 + wipe * 1800, 0);
-    ctx.lineTo(-200 + wipe * 1800, 1920);
-    ctx.lineTo(-900 + wipe * 1800, 1920);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(logo, 540 - settings.logoSize / 2, 500 - settings.logoSize / 2, settings.logoSize, settings.logoSize);
+  if (logo && holdProgress <= logoHoldEnd) {
+    ctx.globalAlpha = wipe;
+    ctx.drawImage(logo, 540 - settings.logoSize / 2, 960 - settings.logoSize / 2,
+      settings.logoSize, settings.logoSize);
   }
   ctx.restore();
   ctx.save();
-  const reveal = Math.min(1, Math.max(0, (holdProgress - 0.12) / 0.25));
-  const scale = settings.cardSize || 1;
+  const reveal = Math.min(1, Math.max(0,
+    (holdProgress - contentStart) / Math.max(0.001, phases.contentIn)));
+  const popup = frame.popup || {};
+  const scale = popup.cardSize ?? settings.cardSize ?? 1;
   const w = 720 * scale, h = 430 * scale;
-  const x = (settings.x ?? 540) - w / 2, y = (settings.y ?? 960) - h / 2;
+  const x = (popup.x ?? settings.x ?? 540) - w / 2,
+    y = (popup.y ?? settings.y ?? 960) - h / 2;
   ctx.globalAlpha = reveal;
   ctx.fillStyle = 'rgba(10,18,22,.98)';
   ctx.beginPath();

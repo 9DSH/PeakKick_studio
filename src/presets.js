@@ -8,6 +8,7 @@ import {
 } from './presetUtils.js';
 import { attackDir, depthOf, fieldForAttacker, goalBallPoint, opponentGoalY, yAtDepth } from './orientation.js';
 import { projectIntoZone, pointTeamFrame, pointWorld, zoneFor } from './roleZones.js';
+import matchRules, { roleSpeed } from './rules/matchRules.js';
 
 const p = (type, defaultValue, extra = {}) => ({ type, default: defaultValue, ...extra });
 const schemas = {
@@ -232,13 +233,37 @@ function builder(definition, ctx, input, createStages) {
   let time = state.startT;
   let previous = state.sourcePositions;
   const frames = stages.map((stage, index) => {
-    const positions = stage.pos || previous;
+    const positions = stage.pos
+      ? { A: stage.pos.A.map((q) => [...q]), B: stage.pos.B.map((q) => [...q]) }
+      : previous;
     let travel = 0;
     ['A', 'B'].forEach((team) => positions[team].forEach((q, i) => {
       const from = previous[team][i];
       if (from) travel = Math.max(travel, distance(from, q));
     }));
-    const duration = Math.max(0.6, travel / MAX_PLAYER_SPEED + 0.02);
+    const duration = index === 0
+      ? 0.6
+      : Math.min(matchRules.timeline?.maxKeyframeGapSeconds || 1,
+        Math.max(0.6, travel / MAX_PLAYER_SPEED + 0.02));
+    {
+      ['A', 'B'].forEach((team) => positions[team].forEach((q, i) => {
+        const from = previous[team]?.[i];
+        if (!from) return;
+        const displacement = distance(from, q);
+        const player = state.rosters[team]?.[i];
+        const playerRole = player?.goalkeeper || /gk|goalkeeper/i.test(`${player?.role || ''} ${player?.position || ''}`)
+          ? 'GK' : player?.role || player?.autoRole;
+        if (playerRole === 'GK') return;
+        const maxTravel = roleSpeed(playerRole) * duration;
+        if (displacement > maxTravel) {
+          const scale = maxTravel / displacement;
+          positions[team][i] = [
+            from[0] + (q[0] - from[0]) * scale,
+            from[1] + (q[1] - from[1]) * scale
+          ];
+        }
+      }));
+    }
     time += duration;
     const movements = {};
     ['A', 'B'].forEach((team) => positions[team].forEach((q, i) => {
@@ -266,6 +291,7 @@ function builder(definition, ctx, input, createStages) {
     const frame = {
       id: ctx?.nextId == null ? index + 1 : ctx.nextId + index,
       t: +time.toFixed(2),
+      ...(stage.role === 'setup' || stage.instant ? { instant: true } : {}),
       minute: state.minute,
       score: [...state.score],
       stats: structuredClone(state.stats),
@@ -283,7 +309,6 @@ function builder(definition, ctx, input, createStages) {
       preset: metadata
     };
     if (stage.goalFor) frame.goalFor = stage.goalFor;
-    if (stage.goalFor) frame.score[state.side === 'A' ? 0 : 1] += 1;
     if (stage.outcome) frame.outcome = stage.outcome;
     if (stage.hidden) frame.hidden = [...stage.hidden];
     if (frame.field !== 'full') {
@@ -292,11 +317,41 @@ function builder(definition, ctx, input, createStages) {
       if (requiredIds.some((id) => {
         const point = frame[id[0]]?.[+id.slice(1)];
         return !point || point[1] < visibleY[0] || point[1] > visibleY[1];
-      })) frame.field = 'full';
+      })) {
+        // Camera changes are not stage-local; record a full-view fallback only in
+        // the goal writer. Preset stages retain their computed defender camera.
+        frame.field = state.field === 'full' ? 'full' : state.field;
+      }
     }
     previous = positions;
     return frame;
   });
+  for (let index = 1; index < frames.length; index++) {
+    const previous = frames[index - 1];
+    const frame = frames[index];
+    const elapsed = Math.max(0.05, frame.t - previous.t);
+    ['A', 'B'].forEach((team) => {
+      frame[team].forEach((point, playerIndex) => {
+        const from = previous[team]?.[playerIndex];
+        if (!from) return;
+        const player = state.rosters[team]?.[playerIndex];
+        const role = player?.goalkeeper || /gk|goalkeeper/i.test(`${player?.role || ''} ${player?.position || ''}`)
+          ? 'GK' : player?.role || player?.autoRole;
+        const maxDistance = roleSpeed(role) * elapsed;
+        const dx = point[0] - from[0], dy = point[1] - from[1];
+        const displacement = Math.hypot(dx, dy);
+        if (displacement > maxDistance) {
+          const scale = maxDistance / displacement;
+          frame[team][playerIndex] = [
+            from[0] + dx * scale,
+            from[1] + dy * scale
+          ];
+          const movement = frame.movements?.[`${team}${playerIndex}`];
+          if (movement) movement.end = [...frame[team][playerIndex]];
+        }
+      });
+    });
+  }
   frames.forEach((frame) => {
     ['A', 'B'].forEach((team) => {
       const roster = ctx?.teams?.[team]?.players || state.rosters[team] || [];
@@ -314,11 +369,7 @@ function builder(definition, ctx, input, createStages) {
   });
   frames.forEach((frame) => {
     if (frame.field === 'full') return;
-    const visibleY = frame.field === 'away' ? [52.5, 105] : [0, 52.5];
-    if ([...new Set([frame.actor, frame.hold].filter(Boolean))].some((id) => {
-      const point = frame[id[0]]?.[+id.slice(1)];
-      return !point || point[1] < visibleY[0] || point[1] > visibleY[1];
-    })) frame.field = 'full';
+    // Preserve the preset's defender camera across every stage.
   });
   Object.defineProperty(frames, 'warnings', { value: warnings, enumerable: false });
   return frames;

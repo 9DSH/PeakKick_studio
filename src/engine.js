@@ -12,6 +12,7 @@ import { cumulativeXg, getOfficialXg } from './overlays/stats.js';
 import { normalizeOverlaySettings } from './overlays/overlaySettings.js';
 import { drawNotifications } from './overlays/notifications.js';
 import { drawSpotlights } from './overlays/spotlights.js';
+import { statsAt } from './overlays/matchStats.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -452,10 +453,25 @@ export const stAt = (D, t) => {
 
 export const minuteAt = (D, t) => {
   const k = D.kfs;
+  if (!Array.isArray(k) || !k.length) return 0;
   let j = 0;
   while (j < k.length - 1 && t >= k[j + 1].t) j++;
   const a = k[j], b = k[j + 1];
-  return b ? a.minute + (b.minute - a.minute) * cl((t - a.t) / (b.t - a.t), 0, 1) : a.minute;
+  if (!b) return Number(a.minute) || 0;
+  const rawA = Number(a.minute) || 0;
+  const rawB = Number(b.minute) || rawA;
+  const halfA = Number(a.half) || (a.sw ? 2 : 1);
+  const halfB = Number(b.half) || (b.sw ? 2 : 1);
+  let value = rawA + (rawB - rawA) * cl((t - a.t) / Math.max(1e-6, b.t - a.t), 0, 1);
+  if (halfA === 1 && halfB === 1) {
+    const firstHalfStoppage = k
+      .filter((frame) => Number(frame.half) === 1 || (!frame.half && !frame.sw))
+      .reduce((maximum, frame) => Math.max(maximum, Number(frame.minute) || 0), 45);
+    value = Math.min(value, firstHalfStoppage);
+  }
+  if (halfA === 2 || halfB === 2) value = Math.max(45, value);
+  if (halfA === 1 && halfB === 2) value = 45;
+  return value;
 };
 
 // Player visibility:
@@ -737,7 +753,9 @@ function ui(ctx, D, t, edit, sel) {
   ctx.save();
   const st = stAt(D, t), TA = D.teams.A, TB = D.teams.B;
   const sc = Array.isArray(st.score) && st.score.length === 2 ? st.score : [0, 0];
-  const s = st.stats || STAT0(), tot = D.kfs.at(-1).t + 1.2;
+  const statsMinute = minuteAt(D, t);
+  const statsPeriod = st.half === 2 ? (statsMinute >= 90 ? 'full' : 'h2') : 'h1';
+  const s = statsAt(D, statsMinute, statsPeriod), tot = D.kfs.at(-1).t + 1.2;
   panel(ctx, 40, 6, 1000, 285);
 
   const minute = `${Math.floor(minuteAt(D, t))}'`;

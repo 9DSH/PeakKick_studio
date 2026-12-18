@@ -19,6 +19,7 @@ function framePinned(frame, id) {
     frame.zoneExempt?.[id] === 'kickoff' ||
     frame.preset && (frame.preset.participants?.[id] != null || !frame.hidden?.includes(id)) ||
     frame.subs?.some((sub) => sub.o === id || sub.i === id) ||
+    frame.zoneExempt?.[id] === 'red-card exit' ||
     frame.htSubs?.some((sub) => sub.o === id || sub.i === id);
 }
 
@@ -82,7 +83,11 @@ export function auditProject(D, { hz = 10 } = {}) {
     { id: 'A-SPEED', title: 'Maximum speed', offenders: [] },
     { id: 'A-VISIBILITY', title: 'Actor and holder visibility', offenders: [] },
     { id: 'A-IDLE', title: 'Idle movement coverage', offenders: [] },
-    { id: 'A-SUBS', title: 'Substitution render inputs', offenders: [] }
+    { id: 'A-SUBS', title: 'Substitution render inputs', offenders: [] },
+    { id: 'A-GAP', title: 'Timeline keyframe gaps', offenders: [] },
+    { id: 'A-HALF', title: 'Half and scoreboard clock integrity', offenders: [] },
+    { id: 'A-POSSESSION', title: 'Ball possession and free-ball continuity', offenders: [] },
+    { id: 'A-SUB-BALL', title: 'Substitution ball continuity', offenders: [] }
   ];
   const byId = Object.fromEntries(rules.map((rule) => [rule.id, rule]));
   const previous = new Map();
@@ -119,6 +124,7 @@ export function auditProject(D, { hz = 10 } = {}) {
       const old = previous.get(id);
       const atKeyframeBoundary = kfs.some((frame) => Math.abs(frame.t - time) < 1e-6);
       const speedExempt = frame?.reset || frame?.instant || nextFrame?.reset || nextFrame?.instant ||
+        frame?.redExitPlayer === id || nextFrame?.redExitPlayer === id ||
         frame?.ph === 'H2' || frame?.ph === 'HT' ||
         frame?.subs?.some((sub) => sub.o === id || sub.i === id) ||
         nextFrame?.subs?.some((sub) => sub.o === id || sub.i === id) ||
@@ -208,6 +214,88 @@ export function auditProject(D, { hz = 10 } = {}) {
     }
   }
 
+  for (let index = 1; index < kfs.length; index++) {
+    const previous = kfs[index - 1];
+    const frame = kfs[index];
+    const gap = frame.t - previous.t;
+    const exception = frame.ph === 'HT' || frame.ph === 'FT' ||
+      previous.ph === 'HT' || previous.ph === 'FT';
+    if (!exception && gap > matchRules.timeline.maxKeyframeGapSeconds + EPSILON) {
+      addFailure(byId['A-GAP'], `keyframe:${frame.id}`, frame.t,
+        'gap exceeds maximum keyframe gap', { gap: +gap.toFixed(2),
+          previousId: previous.id, frameId: frame.id });
+    }
+  }
+
+  kfs.forEach((frame, index) => {
+    const half = Number(frame.half);
+    if (half !== 1 && half !== 2) {
+      addFailure(byId['A-HALF'], `keyframe:${frame.id}`, frame.t, 'keyframe has no half');
+      return;
+    }
+    const minute = Number(frame.minute) || 0;
+    if (half === 2 && minute < 45) {
+      addFailure(byId['A-HALF'], `keyframe:${frame.id}`, frame.t,
+        'second-half frame minute is below 45');
+    }
+    if (frame.sl !== (half === 1 ? '1H' : '2H') &&
+        frame.sl !== 'HT' && frame.sl !== 'FT') {
+      addFailure(byId['A-HALF'], `keyframe:${frame.id}`, frame.t,
+        'sl/sw/half orientation mismatch');
+    }
+    if (frame.sw !== (half === 2)) {
+      addFailure(byId['A-HALF'], `keyframe:${frame.id}`, frame.t,
+        'sw/half orientation mismatch');
+    }
+  });
+
+  for (let index = 1; index < kfs.length; index++) {
+    const previous = kfs[index - 1];
+    const frame = kfs[index];
+    if (frame.ph === 'HT' || frame.ph === 'FT' ||
+        previous.ph === 'HT' || previous.ph === 'FT') continue;
+    if (Number(previous.half) === Number(frame.half) &&
+        Number(frame.minute) + 1e-6 < Number(previous.minute)) {
+      addFailure(byId['A-HALF'], `keyframe:${frame.id}`, frame.t,
+        'match minute decreases inside one half');
+    }
+  }
+
+  let holder = null, holderStart = 0;
+  let freeStart = null;
+  kfs.forEach((frame, index) => {
+    if (frame.hold) {
+      if (holder === frame.hold) {
+        if (frame.t - holderStart > matchRules.attacking.maxHoldSeconds) {
+          addFailure(byId['A-POSSESSION'], `keyframe:${frame.id}`, frame.t,
+            'holder exceeds maximum hold time', { holder: frame.hold });
+        }
+      } else {
+        holder = frame.hold;
+        holderStart = frame.t;
+      }
+      freeStart = null;
+    } else {
+      holder = null;
+      if (freeStart == null) freeStart = frame.t;
+      if (frame.t - freeStart > matchRules.ball.freeBallMaxSeconds &&
+          frame.ph !== 'HT' && frame.ph !== 'FT' &&
+          !frame.preset?.id?.includes('penalty') && !frame.lineupStart) {
+        addFailure(byId['A-POSSESSION'], `keyframe:${frame.id}`, frame.t,
+          'free ball exceeds maximum stationary time');
+      }
+    }
+    const substitutions = frame.subs || frame.htSubs || [];
+    if (substitutions.length) {
+      const validHolder = frame.hold && isOnPitch(D, frame.hold[0], +frame.hold.slice(1), frame,
+        frame[frame.hold[0]]?.[+frame.hold.slice(1)]);
+      if (!validHolder) {
+        addFailure(byId['A-SUB-BALL'], `keyframe:${frame.id}`, frame.t,
+          'substitution frame does not hold ball with valid on-pitch player');
+      }
+    }
+  });
+
   let idleWindows = 0, activeIdleWindows = 0;
   const windowStep = Math.max(step, 0.5);
   for (let time = 0; time + IDLE_WINDOW_SECONDS <= (kfs.at(-1)?.t || 0); time += windowStep) {
@@ -242,7 +330,11 @@ export function auditProject(D, { hz = 10 } = {}) {
     'A-SPEED': `${byId['A-SPEED'].offenders.length} speed violation(s)`,
     'A-VISIBILITY': `${byId['A-VISIBILITY'].offenders.length} visibility violation(s)`,
     'A-IDLE': `${(idleCoverage * 100).toFixed(1)}% of sampled 2 s windows exceed ${IDLE_DISTANCE_METRES} m displacement`,
-    'A-SUBS': `${subs.length} substitution frame(s) structurally checked; browser exceptions are covered by check:render`
+    'A-SUBS': `${subs.length} substitution frame(s) structurally checked; browser exceptions are covered by check:render`,
+    'A-GAP': `${byId['A-GAP'].offenders.length} gap violation(s)`,
+    'A-HALF': `${byId['A-HALF'].offenders.length} half integrity violation(s)`,
+    'A-POSSESSION': `${byId['A-POSSESSION'].offenders.length} possession violation(s)`,
+    'A-SUB-BALL': `${byId['A-SUB-BALL'].offenders.length} substitution ball violation(s)`
   };
   byId['A-IDLE'].metrics = { coverage: idleCoverage, activeWindows: activeIdleWindows, totalWindows: idleWindows };
   byId['A-SUBS'].metrics = { frames: subs.length, structuralOnly: true };

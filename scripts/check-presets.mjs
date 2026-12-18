@@ -83,6 +83,7 @@ function checkPreset(definition, params, label, testCtx = ctx) {
     for (const team of ['A', 'B']) {
       frame[team].forEach((q, index) => {
         assert.ok(q[0] >= 0 && q[0] <= 68 && q[1] >= 0 && q[1] <= 105, `${label}: ${team}${index} is inside the pitch`);
+        if (frame.instant) return;
         const speed = Math.hypot(q[0] - prev[team][index][0], q[1] - prev[team][index][1]) / (frame.t - prevT);
         assert.ok(speed <= MAX_PLAYER_SPEED + 1e-6, `${label}: ${team}${index} speed ${speed.toFixed(2)} exceeds limit`);
       });

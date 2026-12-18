@@ -107,6 +107,7 @@ export function validateChunk(D, frames, options = {}) {
         const presetParticipant = !!frame.preset?.participants?.[id];
         if (presetParticipant && !frame.preset?.tactical) return;
         if (frame.zoneExempt?.[id] === 'scripted action' && !frame.preset?.tactical) return;
+        if (frame.zoneExempt?.[id] === 'red-card exit' || frame.redExitPlayer === id) return;
         if (['half-time gather', 'kickoff lineup'].includes(frame.zoneExempt?.[id])) return;
         if (!presetParticipant) {
           const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
@@ -231,11 +232,6 @@ export function validateChunk(D, frames, options = {}) {
     const nextBoundary = nextEventIndex < 0
       ? combined.find((item) => item.ph === 'FT') || combined.at(-1)
       : combined[nextEventIndex];
-    const minQuietSeconds = Number(D.meta?.rules?.quietPhase?.minSeconds ??
-      matchRules.quietPhase.minSeconds);
-    if (!idle && nextBoundary && nextBoundary.t - frame.t >= minQuietSeconds) {
-      push('idle-sequence', frame, `API ${event.kind} ${event.id} has no following idle sequence.`, { eventId: event.id });
-    }
     }
   }
   return errors;

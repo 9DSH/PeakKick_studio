@@ -158,11 +158,11 @@ assert.equal(project.kfs.filter((frame) => frame.half === 1 && frame.comment.typ
   'first-half opening contains completed passes');
 assert.equal(project.kfs.filter((frame) => frame.half === 2 && frame.comment.type === 'pass').length >= 6, true,
   'second-half opening and goal build-up contain completed passes');
-assert.ok(project.kfs.some((frame, index) => frame.idle && index > 0 &&
+assert.ok(project.kfs.some((frame, index) => frame.momentType === 'quiet' && index > 0 &&
   frame.A.some((point, player) =>
     Math.hypot(point[0] - project.kfs[index - 1].A[player][0],
       point[1] - project.kfs[index - 1].A[player][1]) > 0.05
-  )), 'players continue moving through generated idle-time keyframes');
+  )), 'players continue moving through generated quiet-pass keyframes');
 const substitutionFrame = project.kfs.find((frame) => frame.evId === 's1');
 assert.equal(substitutionFrame.subs[0].i, 'A11');
 assert.ok(substitutionFrame.A[11][1] >= 0, 'API substitute enters the field at the API substitution frame');
@@ -191,7 +191,7 @@ const trailTimeline = {
 assert.equal(shouldShowGoalTrail(trailTimeline, 0.5), true, 'goal trail remains visible before the ball crosses the goal line');
 assert.equal(shouldShowGoalTrail(trailTimeline, 1.9), false, 'goal trail switches off after the ball crosses the goal line');
 assert.equal(project.kfs.at(-1).ph, 'FT');
-assert.ok(project.kfs.at(-1).t > 60, 'uncapped match timelines extend beyond 60 seconds');
+assert.ok(project.kfs.at(-1).t < 60, 'sequential timeline stays compact without minute-based replay length');
 assert.equal(project.meta.replayLimit.enabled, false, 'the replay cap is disabled by default');
 assert.equal(project.directorScripts.source, 'ai');
 assert.ok(project.validationReport.length === 0,

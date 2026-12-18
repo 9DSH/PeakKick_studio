@@ -5,9 +5,16 @@ const freezeDeep = (value) => {
 };
 
 export const matchRules = {
-  rulesVersion: 1,
+  rulesVersion: 2,
   tailSeconds: 1.2,
   overlays: {
+    popup: {
+      minSeconds: 1,
+      logoIn: 0.18,
+      logoHold: 0.22,
+      contentIn: 0.28,
+      exit: 0.32
+    },
     notifications: {
       enabled: true, duration: 2.5, width: 720, height: 100, y: 298,
       accent: { substitution: '#22d3ee', yellow: '#f5c542', red: '#ff4d4d' },
@@ -15,12 +22,12 @@ export const matchRules = {
       fields: { avatar: true, name: true, number: true, minute: true }
     },
     summary: {
-      enabled: true, seconds: 4, blur: 18, panelSize: 0.78, logoSize: 220
+      enabled: true, seconds: 1, blur: 18, panelSize: 0.78, logoSize: 220
     },
     goalPopup: {
       enabled: true, delay: 1, duration: 2, cardSize: 1, x: 540, y: 960, logoSize: 220
     },
-    channelLogo: '/logo.png'
+    channelLogo: '/PeakKick_logo.png'
   },
   replayLimit: { enabled: false, seconds: 60 }, // Optional cap; disabled means retain every moment.
   goals: {
@@ -42,7 +49,13 @@ export const matchRules = {
     cameraMargin: 2.5
   },
   timeline: {
-    secondsPerMatchMinute: 1, // Stable match-clock mapping keeps full replays independent of the optional cap.
+    maxKeyframeGapSeconds: 1, // Target and hard maximum gap between match keyframes.
+    quietPassGapSeconds: 0.8,
+    quietPassesMin: 2,
+    quietPassesMax: 5,
+    // Presentation-only exceptions: HT hold, FT frame, and popup/summary holds.
+    allowedGapExceptions: ['HT hold frame', 'FT frame', 'held presentation holds'],
+    secondsPerMatchMinute: 1, // Removed from timeline placement; retained only as a compatibility value.
     halfTimeBreakSeconds: 0.5, // Small separation between the half-time marker and second-half kickoff.
     betweenMomentsSeconds: 0.05, // Preserved transition when selected moments are compacted.
     replayTailSeconds: 1.2 // Playback tail after full time; also reserved by the 60-second limit.
@@ -52,14 +65,14 @@ export const matchRules = {
   reaction: { enterRadius: 6, exitRadius: 10, delaySeconds: 0.35 }, // Defenders engage, release with hysteresis, then wait before pressing.
   leash: { CB: 12, FB: 18, WB: 22, DM: 16, CM: 20, WM: 22, AM: 22, W: 24, SS: 20, ST: 20, GK: 6 }, // Maximum role-specific distance from the shifting home anchor.
   defending: { pressers: 1, coverers: 1, lineGap: 12, compactness: 0.35, coverOffset: 5, coverDepth: 4 }, // Commit counts, defensive-line shape, and cover position offsets.
-  attacking: { supportRunners: 2, passChoice: 'bestOpen', passWeights: { forwardProgress: 0.5, openSpace: 0.35, laneClearance: 0.15 }, openSpaceCap: 20, laneClearanceCap: 10, pressureDistance: 3, dribbleSpeed: 5, supportDepth: 8, supportDepthRatio: 0.35, supportLaneOffset: 2 }, // Pass scoring, pressure, carry speed, runner depth, and lane spacing.
+  attacking: { supportRunners: 2, passChoice: 'bestOpen', maxHoldSeconds: 3, forcedPassTarget: 'closest', forcedPassMinDistance: 4, passWeights: { forwardProgress: 0.5, openSpace: 0.35, laneClearance: 0.15 }, openSpaceCap: 20, laneClearanceCap: 10, pressureDistance: 3, dribbleSpeed: 5, supportDepth: 8, supportDepthRatio: 0.35, supportLaneOffset: 2 }, // Pass scoring, pressure, carry speed, runner depth, and lane spacing.
   goalkeeper: { lineRatio: 0.08 }, // Keeper's depth along the ball-to-goal line as a fraction of ball depth.
   idle: { radius: 1.5, periodSeconds: 3 }, // Small deterministic movement around a player's home anchor.
   speed: { outfield: 8, goalkeeper: 5, acceleration: 4 }, // Maximum speeds and acceleration in metres per second.
   spacing: { minDistance: 1.5 }, // Minimum separation maintained between active players.
-  ball: { passSpeed: 18, shotSpeed: 28 }, // Flight speeds for passes and shots in metres per second.
+  ball: { passSpeed: 18, shotSpeed: 28, freeBallMaxSeconds: 1.5 }, // Flight speeds and free-ball continuity limits.
   playback: { sampleRate: 30 }, // Samples per second for interpolated replay tracks.
-  quietPhase: { minSeconds: 6, maxSeconds: 12 }, // Target duration range for generated quiet phases.
+  quietPhase: { minSeconds: 0, maxSeconds: 1 }, // Deprecated idle window bounds; quiet moments use timeline pass gaps.
   offside: { enabled: true, depthTolerance: 2 }, // Keep support runs behind the ball and second-last defender.
   roleOverrides: { // Optional role-specific replacements for reaction, speed, and idle settings.
     reaction: {},
@@ -97,6 +110,12 @@ export function validateMatchRules(rules = matchRules) {
   nonNegative('timeline.halfTimeBreakSeconds', rules.timeline?.halfTimeBreakSeconds);
   nonNegative('timeline.betweenMomentsSeconds', rules.timeline?.betweenMomentsSeconds);
   nonNegative('timeline.replayTailSeconds', rules.timeline?.replayTailSeconds);
+  nonNegative('timeline.maxKeyframeGapSeconds', rules.timeline?.maxKeyframeGapSeconds);
+  nonNegative('timeline.quietPassGapSeconds', rules.timeline?.quietPassGapSeconds);
+  if (!Number.isInteger(rules.timeline?.quietPassesMin) || rules.timeline.quietPassesMin < 1 ||
+      !Number.isInteger(rules.timeline?.quietPassesMax) || rules.timeline.quietPassesMax < rules.timeline.quietPassesMin) {
+    errors.push('timeline quiet pass bounds must be ordered positive integers');
+  }
   if (!Number.isFinite(rules.timeline?.secondsPerMatchMinute) ||
       rules.timeline.secondsPerMatchMinute <= 0) {
     errors.push('timeline.secondsPerMatchMinute must be a positive number');
@@ -117,11 +136,14 @@ export function validateMatchRules(rules = matchRules) {
   nonNegative('spacing.minDistance', rules.spacing?.minDistance);
   nonNegative('ball.passSpeed', rules.ball?.passSpeed);
   nonNegative('ball.shotSpeed', rules.ball?.shotSpeed);
+  nonNegative('ball.freeBallMaxSeconds', rules.ball?.freeBallMaxSeconds);
   if (!Number.isInteger(rules.playback?.sampleRate) || rules.playback.sampleRate <= 0) {
     errors.push('playback.sampleRate must be a positive integer');
   }
   nonNegative('attacking.pressureDistance', rules.attacking?.pressureDistance);
   nonNegative('attacking.dribbleSpeed', rules.attacking?.dribbleSpeed);
+  nonNegative('attacking.maxHoldSeconds', rules.attacking?.maxHoldSeconds);
+  nonNegative('attacking.forcedPassMinDistance', rules.attacking?.forcedPassMinDistance);
   nonNegative('defending.lineGap', rules.defending?.lineGap);
   nonNegative('defending.compactness', rules.defending?.compactness);
   nonNegative('defending.coverOffset', rules.defending?.coverOffset);

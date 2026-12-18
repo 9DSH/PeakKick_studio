@@ -116,6 +116,13 @@ export function setEvents(D, kind, on) {
         const P=D.teams[T].players;P[oi].leave=kf.id;P[ni].join=kf.id;kf.subs.push({o:T+oi,i:T+ni,k:T});
       });
       kf.actor=kf.subs[0].i;kf.comment={type:'sub',text:e.text};
+      const team = kf.subs[0].k;
+      kf.hold = (D.teams[team]?.players || [])
+        .map((_, index) => `${team}${index}`)
+        .find((id) => !kf.hidden?.includes(id) && id !== kf.subs[0].o);
+      kf.subDuration = 1;
+      kf.movements[kf.subs[0].o].duration = 1;
+      kf.movements[kf.subs[0].i].duration = 1;
     } else {
       const team = e.team || e.k;
       const playerId = e.player || (team && e.i != null ? `${team}${e.i}` : null);
@@ -126,6 +133,11 @@ export function setEvents(D, kind, on) {
         kf[team][playerIndex] = [34 + ((playerIndex % 5) - 2) * 7, up ? 58 : 47];
       }
       kf.actor = playerId;
+      kf.hold = team
+        ? (D.teams[team]?.players || [])
+          .map((_, index) => `${team}${index}`)
+          .find((id) => id !== playerId && !kf.hidden?.includes(id))
+        : null;
       kf.comment = { type: e.red ? 'red' : 'yellow', text: e.text };
     }
     k.splice(at, 0, kf); for (let j = at + 1; j < k.length; j++) k[j].t = +(k[j].t + dur).toFixed(1); added++;

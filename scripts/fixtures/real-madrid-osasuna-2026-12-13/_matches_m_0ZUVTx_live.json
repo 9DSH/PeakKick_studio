@@ -1,0 +1,25 @@
+{
+  "match_id": "m_0ZUVTx",
+  "status": "finished",
+  "live": false,
+  "clock": null,
+  "score_home": 5,
+  "score_away": 0,
+  "home_team": {
+    "id": "t_4NZcri",
+    "name": "Real Madrid",
+    "image_url": "https://cdn.pitchapi.dev/images/teams/9e7141c583abe50554615387c99815ee3663d1a4f888549679523d2acd7f716c.webp"
+  },
+  "away_team": {
+    "id": "t_0HBI4G",
+    "name": "Osasuna",
+    "image_url": "https://cdn.pitchapi.dev/images/teams/e88a92bcdd0c1c32989fcffab9239e4a411961c9f8de71a0afe80f09b4b7d89b.webp"
+  },
+  "lineups": null,
+  "on_pitch": null,
+  "events": [],
+  "stats": [],
+  "fetched_at": null,
+  "age_seconds": null,
+  "stale": true
+}

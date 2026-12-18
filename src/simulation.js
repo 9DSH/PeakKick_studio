@@ -278,7 +278,7 @@ export function enforceProjectFormations(D, options = {}) {
 
 const RESET_EVENT_KEYS = [
   'goalFor', 'og', 'pen', 'ev', 'evId', 'subs', 'htSubs', 'subAfter',
-  'subDuration', 'isolation', 'outcome', 'preset', 'narrated', 'initial', 'half'
+  'subDuration', 'isolation', 'outcome', 'preset', 'narrated', 'initial'
 ];
 
 export function createEmptyKeyframe(source, teams, id, t) {

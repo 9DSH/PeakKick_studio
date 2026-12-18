@@ -21,6 +21,7 @@ export function buildNotifications(D) {
         swaps.forEach((swap, index) => {
           items.push({
             id: `${event.id || 'sub'}-${index}`,
+            evId: event.id,
             type: 'sub',
             minute, half, duration: D.meta?.overlays?.notifications?.duration || 2.5, visible: true,
             team: swap.k || event.team,
@@ -31,6 +32,7 @@ export function buildNotifications(D) {
       } else if (event.incoming || event.outgoing) {
         items.push({
           id: `${event.id || 'sub'}-0`, type: 'sub', minute, half,
+          evId: event.id, type: 'sub', minute, half,
           duration: D.meta?.overlays?.notifications?.duration || 2.5, visible: true,
           team: event.team, incoming: event.incoming, outgoing: event.outgoing
         });
@@ -39,6 +41,7 @@ export function buildNotifications(D) {
     if (kind === 'Card' || kind === 'card') {
       items.push({
         id: `${event.id || 'card'}-0`,
+        evId: event.id,
         type: event.red ? 'red' : 'yellow',
         minute, half,
         duration: D.meta?.overlays?.notifications?.duration || 2.5,
@@ -53,6 +56,8 @@ export function buildNotifications(D) {
     (frame.htSubs || []).forEach((sub, index) => {
       items.push({
         id: `ht-${frame.id || frame.t}-${index}`,
+        evId: null,
+        frameId: frame.id,
         type: 'sub',
         minute: frame.minute ?? 45,
         half: 2,
@@ -109,6 +114,11 @@ export function drawNotification(ctx, D, item, index, presentationTime) {
   ctx.lineWidth = 4;
   ctx.stroke();
 
+  if (item.text) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(item.text, x + width / 2, y + height / 2);
+  }
   const playerFor = (id) => D.teams?.[id?.[0]]?.players?.[+id?.slice(1)] || {};
   const fields = settings.fields;
   const fontSize = settings.fontSize;
@@ -153,14 +163,20 @@ export function drawNotifications(ctx, D, matchTime) {
   const frames = D.kfs || [];
   items.forEach((item) => {
     if (item.visible === false) return;
-    let frame = frames.find((kf) =>
-      kf.minute != null && Math.abs(Number(kf.minute) - Number(item.minute)) < 0.05 &&
-      (!item.half || kf.sl === (item.half === 1 ? '1H' : '2H') || kf.ph === (item.half === 2 ? 'H2' : null))
-    );
-    if (!frame) frame = frames.find((kf) => kf.minute != null &&
-      kf.minute <= item.minute &&
-      (item.half === 1 ? kf.minute <= 45 : kf.minute >= 45));
+    let frame = item.frameId != null
+      ? frames.find((kf) => kf.id === item.frameId)
+      : item.evId != null
+        ? frames.find((kf) => kf.evId === item.evId)
+        : null;
     if (!frame) return;
-    drawNotification(ctx, D, item, 0, matchTime - frame.t);
+    const override = frame.banner || {};
+    const linked = {
+      ...item,
+      ...override,
+      duration: override.duration ?? item.duration,
+      text: override.text ?? item.text,
+      visible: override.visible ?? item.visible
+    };
+    drawNotification(ctx, D, linked, 0, matchTime - frame.t);
   });
 }

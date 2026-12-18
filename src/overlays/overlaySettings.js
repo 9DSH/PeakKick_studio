@@ -42,7 +42,7 @@ export function normalizeOverlaySettings(meta) {
       enabled: summary.enabled !== false,
       firstHalfEnabled: summary.firstHalfEnabled !== false,
       fullTimeEnabled: summary.fullTimeEnabled !== false,
-      seconds: clamp(summary.seconds, 2, 15, defaults.summary.seconds),
+      seconds: clamp(summary.seconds, defaults.popup?.minSeconds ?? 1, 15, defaults.summary.seconds),
       blur: clamp(summary.blur, 0, 40, defaults.summary.blur),
       panelSize: clamp(summary.panelSize, 0.45, 1, defaults.summary.panelSize),
       logoSize: clamp(summary.logoSize, 80, 360, defaults.summary.logoSize)
@@ -50,7 +50,7 @@ export function normalizeOverlaySettings(meta) {
     goalPopup: {
       enabled: goalPopup.enabled !== false,
       delay: clamp(goalPopup.delay, 0, 6, defaults.goalPopup.delay),
-      duration: clamp(goalPopup.duration, 2, 6, defaults.goalPopup.duration),
+      duration: clamp(goalPopup.duration, defaults.popup?.minSeconds ?? 1, 6, defaults.goalPopup.duration),
       cardSize: clamp(goalPopup.cardSize, 0.5, 1.5, defaults.goalPopup.cardSize),
       x: clamp(goalPopup.x, 0, 1080, defaults.goalPopup.x),
       y: clamp(goalPopup.y, 0, 1920, defaults.goalPopup.y),

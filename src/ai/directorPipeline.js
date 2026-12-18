@@ -31,21 +31,9 @@ export function buildDirectorMoments(D) {
     ['goal', 'card', 'sub'].includes(event.kind) &&
     D.evOn?.[event.kind] !== false && !isHalfTimeSubstitution(event)
   );
-  const secondsPerMinute = matchRules.timeline.secondsPerMatchMinute;
-  const firstHalfEndMinute = Math.max(45, ...events
-    .filter((event) => eventHalf(event) === 1)
-    .map((event) => parseMatchMinute(event.m).elapsed));
-  const halfTimeTime = firstHalfEndMinute * secondsPerMinute;
-  const secondHalfStart = halfTimeTime + matchRules.timeline.halfTimeBreakSeconds;
-  const mapTime = (minute, half) => {
-    const elapsed = parseMatchMinute(minute).elapsed;
-    return half === 1
-      ? elapsed * secondsPerMinute
-      : secondHalfStart + Math.max(0, elapsed - 45) * secondsPerMinute;
-  };
   const moments = [
-    { key: 'opening-1', momentType: 'opening', side: 'A', half: 1, minute: 0, time: 0, passCount: Math.max(3, Number(D.meta?.initialPassCount) || 3), kickoffHolder: kickoffPlayerId(D, 'A') },
-    { key: 'opening-2', momentType: 'opening', side: 'B', half: 2, minute: 45, time: secondHalfStart, passCount: Math.max(3, Number(D.meta?.initialPassCount) || 3), kickoffHolder: kickoffPlayerId(D, 'B') }
+    { key: 'opening-1', momentType: 'opening', side: 'A', half: 1, minute: 0, time: 0, apiOrder: -2, passCount: Math.max(3, Number(D.meta?.initialPassCount) || 3), kickoffHolder: kickoffPlayerId(D, 'A') },
+    { key: 'opening-2', momentType: 'opening', side: 'B', half: 2, minute: 45, time: 0, apiOrder: -1, passCount: Math.max(3, Number(D.meta?.initialPassCount) || 3), kickoffHolder: kickoffPlayerId(D, 'B') }
   ];
 
   events.forEach((event, index) => {
@@ -57,7 +45,7 @@ export function buildDirectorMoments(D) {
         ? event.penalty ? 'penalty' : 'event'
         : event.kind === 'card' ? 'card' : 'substitution',
       side: normalizeSide(event.team || event.k),
-      half, minute, time: mapTime(event.m, half), event, apiFact: true
+      half, minute, time: 0, apiOrder: index, event, apiFact: true
     });
   });
 
@@ -76,11 +64,15 @@ export function buildDirectorMoments(D) {
       moments.push({
         key: `narration-${narration.id ?? index}`,
         momentType: narration.preset === 'kickoff' ? 'kickoff' : 'buildup',
-        side, half, minute, time: mapTime(minute, half), narration, narrated: true
+        side, half, minute, time: 0, apiOrder: events.length + index, narration, narrated: true
       });
     }
   });
-  const ordered = moments.sort((a, b) => a.time - b.time);
+  const ordered = moments.sort((a, b) =>
+    (a.half - b.half) ||
+    (parseMatchMinute(a.minute).elapsed - parseMatchMinute(b.minute).elapsed) ||
+    ((a.apiOrder ?? 999) - (b.apiOrder ?? 999))
+  );
   return ordered;
 }
 
