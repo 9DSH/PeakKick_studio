@@ -162,29 +162,64 @@ export function drawNotification(ctx, D, item, index, presentationTime, edit = f
       outgoing: item.outgoing
     }];
     const visibleSwaps = swaps.slice(0, 4);
-    const stackHeight = Math.min(height - 12, visibleSwaps.length * 32);
+    const stackHeight = Math.min(height - 14, visibleSwaps.length * 34);
     visibleSwaps.forEach((swap, index) => {
       const incoming = playerFor(swap.incoming);
       const outgoing = playerFor(swap.outgoing);
       const lineY = y + (height - stackHeight) / 2 + (index + 0.5) * (stackHeight / swaps.slice(0, 4).length);
-      const avatarRadius = Math.max(12, Math.min(24, (stackHeight / visibleSwaps.length) * 0.42));
-      const leftAvatarX = x + width * 0.25;
-      const rightAvatarX = x + width * 0.75;
+      const avatarRadius = Math.max(16, Math.min(24, (stackHeight / visibleSwaps.length) * 0.42));
+      const leftAvatarX = x + 28 + avatarRadius;
+      const rightAvatarX = x + width - 62 - avatarRadius;
+      const textBaseSize = Math.max(12, Math.min(fontSize, settings.fontSize));
+      const nameBoxLeft = 92;
+      const nameBoxRight = 92;
+      const fitName = (text, maxWidth, weight = 800) => {
+        let textSize = textBaseSize;
+        ctx.font = `${weight} ${textSize}px Verdana, Tahoma, Arial, sans-serif`;
+        while (textSize > 12 && ctx.measureText(text).width > maxWidth) {
+          textSize -= 1;
+          ctx.font = `${weight} ${textSize}px Verdana, Tahoma, Arial, sans-serif`;
+        }
+        let fitted = text;
+        if (ctx.measureText(fitted).width > maxWidth) {
+          while (fitted.length > 1 && ctx.measureText(`${fitted}…`).width > maxWidth) fitted = fitted.slice(0, -1);
+          fitted += '…';
+        }
+        return { text: fitted, size: textSize };
+      };
       if (fields.avatar) {
-        drawAvatar(ctx, incoming, '#3ddc84', leftAvatarX - 70, lineY, avatarRadius);
-        drawAvatar(ctx, outgoing, '#ff5d5d', rightAvatarX + 70, lineY, avatarRadius);
+        drawAvatar(ctx, outgoing, '#ff5d5d', leftAvatarX, lineY, avatarRadius);
+        drawAvatar(ctx, incoming, '#3ddc84', rightAvatarX, lineY, avatarRadius);
       }
       ctx.textAlign = 'left';
       ctx.fillStyle = '#fff';
-      ctx.font = `800 ${Math.max(12, settings.fontSize - 4)}px Verdana, Tahoma, Arial, sans-serif`;
-      ctx.fillText(`${incoming.surname || incoming.name || 'Player'}${fields.number && incoming.n != null ? `  #${incoming.n}` : ''}`,
-        leftAvatarX - 46, lineY);
+      const outgoingName = `${outgoing.surname || outgoing.name || 'Player'}${fields.number && outgoing.n != null ? `  #${outgoing.n}` : ''}`;
+      const outgoingFit = fitName(outgoingName, width * 0.28);
+      ctx.font = `800 ${outgoingFit.size}px Verdana, Tahoma, Arial, sans-serif`;
+      ctx.fillText(outgoingFit.text, x + nameBoxLeft, lineY);
       ctx.textAlign = 'right';
-      ctx.fillText(`${outgoing.surname || outgoing.name || 'Player'}${fields.number && outgoing.n != null ? `  #${outgoing.n}` : ''}`,
-        rightAvatarX + 46, lineY);
+      const incomingName = `${incoming.surname || incoming.name || 'Player'}${fields.number && incoming.n != null ? `  #${incoming.n}` : ''}`;
+      const incomingFit = fitName(incomingName, width * 0.28);
+      ctx.font = `800 ${incomingFit.size}px Verdana, Tahoma, Arial, sans-serif`;
+      ctx.fillText(incomingFit.text, x + width - nameBoxRight, lineY);
+
+      const arrowY = lineY;
+      const arrowCenter = x + width * 0.5;
+      ctx.save();
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#fff';
-      ctx.fillText('→', x + width / 2, lineY);
+      ctx.fillStyle = '#ff5d5d';
+      ctx.beginPath();
+      ctx.moveTo(arrowCenter - 34, arrowY - 7);
+      ctx.lineTo(arrowCenter - 10, arrowY - 7);
+      ctx.lineTo(arrowCenter - 10, arrowY - 15);
+      ctx.lineTo(arrowCenter + 28, arrowY);
+      ctx.lineTo(arrowCenter - 10, arrowY + 15);
+      ctx.lineTo(arrowCenter - 10, arrowY + 7);
+      ctx.lineTo(arrowCenter - 34, arrowY + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      ctx.textAlign = 'center';
     });
   } else {
     const player = playerFor(item.player);
@@ -198,7 +233,7 @@ export function drawNotification(ctx, D, item, index, presentationTime, edit = f
     ctx.textAlign = 'right';
     ctx.fillStyle = accent;
     ctx.fillText(`${minuteLabel(item.minute)}'`, x + width - 22,
-      (item.type === 'yellow' || item.type === 'red') ? y + 18 : y + height - 24);
+      (item.type === 'yellow' || item.type === 'red') ? y + 18 : y + 22);
   }
   if (item.type === 'yellow' || item.type === 'red') {
     const cardWidth = Math.max(12, Math.min(22, width * 0.031));
@@ -216,9 +251,35 @@ export function drawNotification(ctx, D, item, index, presentationTime, edit = f
 export function drawNotifications(ctx, D, matchTime, edit = false, selectedFrame = null) {
   const items = getNotifications(D);
   const frames = D.kfs || [];
+  frames.forEach((frame) => {
+    if (!frame.banner?.type) return;
+    const alreadyLinked = items.some((item) =>
+      (frame.evId != null && item.evId === frame.evId) ||
+      item.swapKey && (frame.htSubs || frame.subs || []).some((sub) =>
+        `${sub.k}:${sub.o}:${sub.i}` === item.swapKey
+      )
+    );
+    if (alreadyLinked) return;
+    items.push({
+      id: `frame-${frame.id || frame.t}`,
+      evId: null,
+      swapKey: null,
+      type: frame.banner.type,
+      minute: frame.banner.minute ?? frame.minute ?? 0,
+      duration: frame.banner.duration ?? D.meta?.overlays?.notifications?.duration ?? 2.5,
+      visible: frame.banner.visible !== false,
+      text: frame.banner.text,
+      team: frame.banner.team,
+      player: frame.banner.player,
+      incoming: frame.banner.incoming,
+      outgoing: frame.banner.outgoing,
+      swaps: frame.banner.swaps,
+      frame
+    });
+  });
   items.forEach((item) => {
     if (item.visible === false) return;
-    let frame = item.evId != null
+    let frame = item.frame || (item.evId != null
       ? frames.find((kf) => kf.evId === item.evId)
       : item.swapKey
         ? frames.find((kf) =>
@@ -227,7 +288,7 @@ export function drawNotifications(ctx, D, matchTime, edit = false, selectedFrame
           ) || (kf.subs || []).some((sub) =>
             `${sub.k}:${sub.o}:${sub.i}` === item.swapKey
           ))
-        : null;
+        : null);
     if (!frame) return;
     const override = frame.banner || {};
     const linked = {

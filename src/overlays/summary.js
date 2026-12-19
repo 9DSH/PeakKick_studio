@@ -1,5 +1,6 @@
 import { loadLogo } from './logo.js';
 import matchRules from '../rules/matchRules.js';
+import { badge } from '../engine.js';
 
 // PitchAPI key/title matching for the fixed summary card.
 const SUMMARY_STAT_ROWS = [
@@ -55,6 +56,23 @@ export function periodStats(D, period) {
   });
 }
 
+export function getSummaryLayout(D, period, panelSize = 0.78, statsOverride = null) {
+  const stats = Array.isArray(statsOverride) ? statsOverride : periodStats(D, period);
+  const rowHeight = 68;
+  const padding = 36;
+  const headerHeight = 220;
+  const panelH = headerHeight + (stats.length * rowHeight) + padding;
+  const panelW = 1080 * panelSize;
+  return {
+    panelW,
+    panelH,
+    x: (1080 - panelW) / 2,
+    y: (1920 - panelH) / 2,
+    rowHeight,
+    stats
+  };
+}
+
 export function drawSummary(ctx, D, hold, holdProgress) {
   const settings = D.meta?.overlays?.summary || {};
   if (settings.enabled === false) return;
@@ -78,10 +96,8 @@ export function drawSummary(ctx, D, hold, holdProgress) {
   }
 
   const size = settings.panelSize || 0.78;
-  const panelW = 1080 * size;
-  const panelH = 1320;
-  const x = (1080 - panelW) / 2;
-  const y = 330;
+  const layout = getSummaryLayout(D, period, size);
+  const { panelW, panelH, x, y, rowHeight: rowH, stats } = layout;
   ctx.fillStyle = 'rgba(11,21,26,.97)';
   ctx.beginPath();
   ctx.roundRect(x, y, panelW, panelH, 36);
@@ -93,17 +109,37 @@ export function drawSummary(ctx, D, hold, holdProgress) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#fff';
-  ctx.font = '800 32px Verdana, Tahoma, Arial, sans-serif';
-  ctx.fillText(period === 'h1' ? 'HALF-TIME' : 'FULL-TIME', 540, y + 55);
-  ctx.font = '800 58px Verdana, Tahoma, Arial, sans-serif';
-  ctx.fillText(`${D.kfs.find((frame) => frame.ph === (period === 'h1' ? 'HT' : 'FT'))?.score?.[0] ?? 0}  :  ${D.kfs.find((frame) => frame.ph === (period === 'h1' ? 'HT' : 'FT'))?.score?.[1] ?? 0}`, 540, y + 135);
 
-  const stats = periodStats(D, period);
-  const usable = 1120;
-  const rowH = usable / Math.max(1, stats.length);
+  badge(ctx, D.teams.A, x + panelW * 0.18, y + 112, Math.min(120, panelW * 0.18));
+  badge(ctx, D.teams.B, x + panelW * 0.82, y + 112, Math.min(120, panelW * 0.18));
+
+  const fitTeamName = (team, maxWidth) => {
+    const name = team?.name || (team === D.teams.A ? 'HOME' : 'AWAY');
+    let textSize = 24;
+    ctx.font = `800 ${textSize}px Verdana, Tahoma, Arial, sans-serif`;
+    while (textSize > 14 && ctx.measureText(name).width > maxWidth) {
+      textSize -= 1;
+      ctx.font = `800 ${textSize}px Verdana, Tahoma, Arial, sans-serif`;
+    }
+    let fitted = name;
+    if (ctx.measureText(fitted).width > maxWidth) {
+      while (fitted.length > 1 && ctx.measureText(`${fitted}…`).width > maxWidth) fitted = fitted.slice(0, -1);
+      fitted += '…';
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(fitted, team === D.teams.A ? x + panelW * 0.18 : x + panelW * 0.82, y + 190);
+  };
+  fitTeamName(D.teams.A, panelW * 0.26);
+  fitTeamName(D.teams.B, panelW * 0.26);
+
+  ctx.font = '800 32px Verdana, Tahoma, Arial, sans-serif';
+  ctx.fillText(period === 'h1' ? 'HALF-TIME' : 'FULL-TIME', 540, y + 48);
+  ctx.font = '800 58px Verdana, Tahoma, Arial, sans-serif';
+  ctx.fillText(`${D.kfs.find((frame) => frame.ph === (period === 'h1' ? 'HT' : 'FT'))?.score?.[0] ?? 0}  :  ${D.kfs.find((frame) => frame.ph === (period === 'h1' ? 'HT' : 'FT'))?.score?.[1] ?? 0}`, 540, y + 112);
 
   stats.forEach((row, index) => {
-    const yy = y + 210 + index * rowH;
+    const yy = y + 220 + index * rowH;
     ctx.fillStyle = '#eaf2f4';
     ctx.font = '700 22px Verdana, Tahoma, Arial, sans-serif';
     ctx.textAlign = 'center';

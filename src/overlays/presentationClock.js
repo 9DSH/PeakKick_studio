@@ -26,24 +26,33 @@ export function buildPresentationHolds(D) {
   if (settings?.goalPopup?.enabled !== false) {
     const goalKeys = new Set();
     frames.forEach((frame) => {
+      const manualPopup = frame.popup?.enabled === true && frame.popup?.kind === 'goal';
       if (frame.popup?.enabled === false) return;
-      const goal = (frame.goalFor || frame.comment?.type === 'goal' || frame.ev === 'goal') &&
+      const automaticGoal = (frame.goalFor || frame.comment?.type === 'goal' || frame.ev === 'goal') &&
         frame.outcome !== 'missed' && frame.outcome !== 'saved' &&
         frame.outcome !== 'post';
-      if (!goal) return;
+      if (!manualPopup && !automaticGoal) return;
       if (frame.reset || frame.empty) return;
-      if (!frame.apiFact && !frame.momentId && !frame.preset?.group) return;
-      const key = frame.evId
-        ? `ev:${frame.evId}`
-        : frame.momentId
-          ? `moment:${frame.momentId}`
-          : frame.preset?.group
-            ? `group:${frame.preset.group}`
-            : frame.goalFor
-              ? `goal:${frame.goalFor}:${frame.minute}`
-              : `frame:${frame.id}`;
+      const relatedApiGoal = frame.evId
+        ? frames.find((candidate) => candidate.evId === frame.evId)
+        : frame.goalFor
+          ? frames.find((candidate) => candidate.evId && candidate.goalFor === frame.goalFor &&
+              Math.abs((candidate.t || 0) - (frame.t || 0)) <= 5)
+          : null;
+      const key = manualPopup
+        ? `frame:${frame.id}`
+        : frame.evId
+          ? `ev:${frame.evId}`
+          : relatedApiGoal?.evId
+            ? `ev:${relatedApiGoal.evId}`
+            : frame.momentId
+              ? `moment:${frame.momentId}`
+              : frame.preset?.group
+                ? `group:${frame.preset.group}`
+                : frame.goalFor
+                  ? `goal:${frame.goalFor}:${frame.minute ?? frame.t}`
+                  : `frame:${frame.id}`;
       if (goalKeys.has(key)) return;
-      if (!frame.apiFact && !frame.goalFor) return;
       goalKeys.add(key);
       const duration = frame.popup?.duration != null
         ? Math.max(matchRules.overlays.popup.minSeconds, Math.min(6, Number(frame.popup.duration)))

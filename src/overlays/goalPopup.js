@@ -28,7 +28,9 @@ function shotDistance(D, event, frame, scorerId) {
 
 export function buildGoalPopupData(D, frame) {
   const event = (D.events || []).find((item) => item.id === frame?.evId) || null;
-  const scorerId = frame?.scorer || event?.scorer || event?.player || frame?.actor || null;
+  const scorerId = frame?.popup?.scorer != null
+    ? frame.popup.scorer
+    : frame?.scorer || event?.scorer || event?.player || frame?.actor || null;
   const scorerTeam = scorerId?.[0] || frame?.goalFor || 'A';
   const player = D.teams?.[scorerTeam]?.players?.[Number(scorerId?.slice(1))] || {};
   const isPenaltyOrOwnGoal = !!event?.penalty || !!event?.ownGoal || !!frame?.pen ||
@@ -40,17 +42,26 @@ export function buildGoalPopupData(D, frame) {
       : (frame?.assister ?? event?.assister ?? null);
   const assisterTeam = assisterId?.[0] || frame?.goalFor || 'A';
   const assister = D.teams?.[assisterTeam]?.players?.[Number(assisterId?.slice(1))] || null;
-  const minute = event?.m ?? frame?.minute ?? null;
+  const minute = frame?.popup && Object.prototype.hasOwnProperty.call(frame.popup, 'minute')
+    ? frame.popup.minute
+    : event?.m ?? frame?.minute ?? null;
   const minuteAdded = typeof minute === 'string' && minute.includes('+')
     ? Number(String(minute).split('+')[1]) || null
     : null;
-  const score = Array.isArray(frame?.score) ? frame.score
-    : Array.isArray(event?.score) ? event.score : null;
-  const xg = frame?.xg ?? event?.xg ?? null;
+  const score = Array.isArray(frame?.popup?.score) ? frame.popup.score
+    : Array.isArray(frame?.score) ? frame.score
+      : Array.isArray(event?.score) ? event.score : null;
+  const xg = frame?.popup && Object.prototype.hasOwnProperty.call(frame.popup, 'xg')
+    ? frame.popup.xg
+    : frame?.xg ?? event?.xg ?? null;
   const stats = [];
+  const scoreValue = frame?.popup && Object.prototype.hasOwnProperty.call(frame.popup, 'score')
+    ? `${frame.popup.score?.[0] ?? 0}–${frame.popup.score?.[1] ?? 0}`
+    : score ? `${score[0]}–${score[1]}` : '–';
+  stats.push({ label: 'Score', value: scoreValue });
   if (minute != null) stats.push({ label: 'Minute', value: minuteAdded
     ? `${String(minute).replace('+', '+')}'` : `${String(minute)}'` });
-  if (score) stats.push({ label: 'Score', value: `${score[0]} : ${score[1]}` });
+ 
   if (xg != null || D?.match?.shotsAvailable) stats.push({
     label: 'xG',
     value: xg == null ? '–' : Number(xg).toFixed(2)
@@ -72,6 +83,11 @@ export function buildGoalPopupData(D, frame) {
       ? (assister.surname || assister.name || `#${assister.n || ''}`)
       : '–'
   });
+  if (Array.isArray(frame?.popup?.extraStats)) {
+    frame.popup.extraStats.forEach((row) => {
+      if (row?.label != null) stats.push({ label: String(row.label), value: row.value ?? '–' });
+    });
+  }
   return { player, scorerTeam, accent: D.teams?.[scorerTeam]?.color || '#f5c542',
     stats };
 }

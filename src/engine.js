@@ -292,27 +292,6 @@ export const renderBallPosition = (v, q) => {
   return px.every(Number.isFinite) ? [x, y] : [34, 52.5];
 };
 
-export function isBallInsideGoal(team, sw, ball) {
-  return Array.isArray(ball) && depthOf(team, ball, sw) > 105;
-}
-
-export function shouldShowGoalTrail(D, t) {
-  for (let goalIndex = 1; goalIndex < D.kfs.length; goalIndex++) {
-    const goal = D.kfs[goalIndex];
-    if (!goal.goalFor || goal.comment?.type !== 'goal' || t >= goal.t) continue;
-
-    let startTime = D.kfs[goalIndex - 1].t;
-    for (let shotIndex = goalIndex - 1; shotIndex > 0; shotIndex--) {
-      if (!D.kfs[shotIndex].shot && D.kfs[shotIndex].comment?.type !== 'shot') continue;
-      startTime = D.kfs[shotIndex - 1].t;
-      break;
-    }
-    if (t < startTime) continue;
-    return !isBallInsideGoal(goal.goalFor, frameSw(goal), pos(D, 'ball', t));
-  }
-  return false;
-}
-
 export const mustShowNames = (D, frame) => frame.field === 'full' &&
   (D.kfs[0] === frame || frame.initial || frame.half === 2 || frame.ph === 'H2');
 
@@ -427,9 +406,8 @@ export function normalize(n) {
       'preset', 'movements', 'ballMovement', 'manual', 'generated', 'isolation', 'hidden', 'visiblePlayers', 'spotlights'].forEach((x) => {
       if (f[x] === undefined) delete g[x];
     });
-    ['showNames', 'showBallTrail'].forEach((x) => {
-      if (f[x] === undefined) delete g[x];
-    });
+    if (f.showNames === undefined) delete g.showNames;
+    delete g.showBallTrail;
 
     ['A', 'B'].forEach((k) => {
       const N = n.teams[k].players.length;
@@ -966,7 +944,7 @@ function teamLines(ctx, value) {
   return lines;
 }
 
-function badge(ctx, T, cx, cy, size = 100) {
+export function badge(ctx, T, cx, cy, size = 100) {
   const im = img(T.badge);
 
   if (im) {
@@ -1279,7 +1257,7 @@ function subFx(ctx, D, v, t, edit, sel) {
 
 }
 
-export function draw(ctx, D, t, edit, sel, se, previousRun = null) {
+export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {}) {
   const cur = D.kfs[sel];
   const s0 = edit ? cur : stAt(D, t);
   const substitutionFrame = !!(s0.subs?.length || s0.htSubs?.length || s0.isolation === 'substitution');
@@ -1420,35 +1398,6 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null) {
     ctx.globalAlpha = 1;
   }
 
-  const scoredGoalReached = s0.goalFor && isBallInsideGoal(s0.goalFor, frameSw(s0), pos(D, 'ball', t));
-  const showBallTrail = shouldShowGoalTrail(D, t) ||
-    ((s0.comment?.type === 'goal' || !!s0.showBallTrail) && !scoredGoalReached);
-  if (!edit && showBallTrail) {
-    ctx.strokeStyle = '#f5c542';
-    ctx.lineCap = 'round';
-    const trail = [];
-    for (let s = 18; s >= 0; s--) {
-      const world = pos(D, 'ball', Math.max(0, t - s * .05));
-      if (!insideBallWorldLimits(v, world)) {
-        trail.push(null);
-        continue;
-      }
-      const visibleWorld = renderBallPosition(v, world);
-      trail.push({ world: visibleWorld, screen: proj(v, visibleWorld) });
-    }
-    for (let i = 1; i < trail.length; i++) {
-      if (!trail[i - 1] || !trail[i]) continue;
-      const point = trail[i].world, scale = depthScale(v, point);
-      ctx.lineWidth = 7 * scale;
-      ctx.setLineDash([18 * scale, 14 * scale]);
-      ctx.beginPath();
-      ctx.moveTo(trail[i - 1].screen[0], trail[i - 1].screen[1]);
-      ctx.lineTo(trail[i].screen[0], trail[i].screen[1]);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-  }
-
   const P = (k, T) => T.players.forEach((p, i) => {
     const id = k + i;
 
@@ -1523,7 +1472,7 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null) {
   ctx.restore();
   }
 
-  ui(ctx, D, t, edit, sel);
+  if (!options.hideScoreboard) ui(ctx, D, t, edit, sel);
 
   if (edit) {
     tx(

@@ -12,7 +12,8 @@ import { normalizeVisualSettings } from './visualEffects.js';
 import { BEHAVIOURS } from './behaviours.js';
 import { validateProject } from './ai/validate.js';
 import { describePlayerRule } from './rules/matchRules.js';
-import { buildNotifications, getNotifications } from './overlays/notifications.js';
+import { buildNotifications } from './overlays/notifications.js';
+import { matchTimeToPresentationTime } from './overlays/presentationClock.js';
 // Resize an uploaded photo to max 256px and return a small data URL.
 const readPhoto = (file, png) => new Promise((res) => {
   const im = new Image(), u = URL.createObjectURL(file);
@@ -36,11 +37,6 @@ function PhotoControls({ obj, onChange }) {
 }
 
 const STATS = [['poss', 'Possession %'], ['sot', 'Shots on target'], ['xg', 'xG']];
-const parseMinute = (text) => {
-  const match = String(text).trim().match(/^(\d+)(?:\+(\d+))?$/);
-  if (!match) return null;
-  return match[2] ? +match[1] + +match[2] : +match[1];
-};
 const AI_GENERATION_STEPS = [
   ['preparing', 'Preparing match data'],
   ['match-director', 'Generating action scripts'],
@@ -172,7 +168,7 @@ function RulesPanel({ D, upd, selectedId, frameIndex, onSelectKeyframe, onOpenKe
   </>;
 }
 
-export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange, onPlaceSpotlight }) {
+export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange, onPlaceSpotlight, onPreviewPopup, onPreviewBanner }) {
   const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [importSub, setImportSub] = useState('match'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
   const [openingSide, setOpeningSide] = useState('A');
@@ -558,48 +554,6 @@ Return this shape (add your described narration events):
         </Section>
       </>}
       {tab === 'pr' && <>
-        {(kf.goalFor || (D.events || []).find((event) => event.id === kf.evId)?.kind === 'goal') && (() => {
-          const event = (D.events || []).find((item) => item.id === kf.evId) || {};
-          const scoringTeam = kf.goalFor || event.team || kf.scorer?.[0] || kf.actor?.[0] || 'A';
-          const isPenaltyOrOwnGoal = !!kf.pen || !!event.penalty || !!event.ownGoal ||
-            /penalty|own goal/i.test(`${event.detail || ''} ${event.outcome || ''}`);
-          const activePlayers = D.teams[scoringTeam]?.players
-            ?.map((player, index) => ({ player, id: `${scoringTeam}${index}` }))
-            ?.filter(({ id }) => isVisibleAt(D, id, kf.t, kf)) || [];
-          return (
-            <Section title="Goal pop-up stats">
-              <div className="f">
-                <label>Distance (m)
-                  <input type="number" min="0" step="1" value={kf.popup?.distance ?? ''}
-                    onChange={(event) => K((frame) => {
-                      frame.popup = { ...(frame.popup || {}) };
-                      frame.popup.distance = event.target.value === '' ? null : Math.max(0, +event.target.value);
-                    })} />
-                </label>
-                <label>Assist by
-                  <select value={isPenaltyOrOwnGoal ? '' : (kf.popup?.assist ?? kf.assister ?? event.assister ?? '')}
-                    disabled={isPenaltyOrOwnGoal}
-                    onChange={(event) => K((frame) => {
-                      frame.popup = { ...(frame.popup || {}) };
-                      frame.popup.assist = event.target.value || null;
-                    })}>
-                    <option value="">None</option>
-                    {activePlayers.map(({ player, id }) =>
-                      <option key={id} value={id}>#{player.n || id.slice(1)} {player.surname || player.name || 'Player'}</option>
-                    )}
-                  </select>
-                </label>
-              </div>
-              <div className="r">
-                <button onClick={() => K((frame) => {
-                  frame.popup = { ...(frame.popup || {}) };
-                  delete frame.popup.distance;
-                  delete frame.popup.assist;
-                })}>Reset to automatic</button>
-              </div>
-            </Section>
-          );
-        })()}
         <Section title="Insert an opening passing sequence">
           <label>Possession team
             <select value={openingSide} onChange={(event) => {
@@ -751,22 +705,87 @@ Return this shape (add your described narration events):
               </select>
             </label>
           )}
-          <label className="hint toggle-row">
-            <input type="checkbox" checked={kf.comment?.type === 'goal' || !!kf.showBallTrail} disabled={kf.comment?.type === 'goal'}
-              onChange={(e)=>K(f=>{f.showBallTrail=e.target.checked;f.manual.modified=true})}/>
-            Show ball trail{kf.comment?.type === 'goal' ? ' (automatic for scored goals)' : ''}
-          </label>
         </Section>
         <Section title="Event"><label className="hint">Type<select value={kf.comment?.type||'info'} onChange={(e)=>K(f=>{f.comment={...f.comment,type:e.target.value};f.manual.modified=true})}>{EVENT_TYPES.map(t=> <option key={t}>{t}</option>)}</select></label><label className="hint">Description<textarea className="cm" value={kf.comment?.text||''} onChange={(e)=>K(f=>{f.comment={...f.comment,text:e.target.value};f.manual.modified=true})}/></label><label className="hint">Player involved<select value={kf.actor||''} onChange={(e)=>K(f=>{f.actor=e.target.value||null;f.manual.modified=true})}><option value="">None</option>{['A','B'].flatMap(k=>D.teams[k].players.map((p,i)=> <option key={k+i} value={k+i}>{D.teams[k].name} #{p.n} {p.name}</option>))}</select></label></Section>
-        <Section title="Banner">
-          <label className="hint toggle-row"><input type="checkbox" checked={kf.banner?.visible!==false} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),visible:e.target.checked};f.manual.modified=true})}/>Visible</label>
-          <label className="hint">Text override<input value={kf.banner?.text||''} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),text:e.target.value};f.manual.modified=true})}/></label>
-          <label className="hint">Duration (s)<input type="number" min="1" max="8" step="0.1" value={kf.banner?.duration||2.5} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),duration:+e.target.value};f.manual.modified=true})}/></label>
-        </Section>
         <Section title="Centre pop-up">
-          <label className="hint toggle-row"><input type="checkbox" checked={kf.popup?.enabled!==false} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),enabled:e.target.checked};f.manual.modified=true})}/>Enabled</label>
-          <label className="hint">Kind<select value={kf.popup?.kind|| (kf.goalFor?'goal':kf.ph==='HT'?'HT summary':kf.ph==='FT'?'FT summary':'none')} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),kind:e.target.value};f.manual.modified=true})}><option value="none">None</option><option value="goal">Goal</option><option value="HT summary">HT summary</option><option value="FT summary">FT summary</option></select></label>
-          <label className="hint">Duration (s)<input type="number" min="1" max="6" step="0.1" value={kf.popup?.duration||2} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),duration:+e.target.value};f.manual.modified=true})}/></label>
+          <small className="hint">Editing keyframe {sel + 1}</small>
+          <div className="r">
+            <button className="pri" onClick={()=>K(f=>{
+              f.popup={...(f.popup||{}),enabled:true,kind:'goal'};
+            })}>Add pop-up</button>
+            <button className="dng" onClick={()=>K(f=>{
+              const apiGoal=!!f.goalFor || f.comment?.type==='goal' || f.ev==='goal';
+              if(apiGoal) f.popup={...(f.popup||{}),enabled:false,kind:'goal'};
+              else delete f.popup;
+            })}>Remove pop-up</button>
+          </div>
+          {kf.popup?.enabled !== false && kf.popup && <>
+            <div className="f">
+              <label>Home score<input type="number" min="0" value={kf.popup.score?.[0]??''}
+                onChange={(e)=>K(f=>{f.popup={...(f.popup||{})};f.popup.score=[e.target.value===''?null:Number(e.target.value),f.popup.score?.[1]??null];})}/></label>
+              <label>Away score<input type="number" min="0" value={kf.popup.score?.[1]??''}
+                onChange={(e)=>K(f=>{f.popup={...(f.popup||{})};f.popup.score=[f.popup.score?.[0]??null,e.target.value===''?null:Number(e.target.value)];})}/></label>
+            </div>
+            <div className="r"><button onClick={()=>K(f=>{delete f.popup.score})}>Reset score to automatic</button></div>
+            <label>Minute<input type="number" step="0.1" value={kf.popup.minute??''} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),minute:e.target.value===''?null:+e.target.value};})}/></label>
+            <div className="r"><button onClick={()=>K(f=>{delete f.popup.minute})}>Reset minute to automatic</button></div>
+            <label>xG<input type="number" min="0" step="0.01" value={kf.popup.xg??''} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),xg:e.target.value===''?null:+e.target.value};})}/></label>
+            <div className="r"><button onClick={()=>K(f=>{delete f.popup.xg})}>Reset xG to automatic</button></div>
+            <label>Distance (m)<input type="number" min="0" step="1" value={kf.popup.distance??''} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),distance:e.target.value===''?null:+e.target.value};})}/></label>
+            <div className="r"><button onClick={()=>K(f=>{delete f.popup.distance})}>Reset distance to automatic</button></div>
+            <label>Assist by<select value={kf.popup.assist??''} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),assist:e.target.value||null};})}>
+              <option value="">None</option>
+              {['A','B'].flatMap(team=>D.teams[team].players.map((p,i)=>{const id=`${team}${i}`;return <option key={id} value={id}>#{p.n||i+1} {p.surname||p.name||'Player'} · {D.teams[team].name}</option>}))}
+            </select></label>
+            <div className="r"><button onClick={()=>K(f=>{delete f.popup.assist})}>Reset assist to automatic</button></div>
+            <label>Scorer<select value={kf.popup.scorer??''} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),scorer:e.target.value||null};})}>
+              <option value="">Automatic</option>
+              {['A','B'].flatMap(team=>D.teams[team].players.map((p,i)=>{const id=`${team}${i}`;return <option key={id} value={id}>#{p.n||i+1} {p.surname||p.name||'Player'} · {D.teams[team].name}</option>}))}
+            </select></label>
+            <div className="r"><button onClick={()=>K(f=>{delete f.popup.scorer})}>Reset scorer to automatic</button></div>
+            <div className="f">
+              <label>Duration (s)<input type="number" min="1" max="6" step="0.1" value={kf.popup.duration??''} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),duration:e.target.value===''?null:+e.target.value};})}/></label>
+              <label>Size<input type="number" min=".5" max="1.5" step=".05" value={kf.popup.cardSize??''} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),cardSize:e.target.value===''?null:+e.target.value};})}/></label>
+            </div>
+            <div className="r"><button onClick={()=>K(f=>{delete f.popup.duration;delete f.popup.cardSize})}>Reset duration and size to automatic</button></div>
+            <div className="f">
+              <label>x<input type="number" min="0" max="1080" value={kf.popup.x??''} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),x:e.target.value===''?null:+e.target.value};})}/></label>
+              <label>y<input type="number" min="0" max="1920" value={kf.popup.y??''} onChange={(e)=>K(f=>{f.popup={...(f.popup||{}),y:e.target.value===''?null:+e.target.value};})}/></label>
+            </div>
+            <div className="r"><button onClick={()=>K(f=>{delete f.popup.x;delete f.popup.y})}>Reset position to automatic</button></div>
+            <button onClick={()=>{
+              if(kf.popup.enabled!==true) K(f=>{f.popup={...(f.popup||{}),enabled:true,kind:'goal'}});
+              const hold=(D.kfs||[]).find(f=>f.id===kf.id);
+              onPreviewPopup?.(matchTimeToPresentationTime(D, hold?.t??kf.t));
+            }}>Preview pop-up</button>
+          </>}
+        </Section>
+        <Section title="Notification">
+          <small className="hint">Editing keyframe {sel + 1}</small>
+          <div className="r">
+            <button className="pri" onClick={()=>K(f=>{f.banner={...(f.banner||{}),type:'sub',visible:true,duration:2.5,team:'A',swaps:[{team:'A'}]};})}>Add</button>
+            <button className="dng" onClick={()=>K(f=>{delete f.banner})}>Remove</button>
+          </div>
+          {kf.banner && <>
+            <label>Type<select value={kf.banner.type||'sub'} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),type:e.target.value};})}><option value="sub">Substitution</option><option value="yellow">Yellow card</option><option value="red">Red card</option></select></label>
+            {(kf.banner.type==='yellow'||kf.banner.type==='red') ? <>
+              <label>Team<select value={kf.banner.team||'A'} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),team:e.target.value};})}><option value="A">{D.teams.A.name}</option><option value="B">{D.teams.B.name}</option></select></label>
+              <label>Player<select value={kf.banner.player||''} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),player:e.target.value||null};})}><option value="">Select player</option>{['A','B'].flatMap(team=>D.teams[team].players.map((p,i)=><option key={`${team}${i}`} value={`${team}${i}`}>#{p.n||i+1} {p.surname||p.name||'Player'} · {D.teams[team].name}</option>))}</select></label>
+            </> : <>
+              {(kf.banner.swaps?.length?kf.banner.swaps:[{team:kf.banner.team||'A',incoming:kf.banner.incoming,outgoing:kf.banner.outgoing}]).map((swap,index)=><div className="f" key={index}>
+                <label>Team<select value={swap.team||kf.banner.team||'A'} onChange={(e)=>K(f=>{f.banner={...(f.banner||{})};const swaps=[...(f.banner.swaps?.length?f.banner.swaps:[{team:f.banner.team||'A',incoming:f.banner.incoming,outgoing:f.banner.outgoing}])];swaps[index]={...(swaps[index]||{}),team:e.target.value};f.banner.swaps=swaps.slice(0,4);})}><option value="A">{D.teams.A.name}</option><option value="B">{D.teams.B.name}</option></select></label>
+                <label>Outgoing<select value={swap.outgoing||''} onChange={(e)=>K(f=>{f.banner={...(f.banner||{})};const swaps=[...(f.banner.swaps?.length?f.banner.swaps:[{}])];swaps[index]={...(swaps[index]||{}),outgoing:e.target.value||null};f.banner.swaps=swaps.slice(0,4);})}><option value="">Select player</option>{['A','B'].flatMap(team=>D.teams[team].players.map((p,i)=><option key={`${team}${i}`} value={`${team}${i}`}>#{p.n||i+1} {p.surname||p.name||'Player'}</option>))}</select></label>
+                <label>Incoming<select value={swap.incoming||''} onChange={(e)=>K(f=>{f.banner={...(f.banner||{})};const swaps=[...(f.banner.swaps?.length?f.banner.swaps:[{}])];swaps[index]={...(swaps[index]||{}),incoming:e.target.value||null};f.banner.swaps=swaps.slice(0,4);})}><option value="">Select player</option>{['A','B'].flatMap(team=>D.teams[team].players.map((p,i)=><option key={`${team}${i}`} value={`${team}${i}`}>#{p.n||i+1} {p.surname||p.name||'Player'}</option>))}</select></label>
+              </div>)}
+              <div className="r"><button onClick={()=>K(f=>{f.banner={...(f.banner||{})};const swaps=f.banner.swaps?.length?[...f.banner.swaps]:[{}];if(swaps.length<4){swaps.push({team:swaps[0]?.team||'A'});f.banner.swaps=swaps;}})}>Add swap</button><button onClick={()=>K(f=>{f.banner={...(f.banner||{})};const swaps=[...(f.banner.swaps||[])];swaps.pop();if(swaps.length)f.banner.swaps=swaps;else delete f.banner.swaps;})}>Remove swap</button></div>
+            </>}
+            <div className="f">
+              <label>Minute<input type="number" step="0.1" value={kf.banner.minute??kf.minute??0} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),minute:e.target.value===''?null:+e.target.value};})}/></label>
+              <label>Duration (s)<input type="number" min="1" max="8" step="0.1" value={kf.banner.duration??2.5} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),duration:+e.target.value};})}/></label>
+            </div>
+            <label className="hint toggle-row"><input type="checkbox" checked={kf.banner.visible!==false} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),visible:e.target.checked};})}/>Visible</label>
+            <label>Text override<input value={kf.banner.text||''} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),text:e.target.value||undefined};})}/></label>
+          </>}
         </Section></>}
         {kfSub==='movements'&&<><Section title="Movement inspector"><small className="hint">{kf.generated?'API / generated':'Manual keyframe'}{kf.manual?.modified?' · manually modified':''}</small>{kf.movements?Object.entries(kf.movements).map(([id,m])=>{const p=D.teams[id[0]]?.players[+id.slice(1)];if(!p)return null;const s=movementStats(m.start,m.end,m.duration);return <button className={'mrow '+(se===id?'on':'')} key={id} onClick={()=>setSe(id)}><b>{p.name||`#${p.n}`}</b><small>{id} · {s.distance} m · {s.duration}s · {m.type}</small></button>}):<p className="hint">Movement metadata will appear after editing or playback.</p>}<div className="r"><button onClick={()=>upd(d=>d.kfs.forEach((f,i)=>ensureMovementMeta(f,i?d.kfs[i-1]:null,d)))}>Refresh</button><button onClick={()=>K(f=>{delete f.manual;f.generated={source:'api'}})}>Reset edits</button></div></Section>
           {se && se !== 'ball' && <Section title="Special movements">
@@ -1147,26 +1166,7 @@ Return this shape (add your described narration events):
             <div className="r">
               <button onClick={()=>upd(d=>{d.meta.overlays.notifications.items=buildNotifications(d)})}>Reset to match events</button>
             </div>
-            <div className="mlist">
-              {getNotifications(D).map((item,index)=><label className="mrow" key={item.id}>
-                <b>{item.type === 'sub' ? 'Substitution' : item.type === 'yellow' ? 'Yellow card' : 'Red card'} · {item.half === 1 ? '1st half' : '2nd half'}</b>
-                <div className="f">
-                  <span>Minute</span>
-                  <input value={item.minute < 46 ? String(Math.floor(item.minute)) : `${Math.floor(item.minute)}+${Math.round((item.minute-Math.floor(item.minute))*100)}`} onChange={(e)=>{const v=parseMinute(e.target.value);if(v!=null)upd(d=>{const items=getNotifications(d);items[index]={...items[index],minute:v};d.meta.overlays.notifications.items=items})}}/>
-                  <span>Duration</span>
-                  <input type="number" min="1" max="8" step="0.1" value={item.duration} onChange={(e)=>upd(d=>{const items=getNotifications(d);items[index]={...items[index],duration:+e.target.value};d.meta.overlays.notifications.items=items})}/>
-                  <span>Visible</span>
-                  <input type="checkbox" checked={item.visible!==false} onChange={(e)=>upd(d=>{const items=getNotifications(d);items[index]={...items[index],visible:e.target.checked};d.meta.overlays.notifications.items=items})}/>
-                </div>
-                <div className="r">
-                  <button onClick={()=>{
-                    const nearest=D.kfs.reduce((best,kf,i)=>Math.abs((kf.minute||0)-item.minute)<Math.abs((D.kfs[best].minute||0)-item.minute)?i:best,0);
-                    onSelectKeyframe?.(nearest);
-                  }}>Preview</button>
-                  <button className="dng" onClick={()=>upd(d=>{const items=getNotifications(d);items.splice(index,1);d.meta.overlays.notifications.items=items})}>Delete</button>
-                </div>
-              </label>)}
-            </div>
+            <p className="hint">Add, remove and edit notifications in Keyframe → Moment → Notification. Select a keyframe first.</p>
           </Section>
           <Section title="Notification settings">
             <label className="hint toggle-row"><input type="checkbox" checked={D.meta.overlays.notifications.enabled} onChange={(e)=>upd(d=>{d.meta.overlays.notifications.enabled=e.target.checked})}/>Enabled</label>
@@ -1260,7 +1260,8 @@ Return this shape (add your described narration events):
                   <label className="hint toggle-row"><input type="checkbox" checked={D.meta.overlays.goalPopup.enabled!==false} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.enabled=e.target.checked})}/ >Enabled</label>
                   <label className="sl">Delay<input type="range" min="0" max="6" step=".1" value={D.meta.overlays.goalPopup.delay} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.delay=+e.target.value})}/></label>
                   <label className="sl">Duration<input type="range" min="2" max="6" step=".1" value={D.meta.overlays.goalPopup.duration} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.duration=+e.target.value})}/></label>
-                  <label className="sl">Card size<input type="range" min=".5" max="1.5" step=".05" value={D.meta.overlays.goalPopup.cardSize} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.cardSize=+e.target.value})}/></label>
+<label className="sl">Card size<input type="range" min=".5" max="1.5" step=".05" value={D.meta.overlays.goalPopup.cardSize} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.cardSize=+e.target.value})}/></label>
+<label className="sl">Vertical position<input type="range" min="0" max="1920" value={D.meta.overlays.goalPopup.y} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.y=+e.target.value})}/></label>
                   <label className="sl">Logo size<input type="range" min="80" max="360" value={D.meta.overlays.goalPopup.logoSize} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.logoSize=+e.target.value})}/></label>
                   <button onClick={()=>{const i=D.kfs.findIndex(k=>k.goalFor||k.comment?.type==='goal'||k.ev==='goal');if(i>=0)onSelectKeyframe?.(i)}}>Preview goal</button>
                 </Section>

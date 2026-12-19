@@ -24,20 +24,15 @@ import { supervisorCritique } from '../agents/supervisor.js';
 import { recordLearningRun } from '../agents/learning.js';
 
 export function captureManualGoalPopups(kfs) {
-  return (kfs || []).filter((frame) =>
-    frame.popup && (Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ||
-      Object.prototype.hasOwnProperty.call(frame.popup, 'assist'))
-  ).map((frame) => ({
+  return (kfs || []).filter((frame) => frame.popup || frame.banner).map((frame) => ({
     evId: frame.evId,
     momentId: frame.momentId,
     presetGroup: frame.preset?.group,
     minute: frame.minute,
     goalFor: frame.goalFor,
     scorer: frame.scorer,
-    popup: {
-      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ? { distance: frame.popup.distance } : {}),
-      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'assist') ? { assist: frame.popup.assist } : {})
-    }
+    popup: frame.popup ? structuredClone(frame.popup) : undefined,
+    banner: frame.banner ? structuredClone(frame.banner) : undefined
   }));
 }
 
@@ -49,7 +44,10 @@ export function restoreManualGoalPopups(kfs, savedPopups) {
       (item.presetGroup && item.presetGroup === frame.preset?.group) ||
       (!item.evId && item.minute === frame.minute && item.goalFor === frame.goalFor && item.scorer === frame.scorer)
     );
-    if (saved) frame.popup = { ...(frame.popup || {}), ...saved.popup };
+    if (saved) {
+      if (saved.popup) frame.popup = structuredClone(saved.popup);
+      if (saved.banner) frame.banner = structuredClone(saved.banner);
+    }
   });
   return kfs;
 }
@@ -326,21 +324,7 @@ function finalizeTimeline(project, moments, scripts, options = {}) {
 export async function generateMatch(D, settings = {}, onProgress = () => {}) {
   if (!D?.source) throw new Error('AI generation requires an imported match with saved API source data.');
   if (!D.teams?.A?.players || !D.teams?.B?.players) throw new Error('AI generation requires both team lineups.');
-  const manualGoalPopups = (D.kfs || []).filter((frame) =>
-    frame.popup && (Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ||
-      Object.prototype.hasOwnProperty.call(frame.popup, 'assist'))
-  ).map((frame) => ({
-    evId: frame.evId,
-    momentId: frame.momentId,
-    presetGroup: frame.preset?.group,
-    minute: frame.minute,
-    goalFor: frame.goalFor,
-    scorer: frame.scorer,
-    popup: {
-      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ? { distance: frame.popup.distance } : {}),
-      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'assist') ? { assist: frame.popup.assist } : {})
-    }
-  }));
+  const manualGoalPopups = captureManualGoalPopups(D.kfs);
   if (settings.signal?.aborted) throw new DOMException('Generation cancelled.', 'AbortError');
 
   const options = {
@@ -492,7 +476,10 @@ export async function generateMatch(D, settings = {}, onProgress = () => {}) {
       (item.presetGroup && item.presetGroup === frame.preset?.group) ||
       (!item.evId && item.minute === frame.minute && item.goalFor === frame.goalFor && item.scorer === frame.scorer)
     );
-    if (saved) frame.popup = { ...(frame.popup || {}), ...saved.popup };
+    if (saved) {
+      if (saved.popup) frame.popup = structuredClone(saved.popup);
+      if (saved.banner) frame.banner = structuredClone(saved.banner);
+    }
   });
   project.meta = { ...project.meta, ai: { ...project.meta?.ai, ...options } };
   project.aiUsage = usage;
@@ -514,21 +501,7 @@ export function rebuildDirectorTimelineFromCache(D) {
     throw new Error('No cached director scripts are available to rebuild the timeline.');
   }
   const project = structuredClone(D);
-  const manualGoalPopups = (D.kfs || []).filter((frame) =>
-    frame.popup && (Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ||
-      Object.prototype.hasOwnProperty.call(frame.popup, 'assist'))
-  ).map((frame) => ({
-    evId: frame.evId,
-    momentId: frame.momentId,
-    presetGroup: frame.preset?.group,
-    minute: frame.minute,
-    goalFor: frame.goalFor,
-    scorer: frame.scorer,
-    popup: {
-      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ? { distance: frame.popup.distance } : {}),
-      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'assist') ? { assist: frame.popup.assist } : {})
-    }
-  }));
+  const manualGoalPopups = captureManualGoalPopups(D.kfs);
   const cached = project.directorScripts;
   const moments = buildDirectorMoments(project);
   const cachedByKey = new Map((cached.momentKeys || []).map((key, index) =>
@@ -562,7 +535,10 @@ export function rebuildDirectorTimelineFromCache(D) {
       (item.presetGroup && item.presetGroup === frame.preset?.group) ||
       (!item.evId && item.minute === frame.minute && item.goalFor === frame.goalFor && item.scorer === frame.scorer)
     );
-    if (saved) frame.popup = { ...(frame.popup || {}), ...saved.popup };
+    if (saved) {
+      if (saved.popup) frame.popup = structuredClone(saved.popup);
+      if (saved.banner) frame.banner = structuredClone(saved.banner);
+    }
   });
   const allKeys = [...cachedByKey.keys()];
   const allScripts = allKeys.map((key) => cachedByKey.get(key));
@@ -599,12 +575,8 @@ export function regenerateDirectorMoment(D, momentKey) {
     hidden: frame.hidden,
     visiblePlayers: frame.visiblePlayers,
     manual: frame.manual,
-    popup: frame.popup?.distance != null || frame.popup?.assist != null
-      ? {
-          distance: frame.popup.distance,
-          assist: frame.popup.assist
-        }
-      : null
+    popup: frame.popup ? structuredClone(frame.popup) : null,
+    banner: frame.banner ? structuredClone(frame.banner) : null
   }));
 
   const cached = project.directorScripts;
@@ -643,12 +615,8 @@ export function regenerateDirectorMoment(D, momentKey) {
       modified: !!snapshot.manual?.modified,
       source: snapshot.manual?.source || frame.manual?.source || 'manual'
     };
-    if (snapshot.popup) {
-      frame.popup = {
-        ...(frame.popup || {}),
-        ...Object.fromEntries(Object.entries(snapshot.popup).filter(([, value]) => value !== undefined))
-      };
-    }
+    if (snapshot.popup) frame.popup = structuredClone(snapshot.popup);
+    if (snapshot.banner) frame.banner = structuredClone(snapshot.banner);
   });
   applyMovementEngine(rebuilt, {
     dt: rebuilt.meta?.rules?.tickSeconds ?? matchRules.tickSeconds,

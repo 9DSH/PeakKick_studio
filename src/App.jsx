@@ -42,7 +42,7 @@ import { auditProject } from './simulationAudit.js';
 import matchRules, { describePlayerRule } from './rules/matchRules.js';
 import { deleteProject, loadProject, saveProject } from './projectStorage.js';
 import { fitProjectTo60 } from './timelineEngine.js';
-import { getPresentationDuration } from './overlays/presentationClock.js';
+import { getPresentationDuration, matchTimeToPresentationTime } from './overlays/presentationClock.js';
 import { buildManualOpeningSequence } from './openingSequence.js';
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
 
@@ -107,6 +107,11 @@ export default function App() {
           });
         }
         project.kfs = normalizeSecondHalfFrames(project.kfs || []);
+        project.kfs = (project.kfs || []).map((frame) => {
+          const clean = { ...frame };
+          delete clean.showBallTrail;
+          return clean;
+        });
         project.narration = project.narration || [];
         project.pendingNarration = project.pendingNarration || null;
         project.meta = normalizeProjectMeta(project.meta);
@@ -1332,6 +1337,11 @@ export default function App() {
         presetPickMode={presetPickSlot}
         presetPicked={presetPicked}
         onSelectKeyframe={pick}
+        onPreviewPopup={(presentationTime)=>{
+          pb.current.on=false;
+          setMode('scrub');
+          setScrubT(presentationTime);
+        }}
         onJoin={join}
         onLeave={leavePitch}
         onRoleChange={setPlayerRole}

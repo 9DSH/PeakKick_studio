@@ -32,7 +32,9 @@ export default function Board({ D, previousRun, sel, se, mode, scrubT, placeOnCl
         const mapped = mode === 'scrub' || p.on ? mapPresentationTime(D, t) : { matchTime: t, hold: null, holdProgress: 0 };
         const matchTime = mapped.matchTime;
         if (p.on) p.sfx?.tick(matchTime);
-        draw(ctx, D, matchTime, edit, sel, se, previousRun);
+        draw(ctx, D, matchTime, edit, sel, se, previousRun, {
+          hideScoreboard: mapped.hold?.type === 'summary'
+        });
         if (mapped.hold?.type === 'summary') drawSummary(ctx, D, mapped.hold, mapped.holdProgress);
         if (mapped.hold?.type === 'goal') drawGoalPopup(ctx, D, mapped.hold, mapped.holdProgress);
         if (ph.current) {

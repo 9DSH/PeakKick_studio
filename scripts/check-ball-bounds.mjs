@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BALL_WORLD_LIMITS, bAt, insideBallWorldLimits, isBallInsideGoal, proj, renderBallPosition, renderPlayerPosition, view } from '../src/engine.js';
+import { BALL_WORLD_LIMITS, bAt, insideBallWorldLimits, proj, renderBallPosition, renderPlayerPosition, view } from '../src/engine.js';
 import { goalBallPoint, mirrorBallPoint, mirrorPoint } from '../src/orientation.js';
 import { buildPreset, outcomeBallPoint } from '../src/presets.js';
 
@@ -25,8 +25,6 @@ for (const point of [[34, 110], [-3, 50], [72, 50], [34, -5]]) {
 
 assert.deepEqual(goalBallPoint('A', false), [34, 109.5]);
 assert.deepEqual(goalBallPoint('A', true), [34, -4.5]);
-assert.ok(isBallInsideGoal('A', false, goalBallPoint('A', false)));
-assert.ok(isBallInsideGoal('A', true, goalBallPoint('A', true)));
 
 const penaltyContext = {
   side: 'A',

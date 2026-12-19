@@ -4,7 +4,6 @@ import { applyAuthoritativeScores, buildDirectorMoments, generateMatch } from '.
 import { validateMomentScript } from '../src/ai/director.js';
 import { validateFrames } from '../src/roleZones.js';
 import { setEvents } from '../src/events.js';
-import { shouldShowGoalTrail } from '../src/engine.js';
 
 const slots = formationSlots('4-3-3');
 const players = (team) => slots.map((slot, index) => ({
@@ -188,18 +187,6 @@ assert.equal(goalFrame.scorer, 'A10');
 assert.equal(goalFrame.assister, 'A9');
 assert.deepEqual(goalFrame.score, [1, 0]);
 assert.deepEqual(goalFrame.ball, [34, -4.5], 'goal ball travels farther inside the goal');
-assert.equal(shouldShowGoalTrail(project, goalFrame.t), false, 'goal trail is hidden once the ball reaches the goal');
-
-const trailTimeline = {
-  meta: { fit: 'stretch' }, teams: { A: { players: [] }, B: { players: [] } },
-  kfs: [
-    { t: 0, sw: false, ball: [34, 102] },
-    { t: 1, sw: false, shot: true, comment: { type: 'shot' }, ball: [34, 104] },
-    { t: 2, sw: false, goalFor: 'A', comment: { type: 'goal' }, ball: [34, 109.5] }
-  ]
-};
-assert.equal(shouldShowGoalTrail(trailTimeline, 0.5), true, 'goal trail remains visible before the ball crosses the goal line');
-assert.equal(shouldShowGoalTrail(trailTimeline, 1.9), false, 'goal trail switches off after the ball crosses the goal line');
 assert.equal(project.kfs.at(-1).ph, 'FT');
 assert.ok(project.kfs.at(-1).t < 60, 'sequential timeline stays compact without minute-based replay length');
 assert.equal(project.meta.replayLimit.enabled, false, 'the replay cap is disabled by default');
