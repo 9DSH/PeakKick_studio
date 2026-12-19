@@ -11,18 +11,14 @@ export function buildPresentationHolds(D) {
   if (settings?.summary?.enabled !== false) {
     const ht = frames.find((frame) => frame.ph === 'HT');
     if (ht && settings.summary.firstHalfEnabled !== false) {
-      const rows = periodStats(D, 'h1');
-      const pages = Math.max(1, Math.ceil(rows.length / 11));
       const base = settings.summary.seconds ?? matchRules.overlays.summary.seconds;
-      const duration = Math.max(5, Number(base) || 5, pages * 2.5);
+      const duration = Math.max(5, Number(base) || 5);
       holds.push({ atMatchTime: ht.t, duration, type: 'summary', data: { period: 'h1', frameId: ht.id } });
     }
     const ft = frames.find((frame) => frame.ph === 'FT');
     if (ft && settings.summary.fullTimeEnabled !== false) {
-      const rows = periodStats(D, 'full');
-      const pages = Math.max(1, Math.ceil(rows.length / 11));
       const base = settings.summary.seconds ?? matchRules.overlays.summary.seconds;
-      const duration = Math.max(5, Number(base) || 5, pages * 2.5);
+      const duration = Math.max(5, Number(base) || 5);
       holds.push({ atMatchTime: ft.t, duration, type: 'summary', data: { period: 'full', frameId: ft.id } });
     }
   }
@@ -69,7 +65,7 @@ export function mapPresentationTime(D, presentationTime) {
   let matchTime = 0;
   let consumed = 0;
   for (const hold of holds) {
-    const before = consumed + Math.max(0, hold.atMatchTime - matchTime);
+    const before = consumed + hold.atMatchTime;
     if (presentationTime < before) {
       return { matchTime: presentationTime - consumed, hold: null, holdProgress: 0 };
     }
@@ -85,11 +81,12 @@ export function mapPresentationTime(D, presentationTime) {
 
 export function matchTimeToPresentationTime(D, matchTime) {
   let presentation = matchTime;
+  let consumed = 0;
   for (const hold of buildPresentationHolds(D)) {
     if (hold.atMatchTime >= matchTime) break;
-    presentation += hold.duration;
+    consumed += hold.duration;
   }
-  return presentation;
+  return presentation + consumed;
 }
 
 export function getPresentationDuration(D) {

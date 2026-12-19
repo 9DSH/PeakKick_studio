@@ -187,6 +187,10 @@ rawGoals.forEach((goal) => {
     `goal popup at ${goal.minute}' has a scorer`);
   assert.ok(popup.stats.some((stat) => stat.label === 'Minute'));
   assert.ok(popup.stats.some((stat) => stat.label === 'Score'));
+  assert.ok(popup.stats.some((stat) => stat.label === 'Distance'));
+  assert.ok(popup.stats.some((stat) => stat.label === 'Assist by'));
+  assert.ok(!popup.stats.some((stat) => stat.label === 'Goal type'));
+  assert.ok(!popup.stats.some((stat) => stat.label === 'Shot outcome'));
 });
 
 const h1Rows = periodStats(project, 'h1');
@@ -206,18 +210,24 @@ const apiNames = (period) => (period?.groups || [])
   .filter((group) => !/^top stats$/i.test(group.group_name || group.name || ''))
   .flatMap((group) => (group.items || []).map((item) => item.title || item.key))
   .filter(Boolean);
-apiNames(apiH1).forEach((name) => {
-  assert.ok(h1Rows.some((row) => row.name === name),
-    `HT summary includes API stat ${name}`);
-});
-apiNames(apiFull).forEach((name) => {
-  assert.ok(ftRows.some((row) => row.name === name),
-    `FT summary includes API stat ${name}`);
-});
+const summaryNames = [
+  'Ball possession',
+  'Expected goals (xG)',
+  'Shots on target',
+  'Passes',
+  'Accurate passes',
+  'Duels won',
+  'Keeper saves',
+  'Yellow cards',
+  'Red cards'
+];
+assert.deepEqual(h1Rows.map((row) => row.name), summaryNames);
+assert.deepEqual(ftRows.map((row) => row.name), summaryNames);
 apiH1?.groups?.forEach((group) => {
   (group.items || []).forEach((item) => {
     if (/^top stats$/i.test(group.group_name || group.name || '')) return;
     const name = item.title || item.key;
+    if (name === 'Yellow cards' || name === 'Red cards') return;
     const row = h1Rows.find((entry) => entry.name === name);
     if (row) {
       assert.equal(String(row.values.A), String(item.home),
@@ -231,6 +241,7 @@ apiFull?.groups?.forEach((group) => {
   (group.items || []).forEach((item) => {
     if (/^top stats$/i.test(group.group_name || group.name || '')) return;
     const name = item.title || item.key;
+    if (name === 'Yellow cards' || name === 'Red cards') return;
     const row = ftRows.find((entry) => entry.name === name);
     if (row) {
       assert.equal(String(row.values.A), String(item.home),

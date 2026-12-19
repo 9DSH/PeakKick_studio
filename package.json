@@ -4,6 +4,7 @@
   "version": "2.0.0",
   "type": "module",
   "scripts": {
+    "check:stats-cards": "node scripts/check-stats-cards.mjs",
     "check:all": "node scripts/check-all.mjs",
     "check:real": "node --env-file=.env scripts/check-real-match.mjs",
     "check:real-fixture": "node scripts/check-real-fixture.mjs",
@@ -37,6 +38,7 @@
     "check:ai-pipeline": "node scripts/check-ai-pipeline.mjs",
     "check:phase5": "node scripts/check-phase5.mjs",
     "check:overlays": "node scripts/check-overlays.mjs",
+    "check:scoreboard": "node scripts/check-scoreboard.mjs",
     "case-study": "node scripts/case-study-real.mjs",
     "case-study:real": "node scripts/case-study-real.mjs",
     "scenario:2-2": "node scripts/scenario-2-2.mjs"

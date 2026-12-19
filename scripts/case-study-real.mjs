@@ -4,6 +4,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadMatch } from '../src/importer.js';
 import { generateMatch } from '../src/ai/directorPipeline.js';
+import { rebuildDirectorTimelineFromCache } from '../src/ai/directorPipeline.js';
+import { buildNotifications } from '../src/overlays/notifications.js';
 
 const root = process.cwd();
 const fixture = JSON.parse(await readFile(
@@ -34,7 +36,41 @@ try {
   globalThis.fetch = originalFetch;
 }
 
-const output = join(root, 'output', 'real-madrid-osasuna');
+const syntheticMultiFrame = project.kfs.find((frame) =>
+  frame.ev === 'sub' && Number(frame.minute) === 79
+) || project.kfs.find((frame) => frame.ev === 'sub');
+if (syntheticMultiFrame) {
+  syntheticMultiFrame.evId = 'multi-swap-case';
+  project.events.push({
+    id: 'multi-swap-case',
+    kind: 'sub',
+    m: syntheticMultiFrame.minute || 79,
+    h: 2,
+    team: 'A',
+    swaps: [
+      { k: 'A', i: 'A1', o: 'A0' },
+      { k: 'A', i: 'A3', o: 'A2' }
+    ]
+  });
+}
+
+const firstGoalForResim = project.kfs.find((frame) =>
+  frame.apiFact && frame.ev === 'goal' && frame.comment?.type === 'goal'
+);
+if (firstGoalForResim) {
+  const team = firstGoalForResim.goalFor || 'A';
+  const assistIndex = project.teams[team]?.players?.findIndex((player) => player) ?? -1;
+  firstGoalForResim.popup = {
+    ...(firstGoalForResim.popup || {}),
+    distance: 21,
+    ...(assistIndex >= 0 ? { assist: `${team}${assistIndex}` } : {})
+  };
+  if (project.directorScripts?.scripts) {
+    project = rebuildDirectorTimelineFromCache(project);
+  }
+}
+
+const output = join(root, 'artifacts', 'stats-cards');
 await mkdir(output, { recursive: true });
 const captures = [];
 const port = '5175';
@@ -104,14 +140,53 @@ try {
     frame.apiFact && frame.ev === 'goal' && frame.comment?.type === 'goal'
   );
   if (firstGoal) await captureFrame(firstGoal, '02-goal-frame', 'Goal frame');
+  if (firstGoal) {
+    await captureFrame(firstGoal, '01-goal-popup-with-distance-assist', 'Goal popup with distance and assist');
+    const scoringTeam = firstGoal.goalFor || 'A';
+    const assist = project.teams[scoringTeam]?.players?.find((player) => player != null);
+    if (assist) {
+      const assistIndex = project.teams[scoringTeam].players.indexOf(assist);
+      firstGoal.popup = { ...(firstGoal.popup || {}), distance: 21, assist: `${scoringTeam}${assistIndex}` };
+      await page.evaluate((projectData) => {
+        localStorage.setItem('peakkick-studio-v3', JSON.stringify(projectData));
+      }, project);
+      await page.reload({ waitUntil: 'networkidle' });
+      await captureFrame(firstGoal, '02-goal-popup-after-sidebar-edit', 'Goal popup after sidebar edit');
+      await page.getByText('Presets', { exact: true }).click();
+      await page.getByText('Goal pop-up stats', { exact: true }).waitFor({ state: 'visible' }).catch(() => {});
+      await page.screenshot({ path: join(output, '03-sidebar-presets-goal-stats.png') });
+      captures.push('- Presets goal stats: [03-sidebar-presets-goal-stats.png](./03-sidebar-presets-goal-stats.png)');
+    }
+  }
   const firstCard = project.kfs.find((frame) => frame.ev === 'card');
   if (firstCard) await captureFrame(firstCard, '03-card-notification', 'Yellow-card notification');
   const firstSub = project.kfs.find((frame) => frame.ev === 'sub');
-  if (firstSub) await captureFrame(firstSub, '04-substitution-notification', 'Substitution notification');
+  if (firstSub) await captureFrame(firstSub, '06-sub-notification-avatars-single', 'Single substitution with avatars');
+  const multiSubNotification = buildNotifications(project).find((item) =>
+    item.type === 'sub' && (item.swaps?.length || 0) >= 2
+  );
+  const multiSub = multiSubNotification
+    ? project.kfs.find((frame) =>
+        frame.ev === 'sub' &&
+        (frame.evId === multiSubNotification.evId || frame.minute === multiSubNotification.minute)
+      )
+    : null;
+  if (multiSub) await captureFrame(multiSub, '07-sub-notification-avatars-multi', 'Multiple substitutions with avatars');
+  if (firstSub) {
+    const noPhotoProject = structuredClone(project);
+    Object.values(noPhotoProject.teams || {}).forEach((team) => {
+      (team.players || []).forEach((player) => { player.photo = null; });
+    });
+    await page.evaluate((projectData) => {
+      localStorage.setItem('peakkick-studio-v3', JSON.stringify(projectData));
+    }, noPhotoProject);
+    await page.reload({ waitUntil: 'networkidle' });
+    await captureFrame(firstSub, '08-sub-notification-no-photo-fallback', 'Substitution avatar fallback');
+  }
   const ht = project.kfs.find((frame) => frame.ph === 'HT');
-  if (ht) await captureFrame(ht, '05-half-time', 'Half-time summary');
+  if (ht) await captureFrame(ht, '04-halftime-card', 'Half-time summary');
   const ft = project.kfs.find((frame) => frame.ph === 'FT');
-  if (ft) await captureFrame(ft, '06-full-time', 'Full-time summary');
+  if (ft) await captureFrame(ft, '05-fulltime-card', 'Full-time summary');
   const frame65 = project.kfs.reduce((best, frame) =>
     Math.abs((frame.minute || 0) - 65) < Math.abs((best.minute || 0) - 65) ? frame : best,
     project.kfs[0]

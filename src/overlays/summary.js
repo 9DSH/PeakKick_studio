@@ -1,49 +1,58 @@
 import { loadLogo } from './logo.js';
 import matchRules from '../rules/matchRules.js';
 
+// PitchAPI key/title matching for the fixed summary card.
+const SUMMARY_STAT_ROWS = [
+  { name: 'Ball possession', keys: ['ball_possession', 'possession', 'ballposesion'], titles: ['ball possession', 'possession', 'ballposesion'] },
+  { name: 'Expected goals (xG)', keys: ['expected_goals', 'expected_goals_xg', 'xg'], titles: ['expected goals', 'expected goals (xg)', 'xg'] },
+  { name: 'Shots on target', keys: ['shots_on_target', 'on_target', 'shots_target'], titles: ['shots on target', 'shots on goal'] },
+  { name: 'Passes', keys: ['passes', 'total_passes'], titles: ['passes', 'total passes'] },
+  { name: 'Accurate passes', keys: ['accurate_passes', 'passes_accurate', 'pass_accuracy'], titles: ['accurate passes', 'passes accurate'] },
+  { name: 'Duels won', keys: ['duel_won', 'duels_won', 'duels_won_home', 'duels_won_away'], titles: ['duels won'] },
+  { name: 'Keeper saves', keys: ['keeper_saves', 'saves', 'goalkeeper_saves', 'keepersaves'], titles: ['keeper saves', 'goalkeeper saves', 'saves'] },
+  { name: 'Yellow cards', keys: ['yellow_cards'], titles: ['yellow cards'] },
+  { name: 'Red cards', keys: ['red_cards'], titles: ['red cards'] }
+];
+
 function numericValue(value) {
   if (value == null || value === '' || value === '–') return null;
   return Number.isFinite(+String(value).replace(/[^0-9.-]/g, '')) ? +String(value).replace(/[^0-9.-]/g, '') : null;
 }
 
 export function periodStats(D, period) {
-  const result = [];
   const teams = ['A', 'B'];
   const records = D?.source?.fullStats || [];
   const teamRecord = (team) => records.find((record) => record.team.id === D.teams[team].id) || records[teams.indexOf(team)];
-  for (let ti = 0; ti < teams.length; ti++) {
-    const team = teams[ti];
+  const valuesFor = (team, spec) => {
     const record = teamRecord(team);
-    const groups = period === 'h1' ? record?.firstHalf : period === 'full' ? record?.statistics : record?.secondHalf;
-    (groups || []).forEach((group) => {
-      (group.items || []).forEach((item) => {
-        if (/^top stats$/i.test(group.name || '')) return;
-        const key = `${group.name}:${item.key || item.title}`;
-        let row = result.find((entry) => entry.key === key);
-        if (!row) row = { key, name: item.title || item.key, values: { A: null, B: null } }, result.push(row);
-        row.values[team] = item.value;
-      });
-    });
-  }
-  if (!result.length) {
-    const periodKey = period === 'h1' ? 'h1' : period === 'full' ? 'full' : 'h2';
-    const core = [
-      ['Possession', 'poss'],
-      ['Shots', 'shots'],
-      ['Shots on target', 'sot'],
-      ['Expected goals (xG)', 'xg'],
-      ['Corners', 'big']
-    ];
-    core.forEach(([name, key]) => {
-      const values = { A: null, B: null };
+    const groups = period === 'h1' ? record?.firstHalf : record?.statistics;
+    for (const group of groups || []) {
+      for (const item of group.items || []) {
+        const key = String(item.key || '').toLowerCase();
+        const title = String(item.title || '').trim().toLowerCase();
+        if (spec.keys.includes(key) || spec.titles.includes(title)) return item.value ?? null;
+      }
+    }
+    return null;
+  };
+  return SUMMARY_STAT_ROWS.map((spec) => {
+    const values = { A: valuesFor('A', spec), B: valuesFor('B', spec) };
+    if (spec.name === 'Yellow cards' || spec.name === 'Red cards') {
       teams.forEach((team) => {
-        const stats = D?.teams?.[team]?.stats?.[periodKey];
-        if (stats && stats[key] != null) values[team] = stats[key];
+        values[team] = (D?.events || []).filter((event) => {
+          if ((event.kind || event.type || '').toString().toLowerCase() !== 'card') return false;
+          if (event.team !== team) return false;
+          if (period === 'h1') return event.h === 1 || (event.h == null && Number(event.m ?? event.minute ?? 0) <= 45);
+          return true;
+        }).filter((event) => spec.name === 'Red cards' ? !!event.red : !event.red).length;
       });
-      result.push({ key: `fallback:${key}`, name, values });
-    });
-  }
-  return result;
+    }
+    return {
+      key: spec.keys[0],
+      name: spec.name,
+      values
+    };
+  });
 }
 
 export function drawSummary(ctx, D, hold, holdProgress) {
@@ -91,13 +100,9 @@ export function drawSummary(ctx, D, hold, holdProgress) {
 
   const stats = periodStats(D, period);
   const usable = 1120;
-  const rowsPerPage = 11;
-  const pageCount = Math.max(1, Math.ceil(stats.length / rowsPerPage));
-  const page = Math.min(pageCount - 1, Math.floor(holdProgress * pageCount));
-  const pageStats = stats.slice(page * rowsPerPage, (page + 1) * rowsPerPage);
-  const rowH = usable / Math.max(1, pageStats.length);
+  const rowH = usable / Math.max(1, stats.length);
 
-  pageStats.forEach((row, index) => {
+  stats.forEach((row, index) => {
     const yy = y + 210 + index * rowH;
     ctx.fillStyle = '#eaf2f4';
     ctx.font = '700 22px Verdana, Tahoma, Arial, sans-serif';

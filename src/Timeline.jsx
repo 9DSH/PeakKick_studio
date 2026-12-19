@@ -3,7 +3,7 @@ import { cl, isVisibleAt } from './engine.js';
 import { PRESETS } from './presets.js';
 import { frameSw } from './orientation.js';
 import matchRules from './rules/matchRules.js';
-import { matchTimeToPresentationTime } from './overlays/presentationClock.js';
+import { mapPresentationTime, matchTimeToPresentationTime } from './overlays/presentationClock.js';
 
 const PAD = 22;
 
@@ -70,9 +70,9 @@ export default function Timeline({
   const halfPadding = Math.min(0.35, Math.max(0, splitGap / 2));
   const range = () => (
     half === '1' && hasHalves
-      ? [0, Math.min(tot, k[firstEnd].t + halfPadding)]
+      ? [0, Math.min(tot, matchTimeToPresentationTime(D, k[firstEnd].t + halfPadding))]
       : half === '2' && hasHalves
-        ? [Math.max(0, k[secondStart].t - halfPadding), tot]
+        ? [Math.max(0, matchTimeToPresentationTime(D, k[secondStart].t - halfPadding)), tot]
         : [0, tot]
   );
 
@@ -167,6 +167,7 @@ export default function Timeline({
       tot
     );
   };
+  const matchTimeAt = (e) => mapPresentationTime(D, tAt(e)).matchTime;
 
   useEffect(() => {
     const mv = (e) => {
@@ -178,7 +179,7 @@ export default function Timeline({
       if (d.kind === 'scrub') {
         onScrub(t);
       } else {
-        const delta = snap(t - d.startTime);
+        const delta = snap(matchTimeAt(e) - d.startTime);
         const updates = d.indices.map((index) => ({
           i: index,
           t: snap(d.times[index] + delta)
@@ -224,7 +225,7 @@ export default function Timeline({
       kind: 'kf',
       indices: movable,
       times: Object.fromEntries(movable.map((index) => [index, k[index].t])),
-      startTime: tAt(e)
+      startTime: matchTimeAt(e)
     };
     setFz([a, b]);
   };
@@ -329,7 +330,8 @@ export default function Timeline({
   });
   const firstInGroup = new Map([...presetGroups.entries()].map(([group, range]) => [range.first, { group, ...range }]));
 
-  const inRange = (f) => f.t >= a - 0.01 && f.t <= b + 0.01;
+  const inRange = (f) => matchTimeToPresentationTime(D, f.t) >= a - 0.01 &&
+    matchTimeToPresentationTime(D, f.t) <= b + 0.01;
   const frameVisible = (f) => {
     const visibility = D.meta?.simulationFrameVisibility || {};
     const initialMovement = f.initial && f.t > 0 && !f.htSubs && f.ph !== 'H2';
@@ -512,16 +514,16 @@ export default function Timeline({
                       className="bar"
                       style={{
                         left: KP(f.t),
-                        width: (n.t - f.t) * pps
+                        width: KP(n.t) - KP(f.t)
                       }}
                     />
 
-                    {(n.t - f.t) * pps >= 44 && (
+                    {KP(n.t) - KP(f.t) >= 44 && (
                       <span
                         className="seg"
-                        style={{ left: KP((f.t + n.t) / 2) }}
+                        style={{ left: (KP(f.t) + KP(n.t)) / 2 }}
                       >
-                        {(n.t - f.t).toFixed(1)}s
+                        {(matchTimeToPresentationTime(D, n.t) - matchTimeToPresentationTime(D, f.t)).toFixed(1)}s
                       </span>
                     )}
                   </>

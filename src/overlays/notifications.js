@@ -114,7 +114,12 @@ export function drawNotification(ctx, D, item, index, presentationTime, edit = f
   const settings = D.meta?.overlays?.notifications;
   if (!settings?.enabled || item.visible === false) return;
   const width = settings.width;
-  const height = settings.height;
+  const swapCount = item.type === 'sub'
+    ? Math.min(4, item.swaps?.length || (item.incoming || item.outgoing ? 1 : 0))
+    : 0;
+  const height = item.type === 'sub'
+    ? Math.max(Number(settings.height) || 60, Math.min(180, 48 + swapCount * 28))
+    : settings.height;
   const x = (1080 - width) / 2;
   const y = settings.y;
   const start = Number(item._presentationStart ?? item.presentationStart ?? 0);
@@ -156,19 +161,27 @@ export function drawNotification(ctx, D, item, index, presentationTime, edit = f
       incoming: item.incoming,
       outgoing: item.outgoing
     }];
-    const stackHeight = Math.min(height - 12, swaps.length * 26);
-    swaps.slice(0, 4).forEach((swap, index) => {
+    const visibleSwaps = swaps.slice(0, 4);
+    const stackHeight = Math.min(height - 12, visibleSwaps.length * 32);
+    visibleSwaps.forEach((swap, index) => {
       const incoming = playerFor(swap.incoming);
       const outgoing = playerFor(swap.outgoing);
       const lineY = y + (height - stackHeight) / 2 + (index + 0.5) * (stackHeight / swaps.slice(0, 4).length);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#3ddc84';
-      ctx.fillText(`IN  ${incoming.name || 'Player'}${fields.number && incoming.n != null ? ` #${incoming.n}` : ''}`,
-        x + width / 2 - 36, lineY);
+      const avatarRadius = Math.max(12, Math.min(24, (stackHeight / visibleSwaps.length) * 0.42));
+      const leftAvatarX = x + width * 0.25;
+      const rightAvatarX = x + width * 0.75;
+      if (fields.avatar) {
+        drawAvatar(ctx, incoming, '#3ddc84', leftAvatarX - 70, lineY, avatarRadius);
+        drawAvatar(ctx, outgoing, '#ff5d5d', rightAvatarX + 70, lineY, avatarRadius);
+      }
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#ff5d5d';
-      ctx.fillText(`OUT  ${outgoing.name || 'Player'}${fields.number && outgoing.n != null ? ` #${outgoing.n}` : ''}`,
-        x + width / 2 + 36, lineY);
+      ctx.fillStyle = '#fff';
+      ctx.font = `800 ${Math.max(12, settings.fontSize - 4)}px Verdana, Tahoma, Arial, sans-serif`;
+      ctx.fillText(`${incoming.surname || incoming.name || 'Player'}${fields.number && incoming.n != null ? `  #${incoming.n}` : ''}`,
+        leftAvatarX - 46, lineY);
+      ctx.textAlign = 'right';
+      ctx.fillText(`${outgoing.surname || outgoing.name || 'Player'}${fields.number && outgoing.n != null ? `  #${outgoing.n}` : ''}`,
+        rightAvatarX + 46, lineY);
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fff';
       ctx.fillText('→', x + width / 2, lineY);

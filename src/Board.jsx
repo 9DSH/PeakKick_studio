@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { W, H, cl, draw, bAt, depthScale, inView, insideField, insideCanvas, insideBallWorldLimits, isVisibleAt, renderBallPosition, renderPlayerPosition, view, proj, unproj } from './engine.js';
 import { frameSw } from './orientation.js';
 import { bakeAllTracks } from './motion.js';
-import { getPresentationDuration, mapPresentationTime } from './overlays/presentationClock.js';
+import { getPresentationDuration, mapPresentationTime, matchTimeToPresentationTime } from './overlays/presentationClock.js';
 import { drawSummary } from './overlays/summary.js';
 import { drawGoalPopup } from './overlays/goalPopup.js';
 
@@ -35,7 +35,12 @@ export default function Board({ D, previousRun, sel, se, mode, scrubT, placeOnCl
         draw(ctx, D, matchTime, edit, sel, se, previousRun);
         if (mapped.hold?.type === 'summary') drawSummary(ctx, D, mapped.hold, mapped.holdProgress);
         if (mapped.hold?.type === 'goal') drawGoalPopup(ctx, D, mapped.hold, mapped.holdProgress);
-        if (ph.current) ph.current(t, p.on);
+        if (ph.current) {
+          const presentationForPlayhead = edit
+            ? matchTimeToPresentationTime(D, t)
+            : t;
+          ph.current(presentationForPlayhead, p.on);
+        }
       } catch (error) {
         const nowMs = Date.now();
         if (nowMs - lastRenderError.current >= 2000) {

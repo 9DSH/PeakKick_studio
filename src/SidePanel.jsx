@@ -558,6 +558,48 @@ Return this shape (add your described narration events):
         </Section>
       </>}
       {tab === 'pr' && <>
+        {(kf.goalFor || (D.events || []).find((event) => event.id === kf.evId)?.kind === 'goal') && (() => {
+          const event = (D.events || []).find((item) => item.id === kf.evId) || {};
+          const scoringTeam = kf.goalFor || event.team || kf.scorer?.[0] || kf.actor?.[0] || 'A';
+          const isPenaltyOrOwnGoal = !!kf.pen || !!event.penalty || !!event.ownGoal ||
+            /penalty|own goal/i.test(`${event.detail || ''} ${event.outcome || ''}`);
+          const activePlayers = D.teams[scoringTeam]?.players
+            ?.map((player, index) => ({ player, id: `${scoringTeam}${index}` }))
+            ?.filter(({ id }) => isVisibleAt(D, id, kf.t, kf)) || [];
+          return (
+            <Section title="Goal pop-up stats">
+              <div className="f">
+                <label>Distance (m)
+                  <input type="number" min="0" step="1" value={kf.popup?.distance ?? ''}
+                    onChange={(event) => K((frame) => {
+                      frame.popup = { ...(frame.popup || {}) };
+                      frame.popup.distance = event.target.value === '' ? null : Math.max(0, +event.target.value);
+                    })} />
+                </label>
+                <label>Assist by
+                  <select value={isPenaltyOrOwnGoal ? '' : (kf.popup?.assist ?? kf.assister ?? event.assister ?? '')}
+                    disabled={isPenaltyOrOwnGoal}
+                    onChange={(event) => K((frame) => {
+                      frame.popup = { ...(frame.popup || {}) };
+                      frame.popup.assist = event.target.value || null;
+                    })}>
+                    <option value="">None</option>
+                    {activePlayers.map(({ player, id }) =>
+                      <option key={id} value={id}>#{player.n || id.slice(1)} {player.surname || player.name || 'Player'}</option>
+                    )}
+                  </select>
+                </label>
+              </div>
+              <div className="r">
+                <button onClick={() => K((frame) => {
+                  frame.popup = { ...(frame.popup || {}) };
+                  delete frame.popup.distance;
+                  delete frame.popup.assist;
+                })}>Reset to automatic</button>
+              </div>
+            </Section>
+          );
+        })()}
         <Section title="Insert an opening passing sequence">
           <label>Possession team
             <select value={openingSide} onChange={(event) => {

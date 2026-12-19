@@ -8,7 +8,7 @@ import { drawStadiumFlashes, drawVisualDebugZones, normalizeVisualSettings } fro
 import { getBakedPosition, getBakedSpecialAt, getBakedState } from './motion.js';
 import { isInZone, pointTeamFrame, pointWorld, projectIntoZone, roleClass, zoneFor } from './roleZones.js';
 import { roleLeash, roleReactionExitRadius, roleReactionRadius } from './rules/matchRules.js';
-import { cumulativeXg, getOfficialXg } from './overlays/stats.js';
+import { cumulativeXg } from './overlays/stats.js';
 import { normalizeOverlaySettings } from './overlays/overlaySettings.js';
 import { drawNotifications } from './overlays/notifications.js';
 import { drawSpotlights } from './overlays/spotlights.js';
@@ -856,20 +856,6 @@ function ui(ctx, D, t, edit, sel) {
   const period = { '1H': '1st half', '2H': '2nd half', FT: 'Full time' }[st.sl] || '';
   const cumulative = cumulativeXg(D, minuteValue);
   let xgA = cumulative.A, xgB = cumulative.B;
-  if (Array.isArray(s.xg)) {
-    if (s.xg[0] != null) xgA = +s.xg[0];
-    if (s.xg[1] != null) xgB = +s.xg[1];
-  }
-  if (minuteValue >= 45 && st.sl !== '2H') {
-    const official = getOfficialXg(D, 'h1');
-    if (official.A != null) xgA = official.A;
-    if (official.B != null) xgB = official.B;
-  }
-  if (st.sl === 'FT' || minuteValue >= 90) {
-    const official = getOfficialXg(D, 'full');
-    if (official.A != null) xgA = official.A;
-    if (official.B != null) xgB = official.B;
-  }
   const stats = [
     { key: 'poss', label: `Possession${period ? ` · ${period}` : ''}`, suffix: '%' },
     { key: 'sot', label: 'Shots on target', suffix: '' },

@@ -449,9 +449,7 @@ export function writeDirectorKeyframes(D, moments, scripts) {
     if (moment.event?.kind === 'goal' && moment.event.outcome === 'goal' &&
         !moment.event.penalty) {
       const event = moment.event;
-      const awardedSide = event.ownGoal
-        ? (event.team === 'A' ? 'B' : 'A')
-        : (event.team || event.k || 'A');
+      const awardedSide = event.team || event.k || 'A';
       const presetId = presetForGoal(event, moment.narration, script.preset);
       const type = classifyGoal(event, moment.narration);
       const scorer = event.player || event.scorer || null;

@@ -33,9 +33,7 @@ export function attachApiFact(frame, event, momentKey = null) {
     };
   }
   if (event.kind === 'goal') {
-    frame.goalFor = event.ownGoal
-      ? (event.team === 'A' ? 'B' : 'A')
-      : (event.team || event.k || 'A');
+    frame.goalFor = event.team || event.k || 'A';
     frame.scorer = event.ownGoal
       ? event.player
       : (event.scorer || event.player || null);

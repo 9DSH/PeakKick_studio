@@ -23,6 +23,37 @@ import { createAgentBus } from '../agents/bus.js';
 import { supervisorCritique } from '../agents/supervisor.js';
 import { recordLearningRun } from '../agents/learning.js';
 
+export function captureManualGoalPopups(kfs) {
+  return (kfs || []).filter((frame) =>
+    frame.popup && (Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ||
+      Object.prototype.hasOwnProperty.call(frame.popup, 'assist'))
+  ).map((frame) => ({
+    evId: frame.evId,
+    momentId: frame.momentId,
+    presetGroup: frame.preset?.group,
+    minute: frame.minute,
+    goalFor: frame.goalFor,
+    scorer: frame.scorer,
+    popup: {
+      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ? { distance: frame.popup.distance } : {}),
+      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'assist') ? { assist: frame.popup.assist } : {})
+    }
+  }));
+}
+
+export function restoreManualGoalPopups(kfs, savedPopups) {
+  (kfs || []).forEach((frame) => {
+    const saved = (savedPopups || []).find((item) =>
+      (item.evId && item.evId === frame.evId) ||
+      (item.momentId && item.momentId === frame.momentId) ||
+      (item.presetGroup && item.presetGroup === frame.preset?.group) ||
+      (!item.evId && item.minute === frame.minute && item.goalFor === frame.goalFor && item.scorer === frame.scorer)
+    );
+    if (saved) frame.popup = { ...(frame.popup || {}), ...saved.popup };
+  });
+  return kfs;
+}
+
 const BATCH_SIZE = 4;
 
 function normalizeSide(value) {
@@ -295,6 +326,21 @@ function finalizeTimeline(project, moments, scripts, options = {}) {
 export async function generateMatch(D, settings = {}, onProgress = () => {}) {
   if (!D?.source) throw new Error('AI generation requires an imported match with saved API source data.');
   if (!D.teams?.A?.players || !D.teams?.B?.players) throw new Error('AI generation requires both team lineups.');
+  const manualGoalPopups = (D.kfs || []).filter((frame) =>
+    frame.popup && (Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ||
+      Object.prototype.hasOwnProperty.call(frame.popup, 'assist'))
+  ).map((frame) => ({
+    evId: frame.evId,
+    momentId: frame.momentId,
+    presetGroup: frame.preset?.group,
+    minute: frame.minute,
+    goalFor: frame.goalFor,
+    scorer: frame.scorer,
+    popup: {
+      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ? { distance: frame.popup.distance } : {}),
+      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'assist') ? { assist: frame.popup.assist } : {})
+    }
+  }));
   if (settings.signal?.aborted) throw new DOMException('Generation cancelled.', 'AbortError');
 
   const options = {
@@ -439,6 +485,15 @@ export async function generateMatch(D, settings = {}, onProgress = () => {}) {
   project.agents = { budget: budget.snapshot(), bus: agentBus.list() };
   restoreRosterState(project, rosterBaseline);
   finalizeTimeline(project, moments, scripts, settings);
+  project.kfs.forEach((frame) => {
+    const saved = manualGoalPopups.find((item) =>
+      (item.evId && item.evId === frame.evId) ||
+      (item.momentId && item.momentId === frame.momentId) ||
+      (item.presetGroup && item.presetGroup === frame.preset?.group) ||
+      (!item.evId && item.minute === frame.minute && item.goalFor === frame.goalFor && item.scorer === frame.scorer)
+    );
+    if (saved) frame.popup = { ...(frame.popup || {}), ...saved.popup };
+  });
   project.meta = { ...project.meta, ai: { ...project.meta?.ai, ...options } };
   project.aiUsage = usage;
   project.directorScripts = undefined;
@@ -459,6 +514,21 @@ export function rebuildDirectorTimelineFromCache(D) {
     throw new Error('No cached director scripts are available to rebuild the timeline.');
   }
   const project = structuredClone(D);
+  const manualGoalPopups = (D.kfs || []).filter((frame) =>
+    frame.popup && (Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ||
+      Object.prototype.hasOwnProperty.call(frame.popup, 'assist'))
+  ).map((frame) => ({
+    evId: frame.evId,
+    momentId: frame.momentId,
+    presetGroup: frame.preset?.group,
+    minute: frame.minute,
+    goalFor: frame.goalFor,
+    scorer: frame.scorer,
+    popup: {
+      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'distance') ? { distance: frame.popup.distance } : {}),
+      ...(Object.prototype.hasOwnProperty.call(frame.popup, 'assist') ? { assist: frame.popup.assist } : {})
+    }
+  }));
   const cached = project.directorScripts;
   const moments = buildDirectorMoments(project);
   const cachedByKey = new Map((cached.momentKeys || []).map((key, index) =>
@@ -485,6 +555,15 @@ export function rebuildDirectorTimelineFromCache(D) {
   });
   restoreRosterState(project, cached.rosterBaseline);
   finalizeTimeline(project, moments, scripts, { replayLimit: project.meta?.replayLimit });
+  project.kfs.forEach((frame) => {
+    const saved = manualGoalPopups.find((item) =>
+      (item.evId && item.evId === frame.evId) ||
+      (item.momentId && item.momentId === frame.momentId) ||
+      (item.presetGroup && item.presetGroup === frame.preset?.group) ||
+      (!item.evId && item.minute === frame.minute && item.goalFor === frame.goalFor && item.scorer === frame.scorer)
+    );
+    if (saved) frame.popup = { ...(frame.popup || {}), ...saved.popup };
+  });
   const allKeys = [...cachedByKey.keys()];
   const allScripts = allKeys.map((key) => cachedByKey.get(key));
   const fallbackCount = (Number(cached.fallbackCount) || 0) + generatedFallbacks;
@@ -519,7 +598,13 @@ export function regenerateDirectorMoment(D, momentKey) {
     movements: frame.movements,
     hidden: frame.hidden,
     visiblePlayers: frame.visiblePlayers,
-    manual: frame.manual
+    manual: frame.manual,
+    popup: frame.popup?.distance != null || frame.popup?.assist != null
+      ? {
+          distance: frame.popup.distance,
+          assist: frame.popup.assist
+        }
+      : null
   }));
 
   const cached = project.directorScripts;
@@ -558,6 +643,12 @@ export function regenerateDirectorMoment(D, momentKey) {
       modified: !!snapshot.manual?.modified,
       source: snapshot.manual?.source || frame.manual?.source || 'manual'
     };
+    if (snapshot.popup) {
+      frame.popup = {
+        ...(frame.popup || {}),
+        ...Object.fromEntries(Object.entries(snapshot.popup).filter(([, value]) => value !== undefined))
+      };
+    }
   });
   applyMovementEngine(rebuilt, {
     dt: rebuilt.meta?.rules?.tickSeconds ?? matchRules.tickSeconds,

@@ -491,6 +491,8 @@ export async function loadMatch(id, options = {}) {
       minute: shot.minute,
       minuteAdded: shot.minute_added,
       expectedGoals: shot.expected_goals,
+      distance: shot.distance ?? shot.distance_from_goal ?? shot.distance_m ?? shot.distance_metres
+        ?? shot.distance_to_goal ?? null,
       eventType: shot.event_type,
       situation: shot.situation,
       isOwnGoal: !!shot.is_own_goal

@@ -47,6 +47,12 @@ export function statsAt(D, matchMinute, period) {
   }
   const minute = Number(matchMinute) || 0;
   const shots = D?.source?.shots || [];
+  const firstHalfMaximum = (D?.kfs || [])
+    .filter((frame) => Number(frame.half) === 1 || (!frame.half && frame.sl !== '2H'))
+    .reduce((maximum, frame) => Math.max(maximum, Number(frame.minute) || 0), 45);
+  const cumulativeMinute = period === 'h2' || period === 'full'
+    ? Math.max(minute, firstHalfMaximum)
+    : minute;
   const teamsById = {};
   ['A', 'B'].forEach((team) => {
     const id = D?.teams?.[team]?.id;
@@ -55,7 +61,7 @@ export function statsAt(D, matchMinute, period) {
   const countShots = [0, 0], countOnTarget = [0, 0];
   let xg = [0, 0];
   shots.forEach((shot) => {
-    if (shotMatchMinute(shot) > minute) return;
+    if (shotMatchMinute(shot) > cumulativeMinute) return;
     const sideValue = shot.teamId ?? shot.team?.id ?? shot.team ?? shot.side;
     const team = teamsById[String(sideValue)] ||
       (sideValue === 'A' || sideValue === 'B'
@@ -81,24 +87,41 @@ export function statsAt(D, matchMinute, period) {
   };
   if (period === 'h1' || period === 'h2' || period === 'full') {
     const official = periodTotals(D, period);
-    const atHalfTime = period === 'h1' && minute >= 45;
-    const atFullTime = period === 'full' && minute >= 90;
-    const officialShots = atHalfTime || atFullTime ? official.shots : null;
-    const officialSot = atHalfTime || atFullTime ? official.sot : null;
-    const officialXg = atHalfTime || atFullTime ? official.xg : null;
+    const h1Official = period === 'h1' ? official : periodTotals(D, 'h1');
+    const baselineShots = period === 'h1' && minute >= 45
+      ? h1Official.shots
+      : period === 'h2'
+        ? h1Official.shots
+        : period === 'full' && minute >= 90
+          ? official.shots
+          : null;
+    const baselineSot = period === 'h1' && minute >= 45
+      ? h1Official.sot
+      : period === 'h2'
+        ? h1Official.sot
+        : period === 'full' && minute >= 90
+          ? official.sot
+          : null;
+    const baselineXg = period === 'h1' && minute >= 45
+      ? h1Official.xg
+      : period === 'h2'
+        ? h1Official.xg
+        : period === 'full' && minute >= 90
+          ? official.xg
+          : null;
     stats = {
       ...stats,
-      shots: officialShots
-        ? officialShots.map((value, index) =>
+      shots: baselineShots
+        ? baselineShots.map((value, index) =>
           value == null ? stats.shots[index] : Math.max(stats.shots[index], value))
         : stats.shots,
-      sot: officialSot
-        ? officialSot.map((value, index) =>
+      sot: baselineSot
+        ? baselineSot.map((value, index) =>
           value == null ? stats.sot[index] : Math.max(stats.sot[index], value))
         : stats.sot,
       poss: official.poss,
-      xg: officialXg
-        ? officialXg.map((value, index) =>
+      xg: baselineXg
+        ? baselineXg.map((value, index) =>
           value == null ? stats.xg[index] : Math.max(stats.xg[index], value))
         : stats.xg,
       big: official.big

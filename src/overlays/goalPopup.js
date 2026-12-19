@@ -1,14 +1,43 @@
 import { drawAvatar } from './avatar.js';
 import { loadLogo } from './logo.js';
 import matchRules from '../rules/matchRules.js';
-import { classifyGoal } from '../engine/goalTypes.js';
+import { frameSw, opponentGoalY } from '../orientation.js';
+
+export function computeGoalDistance(frame, scorerId, sw) {
+  if (!frame || !scorerId) return null;
+  const team = scorerId[0];
+  const index = Number(scorerId.slice(1));
+  const position = frame?.[team]?.[index];
+  if (!Array.isArray(position) || position.length < 2) return null;
+  const goal = [34, opponentGoalY(team, sw)];
+  const distance = Math.hypot(position[0] - goal[0], position[1] - goal[1]);
+  return Number.isFinite(distance) ? Math.round(distance) : null;
+}
+
+function shotDistance(D, event, frame, scorerId) {
+  const shot = (D?.source?.shots || []).find((item) =>
+    item.playerId === scorerId &&
+    (event?.m == null || item.minute == null || item.minute === event.m)
+  ) || (D?.source?.shots || []).find((item) => item.playerId === scorerId);
+  if (shot) {
+    const value = shot.distance ?? shot.distanceFromGoal ?? shot.distance_m ?? shot.distanceMetres;
+    if (value != null && Number.isFinite(+value)) return +value;
+  }
+  return null;
+}
 
 export function buildGoalPopupData(D, frame) {
   const event = (D.events || []).find((item) => item.id === frame?.evId) || null;
   const scorerId = frame?.scorer || event?.scorer || event?.player || frame?.actor || null;
   const scorerTeam = scorerId?.[0] || frame?.goalFor || 'A';
   const player = D.teams?.[scorerTeam]?.players?.[Number(scorerId?.slice(1))] || {};
-  const assisterId = frame?.assister || event?.assister || null;
+  const isPenaltyOrOwnGoal = !!event?.penalty || !!event?.ownGoal || !!frame?.pen ||
+    /penalty|own goal/i.test(`${event?.detail || ''} ${event?.outcome || ''}`);
+  const assisterId = isPenaltyOrOwnGoal
+    ? null
+    : frame?.popup && Object.prototype.hasOwnProperty.call(frame.popup, 'assist')
+      ? frame.popup.assist
+      : (frame?.assister ?? event?.assister ?? null);
   const assisterTeam = assisterId?.[0] || frame?.goalFor || 'A';
   const assister = D.teams?.[assisterTeam]?.players?.[Number(assisterId?.slice(1))] || null;
   const minute = event?.m ?? frame?.minute ?? null;
@@ -26,21 +55,23 @@ export function buildGoalPopupData(D, frame) {
     label: 'xG',
     value: xg == null ? '–' : Number(xg).toFixed(2)
   });
-  if (assister) stats.push({
-    label: 'Assist',
-    value: assister.name || assister.surname || `#${assister.n || ''}`
-  });
-  const goalType = classifyGoal(event || {}, null);
   stats.push({
-    label: 'Goal type',
-    value: goalType === 'ownGoal' ? 'Own goal'
-      : goalType === 'penalty' ? 'Penalty'
-        : goalType === 'freeKick' ? 'Free kick'
-          : goalType === 'corner' ? 'Corner'
-            : goalType === 'header' ? 'Header'
-              : 'Open play'
+    label: 'Distance',
+    value: frame?.popup?.distance != null && Number.isFinite(+frame.popup.distance)
+      ? `${Number(frame.popup.distance)} m`
+      : (() => {
+          const apiDistance = shotDistance(D, event, frame, scorerId);
+          if (apiDistance != null) return `${Math.round(apiDistance)} m`;
+          const distance = computeGoalDistance(frame, scorerId, frameSw(frame));
+          return distance == null ? '–' : `${distance} m`;
+        })()
   });
-  if (event?.outcome) stats.push({ label: 'Shot outcome', value: event.outcome });
+  stats.push({
+    label: 'Assist by',
+    value: assister
+      ? (assister.surname || assister.name || `#${assister.n || ''}`)
+      : '–'
+  });
   return { player, scorerTeam, accent: D.teams?.[scorerTeam]?.color || '#f5c542',
     stats };
 }
