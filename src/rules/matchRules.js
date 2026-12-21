@@ -41,6 +41,7 @@ export const matchRules = {
       contentIn: 0.28,
       exit: 0.32
     },
+    stinger: { enabled: true, duration: 1.4, logoSize: 460, colorA: '#00e5ff', colorB: '#0c1115' },
     notifications: {
       enabled: true, duration: 2.5, width: 720, height: 100, y: 298,
       accent: { substitution: '#22d3ee', yellow: '#f5c542', red: '#ff4d4d' },
@@ -73,6 +74,15 @@ export const matchRules = {
     attackers: [2, 8],
     defenders: [2, 8],
     cameraMargin: 2.5
+  },
+  celebration: { // Scorer and teammates gather in one corner of the defender's half after a goal.
+    teammates: 4,       // teammates who join the scorer (the scorer is extra)
+    cornerInset: 2.5,   // m inside the touchline/goal line where the group gathers
+    ringRadius: 3.2,    // m from the corner point to the teammates (keeps >= spacing.minDistance)
+    moveFrames: 2,      // fixed keyframes used to run into the celebration group
+    stepSeconds: 0.25,  // keyframe spacing while running to the corner (<= timeline.maxKeyframeGapSeconds)
+    holdFrames: 1,      // keyframes spent standing in the corner
+    speedFactor: 0.9    // share of the role's top speed used for the run
   },
   timeline: {
     maxKeyframeGapSeconds: 1, // Target and hard maximum gap between match keyframes.
@@ -286,6 +296,28 @@ export function validateMatchRules(rules = matchRules) {
       }
     });
   });
+
+  nonNegative('celebration.cornerInset', rules.celebration?.cornerInset);
+  nonNegative('celebration.ringRadius', rules.celebration?.ringRadius);
+  nonNegative('celebration.stepSeconds', rules.celebration?.stepSeconds);
+  if (!Number.isInteger(rules.celebration?.moveFrames) || rules.celebration.moveFrames < 1) {
+    errors.push('celebration.moveFrames must be a positive integer');
+  }
+  if (!Number.isInteger(rules.celebration?.teammates) || rules.celebration.teammates < 0) {
+    errors.push('celebration.teammates must be a non-negative integer');
+  }
+  if (!Number.isInteger(rules.celebration?.holdFrames) || rules.celebration.holdFrames < 0) {
+    errors.push('celebration.holdFrames must be a non-negative integer');
+  }
+  if (!(rules.celebration?.speedFactor > 0 && rules.celebration.speedFactor <= 1)) {
+    errors.push('celebration.speedFactor must be between 0 and 1');
+  }
+  if (rules.celebration?.stepSeconds > rules.timeline?.maxKeyframeGapSeconds) {
+    errors.push('celebration.stepSeconds must not exceed timeline.maxKeyframeGapSeconds');
+  }
+  if (rules.celebration?.ringRadius * 0.5 < rules.spacing?.minDistance) {
+    errors.push('celebration.ringRadius is too small to keep spacing.minDistance between players');
+  }
   if (errors.length) throw new Error(`Invalid match rules:\n- ${errors.join('\n- ')}`);
   return rules;
 }

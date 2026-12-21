@@ -9,7 +9,8 @@ export function normalizeOverlaySettings(meta) {
   const notifications = source.notifications && typeof source.notifications === 'object' ? source.notifications : {};
   const summary = source.summary && typeof source.summary === 'object' ? source.summary : {};
   const goalPopup = source.goalPopup && typeof source.goalPopup === 'object' ? source.goalPopup : {};
-
+  const stinger = source.stinger && typeof source.stinger === 'object' ? source.stinger : {};
+  const hex = (value, fallback) => /^#[0-9a-f]{6}$/i.test(value || '') ? value : fallback; 
   return {
     channelLogo: typeof source.channelLogo === 'string' ? source.channelLogo : defaults.channelLogo,
     notifications: {
@@ -46,6 +47,14 @@ export function normalizeOverlaySettings(meta) {
       blur: clamp(summary.blur, 0, 40, defaults.summary.blur),
       panelSize: clamp(summary.panelSize, 0.45, 1, defaults.summary.panelSize),
       logoSize: clamp(summary.logoSize, 80, 360, defaults.summary.logoSize)
+    },
+
+    stinger: {
+      enabled: stinger.enabled !== false,
+      duration: clamp(stinger.duration, 0.6, 4, defaults.stinger.duration),
+      logoSize: clamp(stinger.logoSize, 120, 900, defaults.stinger.logoSize),
+      colorA: hex(stinger.colorA, defaults.stinger.colorA),
+      colorB: hex(stinger.colorB, defaults.stinger.colorB)
     },
     goalPopup: {
       enabled: goalPopup.enabled !== false,

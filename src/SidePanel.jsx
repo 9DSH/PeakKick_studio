@@ -13,7 +13,9 @@ import { BEHAVIOURS } from './behaviours.js';
 import { validateProject } from './ai/validate.js';
 import { describePlayerRule } from './rules/matchRules.js';
 import { buildNotifications } from './overlays/notifications.js';
-import { matchTimeToPresentationTime } from './overlays/presentationClock.js';
+import { matchTimeToPresentationTime, stingerWindow } from './overlays/presentationClock.js';
+import {normalizeOverlaySettings} from './overlays/overlaySettings.js';
+
 // Resize an uploaded photo to max 256px and return a small data URL.
 const readPhoto = (file, png) => new Promise((res) => {
   const im = new Image(), u = URL.createObjectURL(file);
@@ -435,6 +437,11 @@ Return this shape (add your described narration events):
       [key]: visible
     };
   });
+    const stingerSettings = normalizeOverlaySettings(D.meta).stinger;
+    const patchStinger = (patch) => upd((d) => {
+      d.meta.overlays.stinger = { ...normalizeOverlaySettings(d.meta).stinger, ...patch };
+    });
+  
   const editCommentary = (index, value, substitution) => upd((d) => {
     const frame = d.kfs[index];
     frame.comment = frame.comment || { type: 'info', text: '' };
@@ -1260,10 +1267,22 @@ Return this shape (add your described narration events):
                   <label className="hint toggle-row"><input type="checkbox" checked={D.meta.overlays.goalPopup.enabled!==false} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.enabled=e.target.checked})}/ >Enabled</label>
                   <label className="sl">Delay<input type="range" min="0" max="6" step=".1" value={D.meta.overlays.goalPopup.delay} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.delay=+e.target.value})}/></label>
                   <label className="sl">Duration<input type="range" min="2" max="6" step=".1" value={D.meta.overlays.goalPopup.duration} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.duration=+e.target.value})}/></label>
-<label className="sl">Card size<input type="range" min=".5" max="1.5" step=".05" value={D.meta.overlays.goalPopup.cardSize} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.cardSize=+e.target.value})}/></label>
-<label className="sl">Vertical position<input type="range" min="0" max="1920" value={D.meta.overlays.goalPopup.y} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.y=+e.target.value})}/></label>
+                  <label className="sl">Card size<input type="range" min=".5" max="1.5" step=".05" value={D.meta.overlays.goalPopup.cardSize} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.cardSize=+e.target.value})}/></label>
+                  <label className="sl">Vertical position<input type="range" min="0" max="1920" value={D.meta.overlays.goalPopup.y} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.y=+e.target.value})}/></label>
                   <label className="sl">Logo size<input type="range" min="80" max="360" value={D.meta.overlays.goalPopup.logoSize} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.logoSize=+e.target.value})}/></label>
                   <button onClick={()=>{const i=D.kfs.findIndex(k=>k.goalFor||k.comment?.type==='goal'||k.ev==='goal');if(i>=0)onSelectKeyframe?.(i)}}>Preview goal</button>
+                </Section>
+
+                <Section title="Half-time logo transition">
+                  <label className="hint toggle-row"><input type="checkbox" checked={stingerSettings.enabled} onChange={(e)=>patchStinger({enabled:e.target.checked})}/>Enabled</label>
+                  <label className="sl">Duration<input type="range" min="0.6" max="4" step=".1" value={stingerSettings.duration} onChange={(e)=>patchStinger({duration:+e.target.value})}/></label>
+                  <label className="sl">Logo size<input type="range" min="120" max="900" value={stingerSettings.logoSize} onChange={(e)=>patchStinger({logoSize:+e.target.value})}/></label>
+                  <div className="f">
+                    <label>Accent colour<input type="color" value={stingerSettings.colorA} onChange={(e)=>patchStinger({colorA:e.target.value})}/></label>
+                    <label>Panel colour<input type="color" value={stingerSettings.colorB} onChange={(e)=>patchStinger({colorB:e.target.value})}/></label>
+                  </div>
+                  <button onClick={()=>{const w=stingerWindow(D); if(w) onPreviewPopup?.(w.start + w.duration*0.5);}}>Preview (logo frame)</button>
+                  <small className="hint">Drag across the timeline there, or press Play, to see the whole animation.</small>
                 </Section>
               </>
               : matchSub === 'sound'

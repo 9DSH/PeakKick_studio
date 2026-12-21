@@ -44,6 +44,8 @@ import { deleteProject, loadProject, saveProject } from './projectStorage.js';
 import { fitProjectTo60 } from './timelineEngine.js';
 import { getPresentationDuration, matchTimeToPresentationTime } from './overlays/presentationClock.js';
 import { buildManualOpeningSequence } from './openingSequence.js';
+import {loadLogo} from './overlays/logo.js';
+
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
 
 export default function App() {
@@ -181,6 +183,8 @@ export default function App() {
     });
     return () => { cancelled = true; };
   }, [D, storageReady]);
+
+  useEffect(() => { loadLogo(D.meta.overlays.channelLogo); }, [D.meta.overlays.channelLogo]);
 
   const upd = (fn) =>
     setD((d) => {

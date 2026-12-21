@@ -1,4 +1,4 @@
-import { attackDir, fieldForAttacker, goalBallPoint } from '../orientation.js';
+import { attackDir, fieldForAttacker, goalBallPoint, opponentGoalY } from '../orientation.js';
 import { deterministicLineupStart, kickoffFrameFromLineup } from './lineups.js';
 import { pointTeamFrame, pointWorld, projectIntoZone, zoneFor } from '../roleZones.js';
 import { eventHalf, isHalfTimeSubstitution, parseMatchMinute } from '../timelineEngine.js';
@@ -305,6 +305,85 @@ function addQuietPassFrames(D, frames, positions, activePlayers, side, half, cur
   }
   return { cursor, frameId, holder };
 }
+function addCelebrationFrames(D, frames, positions, activePlayers, event, moment, half, cursor, frameId, score) {
+  const cfg = matchRules.celebration;
+  const goalFrame = frames.at(-1);
+  if (!goalFrame || !cfg || cfg.teammates <= 0) return { cursor, frameId };
+  const side = goalFrame.goalFor || event.team || event.k || 'A';
+  const sw = half === 2;
+  const dir = attackDir(side, sw);
+  const goalY = opponentGoalY(side, sw);
+  const players = D.teams[side]?.players || [];
+  const roleOf = (index) => String(players[index]?.role || players[index]?.autoRole || '').toUpperCase();
+
+  // The scorer leads the group. For an own goal there is no scorer on the celebrating side.
+  const scorerId = !event.ownGoal ? (event.scorer || event.player || null) : null;
+  const scorerOk = !!scorerId && scorerId[0] === side && activePlayers.has(scorerId) &&
+    Array.isArray(positions[side]?.[Number(scorerId.slice(1))]);
+  const scorerPoint = scorerOk ? positions[side][Number(scorerId.slice(1))] : null;
+
+  // One corner of the DEFENDER's half, on the scorer's side of the pitch.
+  const cornerX = (scorerPoint ? scorerPoint[0] : 34) < 34 ? cfg.cornerInset : 68 - cfg.cornerInset;
+  const corner = [cornerX, goalY - dir * cfg.cornerInset];
+  const inwardX = cornerX < 34 ? 1 : -1;
+
+  const mates = players
+    .map((_, index) => ({ id: `${side}${index}`, index, role: roleOf(index), point: positions[side]?.[index] }))
+    .filter((entry) => activePlayers.has(entry.id) && entry.id !== scorerId && entry.role !== 'GK' &&
+      Array.isArray(entry.point) && entry.point[1] >= 0 && entry.point[1] <= 105)
+    .sort((a, b) => Math.hypot(a.point[0] - corner[0], a.point[1] - corner[1]) -
+      Math.hypot(b.point[0] - corner[0], b.point[1] - corner[1]))
+    .slice(0, cfg.teammates + (scorerOk ? 0 : 1));
+
+  const group = [
+    ...(scorerOk ? [{ id: scorerId, index: Number(scorerId.slice(1)), role: roleOf(Number(scorerId.slice(1))), point: scorerPoint }] : []),
+    ...mates
+  ];
+  if (group.length < 2) return { cursor, frameId };
+
+  // Scorer on the corner point, teammates on a quarter-circle around him.
+  const target = new Map();
+  if (scorerOk) target.set(scorerId, [...corner]);
+  mates.forEach((mate, j) => {
+    const angle = mates.length > 1 ? j * (Math.PI / 2) / (mates.length - 1) : Math.PI / 4;
+    target.set(mate.id, [
+      corner[0] + inwardX * Math.cos(angle) * cfg.ringRadius,
+      corner[1] - dir * Math.sin(angle) * cfg.ringRadius
+    ]);
+  });
+
+  const origin = new Map(group.map((entry) => [entry.id, [...entry.point]]));
+  const steps = cfg.moveFrames;
+  const zoneExempt = Object.fromEntries(group.map((entry) => [entry.id, 'celebration']));
+  const ball = Array.isArray(goalFrame.ball) ? [...goalFrame.ball] : goalBallPoint(side, sw);
+
+  for (let step = 1; step <= steps + cfg.holdFrames; step++) {
+    const amount = Math.min(1, step / steps);
+    const pos = { A: positions.A.map((p) => [...p]), B: positions.B.map((p) => [...p]) };
+    group.forEach((entry) => {
+      const from = origin.get(entry.id), to = target.get(entry.id);
+      pos[side][entry.index] = [from[0] + (to[0] - from[0]) * amount, from[1] + (to[1] - from[1]) * amount];
+    });
+    cursor = +(cursor + cfg.stepSeconds).toFixed(2);
+    frames.push({
+      id: frameId++, t: cursor,
+      minute: goalFrame.minute, half, sw, sl: half === 1 ? '1H' : '2H',
+      field: goalFrame.field,               // stay on the defender camera
+      A: pos.A, B: pos.B, ball, hold: null,
+      actor: scorerOk ? scorerId : null,
+      score: [...score],
+      momentId: moment.key, momentType: 'reaction',
+      celebration: true, zoneExempt: { ...zoneExempt },
+      comment: { type: 'info', text: 'Celebration in the corner' },
+      generated: { source: 'director' }
+    });
+    positions.A = pos.A.map((p) => [...p]);
+    positions.B = pos.B.map((p) => [...p]);
+  }
+  positions.ball = [...ball];
+  return { cursor, frameId };
+}
+
 
 export function writeDirectorKeyframes(D, moments, scripts) {
   const firstLineup = deterministicLineupStart(D, 1, 1);
@@ -437,6 +516,10 @@ export function writeDirectorKeyframes(D, moments, scripts) {
         positions.ball = [...finalFrame.ball];
         cursor = finalFrame.t;
         if (moment.event.outcome === 'goal') {
+          const celebration = addCelebrationFrames(D, frames, positions, activePlayers,
+            moment.event, moment, half, cursor, frameId, score);
+          cursor = celebration.cursor;
+          frameId = celebration.frameId;
           const restart = addGoalKickoffFrame(
             D, frames, positions, moment.event, moment,
             +(cursor + Math.min(1, matchRules.timeline.quietPassGapSeconds)).toFixed(2), frameId++, score
@@ -603,6 +686,10 @@ export function writeDirectorKeyframes(D, moments, scripts) {
           }
         });
         if (event.outcome === 'goal') {
+          const celebration = addCelebrationFrames(D, frames, positions, activePlayers,
+            event, moment, half, cursor, frameId, score);
+          cursor = celebration.cursor;
+          frameId = celebration.frameId;
           const restart = addGoalKickoffFrame(
             D, frames, positions, event, moment,
             +(cursor + Math.min(1, matchRules.timeline.quietPassGapSeconds)).toFixed(2), frameId++, score

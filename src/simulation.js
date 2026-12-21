@@ -373,7 +373,7 @@ export function ensureFormationResetKeyframes(D) {
 
   [...targets].sort((a, b) => b - a).forEach((index) => {
     const next = D.kfs[index + 1];
-    if (next?.kickoffRestart) return;
+    if (next?.kickoffRestart || next?.celebration) return;
     if (next?.reset) {
       const replacement = createFormationResetFrame(D.kfs[index], next.id, next.t);
       D.kfs[index + 1] = replacement;

@@ -297,7 +297,7 @@ export function auditProject(D, { hz = 10 } = {}) {
       }
       if (freeStart == null) freeStart = frame.t;
       if (frame.t - freeStart > matchRules.ball.freeBallMaxSeconds &&
-          frame.ph !== 'HT' && frame.ph !== 'FT' &&
+          frame.ph !== 'HT' && frame.ph !== 'FT' && !frame.celebration &&
           !frame.preset?.id?.includes('penalty') && !frame.lineupStart) {
         addFailure(byId['A-POSSESSION'], `keyframe:${frame.id}`, frame.t,
           'free ball exceeds maximum stationary time');

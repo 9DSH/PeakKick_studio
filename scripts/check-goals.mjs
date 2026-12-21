@@ -92,6 +92,31 @@ const tacticalErrors = project.validationReport.filter((item) =>
 assert.deepEqual(tacticalErrors, [],
   `goal presets satisfy movement and camera validation: ${JSON.stringify(tacticalErrors)}`);
 
+for (const event of project.events.filter((item) => item.kind === 'goal' && item.outcome === 'goal')) {
+  const goalIndex = project.kfs.findIndex((frame) =>
+    frame.evId === event.id && frame.outcome === 'goal'
+  );
+  assert.ok(goalIndex >= 0, `${event.id} has an in-goal keyframe`);
+  const celebrationFrames = project.kfs.slice(goalIndex + 1).filter((frame) =>
+    frame.celebration && frame.momentId === `api-${event.id}`
+  );
+  assert.ok(celebrationFrames.length >= 2 && celebrationFrames.length <= 3,
+    `${event.id} celebration is a fast two-step gather plus one hold`);
+  const goalFrame = project.kfs[goalIndex];
+  assert.ok(celebrationFrames.every((frame) =>
+    frame.t > goalFrame.t
+  ), `${event.id} celebration keyframes follow the in-goal keyframe`);
+  if (!event.ownGoal) {
+    const side = event.team || event.k || 'A';
+    const scorer = event.scorer || event.player;
+    const scorerIndex = Number(String(scorer).slice(1));
+    const gathered = celebrationFrames.at(-1);
+    assert.ok(gathered, `${event.id} has a gathered celebration frame`);
+    assert.ok(gathered[side][scorerIndex].every((value) => Number.isFinite(value)),
+      `${event.id} scorer has a finite gathered position`);
+  }
+}
+
 const openPlayFrames = project.kfs.filter((frame) =>
   frame.momentId === 'api-g1' && frame.preset?.tactical
 );
@@ -173,8 +198,8 @@ restartExpectations.forEach(([eventId, side]) => {
   const restartIndex = project.kfs.indexOf(restart);
   const goalIndex = project.kfs.reduce((last, frame, index) =>
     frame.momentId === `api-${eventId}` && frame.preset ? index : last, -1);
-  assert.equal(restartIndex, goalIndex + 1,
-    `${eventId} restart immediately follows its goal preset`);
+  assert.ok(restartIndex > goalIndex,
+    `${eventId} restart follows its goal preset and fast celebration`);
   ['A', 'B'].forEach((team) => project.teams[team].players.forEach((player, index) => {
     if (player.bench || player.join === 'never') return;
     const point = restart[team][index];

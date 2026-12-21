@@ -1266,7 +1266,7 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
   const m = D.meta, TA = D.teams.A, TB = D.teams.B;
   const prev = edit && sel > 0 ? D.kfs[sel - 1] : null;
   const celebration = edit ? null : [...D.kfs].reverse().find((k) =>
-    k.comment?.type === 'goal' && t >= k.t && t < k.t + 2.4
+    k.comment?.type === 'goal' && t >= k.t && t < k.t + 0.75
   );
   const scoringTeam = celebration && (celebration.goalFor || celebration.actor?.[0]);
   const attacksUp = !!scoringTeam && attackDir(scoringTeam, frameSw(celebration)) > 0;
@@ -1502,7 +1502,8 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
 
     if (g) {
       const k = t - g.t;
-      const celebrationWorld = g.actor ? celebrationPosition(g.actor) : [34, 90];
+      const ringId = g.ownGoal || g.og ? null : g.actor;
+      const celebrationWorld = ringId ? pos(D, ringId, t) : pos(D, 'ball', t);
       const sp = proj(v, celebrationWorld), celebrationScale = depthScale(v, celebrationWorld);
 
       ctx.strokeStyle = `rgba(255,255,255,${.5 + .4 * Math.sin(t * 8)})`;

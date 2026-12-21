@@ -108,7 +108,7 @@ export function validateChunk(D, frames, options = {}) {
         if (presetParticipant && !frame.preset?.tactical) return;
         if (frame.zoneExempt?.[id] === 'scripted action' && !frame.preset?.tactical) return;
         if (frame.zoneExempt?.[id] === 'red-card exit' || frame.redExitPlayer === id) return;
-        if (['half-time gather', 'kickoff lineup'].includes(frame.zoneExempt?.[id])) return;
+        if (['half-time gather', 'kickoff lineup', 'celebration'].includes(frame.zoneExempt?.[id])) return;
         if (!presetParticipant) {
           const zone = zoneFor(player, team, D.teams[team].formation, !!frame.sw);
           if (frame.zoneExempt?.[id] !== 'role-zone transition' &&
@@ -119,6 +119,7 @@ export function validateChunk(D, frames, options = {}) {
         const previous = combined[index - 1];
         const previousPoint = previous?.[team]?.[playerIndex] || previous?.mv?.[id];
         const elapsed = frame.t - (previous?.t ?? frame.t);
+        if (frame.celebration || previous?.celebration) return;
         if ((frame.preset?.participants?.[id] && !frame.preset?.tactical) ||
             (previous?.preset?.participants?.[id] && !previous.preset?.tactical)) return;
         if (previousPoint && elapsed > 0 && !frame.instant && !previous.instant &&

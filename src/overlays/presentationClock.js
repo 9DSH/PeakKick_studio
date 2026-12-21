@@ -23,6 +23,21 @@ export function buildPresentationHolds(D) {
     }
   }
 
+  const stingerCfg = settings.stinger ?? matchRules.overlays.stinger;
+  const htFrame = frames.find((frame) => frame.ph === 'HT');
+  if (htFrame && stingerCfg.enabled !== false) {
+    const next = frames.find((frame) => frame.t > htFrame.t);
+    holds.push({
+      atMatchTime: htFrame.t,
+      duration: Math.max(0.6, Number(stingerCfg.duration) || matchRules.overlays.stinger.duration),
+      type: 'stinger',
+      data: {
+        nextMatchTime: next?.t ?? htFrame.t,
+        underlay: settings?.summary?.enabled !== false && settings.summary.firstHalfEnabled !== false ? 'summary' : null
+      }
+    });
+  }
+
   if (settings?.goalPopup?.enabled !== false) {
     const goalKeys = new Set();
     frames.forEach((frame) => {
@@ -103,3 +118,12 @@ export function getPresentationDuration(D) {
   return matchLength + buildPresentationHolds(D).reduce((sum, hold) => sum + hold.duration, 0);
 }
 
+
+export function stingerWindow(D) {
+  let consumed = 0;
+  for (const hold of buildPresentationHolds(D)) {
+    if (hold.type === 'stinger') return { start: hold.atMatchTime + consumed, duration: hold.duration };
+    consumed += hold.duration;
+  }
+  return null;
+}
