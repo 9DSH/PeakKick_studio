@@ -4,8 +4,8 @@ import { normalizeOverlaySettings } from './overlaySettings.js';
 const FONT = 'Verdana, Tahoma, Arial, sans-serif';
 const TOP_LIMIT = 310; // keeps the pop-up clear of the scoreboard
 const THEMES = {
-  yellow: { title: 'YELLOW CARD', card: '#f7c32e', edge: '#9a8428', bg: 'rgba(36,40,24,.95)' },
-  red: { title: 'RED CARD', card: '#ef3b3b', edge: '#a23a32', bg: 'rgba(46,24,24,.95)' }
+  yellow: { title: 'YELLOW CARD', card: '#f7c32e', edge: '#9a8428', bg: 'rgba(36, 40, 24, 0.80)' },
+  red: { title: 'RED CARD', card: '#ef3b3b', edge: '#a23a32', bg: 'rgba(46,24,24,.80)' }
 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
