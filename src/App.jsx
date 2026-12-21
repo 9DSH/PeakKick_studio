@@ -45,6 +45,7 @@ import { fitProjectTo60 } from './timelineEngine.js';
 import { getPresentationDuration, matchTimeToPresentationTime } from './overlays/presentationClock.js';
 import { buildManualOpeningSequence } from './openingSequence.js';
 import {loadLogo} from './overlays/logo.js';
+import { applyPresetDurations, setPresetDuration } from './presetTiming.js';
 
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
 
@@ -356,6 +357,14 @@ export default function App() {
         k[index].manual = { ...(k[index].manual || {}), modified: true, source: 'manual' };
       });
     });
+  };
+
+  const resizePreset = (group, seconds) => {
+    const result = setPresetDuration(structuredClone(D), group, seconds);
+    if (!result) return;
+    upd((d) => { setPresetDuration(d, group, seconds); });
+    setMsg(`Preset length is now ${result.duration.toFixed(1)} s.${result.tooFast
+      ? ` ${result.tooFast} player(s) now move faster than their top speed.` : ''}`);
   };
 
   const add = (kind = 'empty') => {
@@ -1064,6 +1073,7 @@ export default function App() {
       );
     }));
     ensureFormationResetKeyframes(next);
+    applyPresetDurations(next);
     setD(next);
     setMsg(`Regenerated preset group.${built.warnings.length ? ` ${built.warnings.join(' ')}` : ''}`);
   };
@@ -1333,6 +1343,7 @@ export default function App() {
         onInsertPreset={insertPreset}
         onInsertOpening={insertOpeningSequence}
         onRegeneratePreset={regeneratePreset}
+        onPresetDuration={resizePreset}
         onRegenerateMoment={regenerateMoment}
         onDetachPreset={detachPreset}
         onKeyframePlayerVisibility={setPresetPlayerVisibility}
@@ -1361,6 +1372,7 @@ export default function App() {
         maxSeconds={D.meta.replayLimit?.enabled ? 60 : tot}
         phRef={ph}
         onSel={pick}
+        onPresetDuration={resizePreset}
         onTime={setTime}
         onTimes={setTimes}
         onField={setField}

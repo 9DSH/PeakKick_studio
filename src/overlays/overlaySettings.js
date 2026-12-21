@@ -21,8 +21,6 @@ export function normalizeOverlaySettings(meta) {
       y: clamp(notifications.y, 0, 1920, defaults.notifications.y),
       accent: {
         substitution: notifications.accent?.substitution || defaults.notifications.accent.substitution,
-        yellow: notifications.accent?.yellow || defaults.notifications.accent.yellow,
-        red: notifications.accent?.red || defaults.notifications.accent.red
       },
       fontSize: clamp(notifications.fontSize, 14, 36, defaults.notifications.fontSize),
       animation: ['none', 'slide', 'fade', 'slideFade'].includes(notifications.animation)
@@ -43,7 +41,9 @@ export function normalizeOverlaySettings(meta) {
       enabled: summary.enabled !== false,
       firstHalfEnabled: summary.firstHalfEnabled !== false,
       fullTimeEnabled: summary.fullTimeEnabled !== false,
-      seconds: clamp(summary.seconds, 2, 15, defaults.summary.seconds),
+      seconds: clamp(summary.seconds, 1, 60, defaults.summary.seconds),
+      firstHalfSeconds: clamp(summary.firstHalfSeconds ?? summary.seconds, 1, 60, defaults.summary.seconds),
+      fullTimeSeconds: clamp(summary.fullTimeSeconds ?? summary.seconds, 1, 60, defaults.summary.seconds),
       blur: clamp(summary.blur, 0, 40, defaults.summary.blur),
       panelSize: clamp(summary.panelSize, 0.45, 1, defaults.summary.panelSize),
       logoSize: clamp(summary.logoSize, 80, 360, defaults.summary.logoSize)
@@ -55,6 +55,11 @@ export function normalizeOverlaySettings(meta) {
       logoSize: clamp(stinger.logoSize, 120, 900, defaults.stinger.logoSize),
       colorA: hex(stinger.colorA, defaults.stinger.colorA),
       colorB: hex(stinger.colorB, defaults.stinger.colorB)
+    },
+    cardPopup: {
+      enabled: source.cardPopup?.enabled !== false,
+      duration: clamp(source.cardPopup?.duration, 1, 15, defaults.cardPopup.duration),
+      size: clamp(source.cardPopup?.size, 0.6, 1.5, defaults.cardPopup.size)
     },
     goalPopup: {
       enabled: goalPopup.enabled !== false,

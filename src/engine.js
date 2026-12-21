@@ -13,6 +13,7 @@ import { normalizeOverlaySettings } from './overlays/overlaySettings.js';
 import { drawNotifications } from './overlays/notifications.js';
 import { drawSpotlights } from './overlays/spotlights.js';
 import { statsAt } from './overlays/matchStats.js';
+import { collectCards, drawCardBadge, drawCardPopups } from './overlays/cards.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -1362,6 +1363,7 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
     ctx.restore();
   }
   drawStadiumFlashes(ctx, D, v, t, edit, visualDrawHelpers);
+  const cards = collectCards(D);
   if (import.meta.env?.DEV && edit && m.showVisualDebug) drawVisualDebugZones(ctx, v);
   ctx.save();
   try {
@@ -1433,6 +1435,8 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
         : getBakedSpecialAt(D, t, id);
       dot(ctx, v, position, p, T.color, edit && se === id, showNames, al,
         special, t);
+      const badgeAt = proj(v, position);
+      drawCardBadge(ctx, cards, id, t, badgeAt[0], badgeAt[1], 27 * (p.size || 1) * depthScale(v, position), al);
       if (edit && m.showLineupDebug) {
         const q = proj(v, position);
         const scale = depthScale(v, position);
@@ -1471,6 +1475,18 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
   } finally {
   ctx.restore();
   }
+
+  if (!options.hideScoreboard) drawCardPopups(ctx, D, cards, t, edit, (card) => {
+    const player = D.teams[card.id[0]]?.players[+card.id.slice(1)];
+    if (!player) return null;
+    // A sent-off player has left, so the pop-up stays where the card was shown.
+    const here = presence(D, player, t, edit) > 0 && !s0.hidden?.includes(card.id);
+    const world = here ? (edit ? gp(cur, card.id) : pos(D, card.id, t)) : card.from;
+    if (!world || !inView(v, world, 2.5)) return null;
+    const at = renderPlayerPosition(v, world, player);
+    const [x, y] = proj(v, at);
+    return { x, y, r: 27 * (player.size || 1) * depthScale(v, at), player };
+  });
 
   if (!options.hideScoreboard) ui(ctx, D, t, edit, sel);
 

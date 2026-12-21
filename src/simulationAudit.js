@@ -228,7 +228,7 @@ export function auditProject(D, { hz = 10 } = {}) {
     const gap = frame.t - previous.t;
     const exception = frame.ph === 'HT' || frame.ph === 'FT' ||
       previous.ph === 'HT' || previous.ph === 'FT';
-    if (!exception && gap > matchRules.timeline.maxKeyframeGapSeconds + EPSILON) {
+    if (!exception && !frame.timeScaled && gap > matchRules.timeline.maxKeyframeGapSeconds + EPSILON) {
       addFailure(byId['A-GAP'], `keyframe:${frame.id}`, frame.t,
         'gap exceeds maximum keyframe gap', { gap: +gap.toFixed(2),
           previousId: previous.id, frameId: frame.id });

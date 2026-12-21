@@ -33,7 +33,8 @@ export default function Timeline({
   onSwapOnlyThisChange,
   onFitTo60,
   onUndoFit,
-  canUndoFit
+  canUndoFit,
+  onPresetDuration
 }) {
   const sc = useRef();
   const inner = useRef();
@@ -176,7 +177,9 @@ export default function Timeline({
 
       const t = tAt(e);
 
-      if (d.kind === 'scrub') {
+      if (d.kind === 'resize') {
+        onPresetDuration?.(d.group, snap(matchTimeAt(e) - d.start));
+      } else if (d.kind === 'scrub') {
         onScrub(t);
       } else {
         const delta = snap(matchTimeAt(e) - d.startTime);
@@ -231,6 +234,15 @@ export default function Timeline({
   };
 
   const down = (e) => {
+    const handle = e.target.closest('[data-preset-resize]');
+    if (handle) {
+      e.preventDefault();
+      const group = handle.dataset.presetResize;
+      const start = k.find((frame) => frame.preset?.group === group).t;
+      dr.current = { kind: 'resize', group, start };
+      setFz([a, b]);
+      return;
+    }
     const groupMarker = e.target.closest('[data-preset-group]');
     if (groupMarker) {
       e.preventDefault();
@@ -557,7 +569,10 @@ export default function Timeline({
                     data-preset-group={range.group}
                     style={{                     left: KP(k[range.first].t), width: Math.max(10, KP(k[range.last].t) - KP(k[range.first].t)) }}
                     title={`${PRESETS[range.id]?.label || range.id} · ${range.group}`}
-                  ><span>{PRESETS[range.id]?.label || range.id}</span></div>;
+                  ><span>{PRESETS[range.id]?.label || range.id}</span>
+                    <i data-preset-resize={range.group} title="Drag to stretch or compact"
+                      style={{ position: 'absolute', right: -5, top: -9, width: 10, height: 16, borderRadius: 3, background: '#a78bfa', cursor: 'ew-resize', zIndex: 4 }} />
+                  </div>;
                 })()}
 
                 {visible && D.evOn?.sub !== false && (f.ev === 'sub' || f.htSubs) && (
@@ -616,7 +631,7 @@ export default function Timeline({
       <p className="hint" style={{ textAlign: 'center' }}>
         Drag markers to change their time. Ctrl/Cmd-click selects multiple markers;
         Shift-click selects a range. Drag any selected marker to move them together.
-        Drag a preset bracket to move that group. Click empty space to scrub,
+        Drag a preset bracket to move that group, or its right handle to change its length. Click empty space to scrub,
         Ctrl + mouse wheel (or the + and − buttons) to zoom. H/A/F under a marker
         = Home, Away or Full field. ⚽ = goal, +A9 / -B4 = player joins / leaves.
       </p>

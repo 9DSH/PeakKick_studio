@@ -44,7 +44,7 @@ export const matchRules = {
     stinger: { enabled: true, duration: 1.4, logoSize: 460, colorA: '#00e5ff', colorB: '#0c1115' },
     notifications: {
       enabled: true, duration: 2.5, width: 720, height: 100, y: 298,
-      accent: { substitution: '#22d3ee', yellow: '#f5c542', red: '#ff4d4d' },
+      accent: { substitution: '#22d3ee' },
       fontSize: 23, animation: 'slideFade',
       fields: { avatar: true, name: true, number: true, minute: true }
     },
@@ -54,6 +54,7 @@ export const matchRules = {
     goalPopup: {
       enabled: true, delay: 1, duration: 2, cardSize: 1, x: 540, y: 960, logoSize: 220
     },
+    cardPopup: { enabled: true, duration: 4, size: 1 }, // Card pop-up attached to the booked player.
     channelLogo: '/PeakKick_logo.png'
   },
   replayLimit: { enabled: false, seconds: 60 }, // Optional cap; disabled means retain every moment.

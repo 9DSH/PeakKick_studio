@@ -11,14 +11,14 @@ export function buildPresentationHolds(D) {
   if (settings?.summary?.enabled !== false) {
     const ht = frames.find((frame) => frame.ph === 'HT');
     if (ht && settings.summary.firstHalfEnabled !== false) {
-      const base = settings.summary.seconds ?? matchRules.overlays.summary.seconds;
-      const duration = Math.max(5, Number(base) || 5);
+      const base = settings.summary.firstHalfSeconds ?? settings.summary.seconds ?? matchRules.overlays.summary.seconds;
+      const duration = Math.max(1, Number(base) || 5);
       holds.push({ atMatchTime: ht.t, duration, type: 'summary', data: { period: 'h1', frameId: ht.id } });
     }
     const ft = frames.find((frame) => frame.ph === 'FT');
     if (ft && settings.summary.fullTimeEnabled !== false) {
-      const base = settings.summary.seconds ?? matchRules.overlays.summary.seconds;
-      const duration = Math.max(5, Number(base) || 5);
+      const base = settings.summary.fullTimeSeconds ?? settings.summary.seconds ?? matchRules.overlays.summary.seconds;
+      const duration = Math.max(1, Number(base) || 5);
       holds.push({ atMatchTime: ft.t, duration, type: 'summary', data: { period: 'full', frameId: ft.id } });
     }
   }

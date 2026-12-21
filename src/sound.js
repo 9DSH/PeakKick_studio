@@ -145,9 +145,14 @@ export function buildCues(D) {
   let boxStart = null;
   let attackingThirdStart = null;
 
+  // The opening lineup frame is instant, so it must not depend on the loop's skip rule.
+  add(0.05, 'kickoff1');
+
   frames.forEach((f, i) => {
-    if (f.bridge || f.reset || f.instant && !['HT', 'H2', 'FT'].includes(f.ph) || hidden(D, f)) return;
-    if (i === 0) add(0.05, 'kickoff1');
+    // Half-time, restart and full-time frames always count: skipping H2 leaves the audio muted.
+    const phaseStart = ['HT', 'H2', 'FT'].includes(f.ph) &&
+      frames.findIndex((frame) => frame.ph === f.ph) === i;
+    if (!phaseStart && (f.bridge || f.reset || f.instant || hidden(D, f))) return;
     if (f.ph === 'H2') add(f.t, 'kickoff2');
     if (f.ph === 'HT') {
       add(f.t, 'halftime');

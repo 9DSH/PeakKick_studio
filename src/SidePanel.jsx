@@ -6,6 +6,7 @@ import { FORMATIONS, firstVacantFormationSlot, positionForFormationSlot, setTeam
 import { parseNarration, validateNarration } from './narration.js';
 import { PRESET_LIST, PRESETS, presetPromptSchema } from './presets.js';
 import { frameSw, sideDefendingHalf } from './orientation.js';
+import PresetLength from './PresetLength.jsx';
 import SoundPanel from './SoundPanel.jsx';
 import VisualPanel from './VisualPanel.jsx';
 import { normalizeVisualSettings } from './visualEffects.js';
@@ -170,7 +171,7 @@ function RulesPanel({ D, upd, selectedId, frameIndex, onSelectKeyframe, onOpenKe
   </>;
 }
 
-export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange, onPlaceSpotlight, onPreviewPopup, onPreviewBanner }) {
+export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange, onPlaceSpotlight, onPreviewPopup, onPreviewBanner, onPresetDuration }) {
   const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [importSub, setImportSub] = useState('match'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
   const [openingSide, setOpeningSide] = useState('A');
@@ -639,6 +640,7 @@ Return this shape (add your described narration events):
             setSe(kf.actor || kf.hold || participant || null);
           }}>Edit this keyframe manually</button>
           <p className="hint">Drag a player on the pitch or edit their X/Y coordinates. Manual player positions are preserved when movement is re-simulated.</p>
+          <PresetLength D={D} group={kf.preset.group} onResize={onPresetDuration} />
           <label>Change preset type
             <select value={swapPresetId} onChange={(e) => setSwapPresetId(e.target.value)}>
               {PRESET_LIST.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
@@ -692,6 +694,7 @@ Return this shape (add your described narration events):
               ? <button onClick={() => onAttach?.(se)}>Attach ball to selected player</button>
               : null}
         </div>
+        {kf.preset && <PresetLength D={D} group={kf.preset.group} onResize={onPresetDuration} />}
         <SubTabs items={[['moment','Moment'],['movements','Movements'],['players','Players'],['stats','Stats']]} value={kfSub} onChange={setKfSub}/>
         {kfSub==='moment'&&<><Section title="Timing & view"><div className="f"><label>Match minute<input type="number" step="0.1" value={kf.minute??0} onChange={(e)=>K(f=>{f.minute=+e.target.value;f.manual.modified=true})}/></label><label>View<select title="Home bg shows the physical bottom half; Away bg shows the physical top half." value={kf.field} onChange={(e)=>onField(e.target.value)}><option value="full">Full pitch</option><option value="away">Away bg (top)</option><option value="home">Home bg (bottom)</option></select></label></div>
           <p className="hint">Home defends: {sideDefendingHalf('A', frameSw(kf))} {sideDefendingHalf('A', frameSw(kf)) === 'bottom' ? '▼' : '▲'} / Away defends: {sideDefendingHalf('B', frameSw(kf))} {sideDefendingHalf('B', frameSw(kf)) === 'bottom' ? '▼' : '▲'}</p>
@@ -767,25 +770,21 @@ Return this shape (add your described narration events):
             }}>Preview pop-up</button>
           </>}
         </Section>
-        <Section title="Notification">
+        <Section title="Substitution notification">
           <small className="hint">Editing keyframe {sel + 1}</small>
           <div className="r">
             <button className="pri" onClick={()=>K(f=>{f.banner={...(f.banner||{}),type:'sub',visible:true,duration:2.5,team:'A',swaps:[{team:'A'}]};})}>Add</button>
             <button className="dng" onClick={()=>K(f=>{delete f.banner})}>Remove</button>
           </div>
-          {kf.banner && <>
-            <label>Type<select value={kf.banner.type||'sub'} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),type:e.target.value};})}><option value="sub">Substitution</option><option value="yellow">Yellow card</option><option value="red">Red card</option></select></label>
-            {(kf.banner.type==='yellow'||kf.banner.type==='red') ? <>
-              <label>Team<select value={kf.banner.team||'A'} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),team:e.target.value};})}><option value="A">{D.teams.A.name}</option><option value="B">{D.teams.B.name}</option></select></label>
-              <label>Player<select value={kf.banner.player||''} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),player:e.target.value||null};})}><option value="">Select player</option>{['A','B'].flatMap(team=>D.teams[team].players.map((p,i)=><option key={`${team}${i}`} value={`${team}${i}`}>#{p.n||i+1} {p.surname||p.name||'Player'} · {D.teams[team].name}</option>))}</select></label>
-            </> : <>
+          {kf.banner?.type === 'sub' && <>
+            <>
               {(kf.banner.swaps?.length?kf.banner.swaps:[{team:kf.banner.team||'A',incoming:kf.banner.incoming,outgoing:kf.banner.outgoing}]).map((swap,index)=><div className="f" key={index}>
                 <label>Team<select value={swap.team||kf.banner.team||'A'} onChange={(e)=>K(f=>{f.banner={...(f.banner||{})};const swaps=[...(f.banner.swaps?.length?f.banner.swaps:[{team:f.banner.team||'A',incoming:f.banner.incoming,outgoing:f.banner.outgoing}])];swaps[index]={...(swaps[index]||{}),team:e.target.value};f.banner.swaps=swaps.slice(0,4);})}><option value="A">{D.teams.A.name}</option><option value="B">{D.teams.B.name}</option></select></label>
                 <label>Outgoing<select value={swap.outgoing||''} onChange={(e)=>K(f=>{f.banner={...(f.banner||{})};const swaps=[...(f.banner.swaps?.length?f.banner.swaps:[{}])];swaps[index]={...(swaps[index]||{}),outgoing:e.target.value||null};f.banner.swaps=swaps.slice(0,4);})}><option value="">Select player</option>{['A','B'].flatMap(team=>D.teams[team].players.map((p,i)=><option key={`${team}${i}`} value={`${team}${i}`}>#{p.n||i+1} {p.surname||p.name||'Player'}</option>))}</select></label>
                 <label>Incoming<select value={swap.incoming||''} onChange={(e)=>K(f=>{f.banner={...(f.banner||{})};const swaps=[...(f.banner.swaps?.length?f.banner.swaps:[{}])];swaps[index]={...(swaps[index]||{}),incoming:e.target.value||null};f.banner.swaps=swaps.slice(0,4);})}><option value="">Select player</option>{['A','B'].flatMap(team=>D.teams[team].players.map((p,i)=><option key={`${team}${i}`} value={`${team}${i}`}>#{p.n||i+1} {p.surname||p.name||'Player'}</option>))}</select></label>
               </div>)}
               <div className="r"><button onClick={()=>K(f=>{f.banner={...(f.banner||{})};const swaps=f.banner.swaps?.length?[...f.banner.swaps]:[{}];if(swaps.length<4){swaps.push({team:swaps[0]?.team||'A'});f.banner.swaps=swaps;}})}>Add swap</button><button onClick={()=>K(f=>{f.banner={...(f.banner||{})};const swaps=[...(f.banner.swaps||[])];swaps.pop();if(swaps.length)f.banner.swaps=swaps;else delete f.banner.swaps;})}>Remove swap</button></div>
-            </>}
+            </>
             <div className="f">
               <label>Minute<input type="number" step="0.1" value={kf.banner.minute??kf.minute??0} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),minute:e.target.value===''?null:+e.target.value};})}/></label>
               <label>Duration (s)<input type="number" min="1" max="8" step="0.1" value={kf.banner.duration??2.5} onChange={(e)=>K(f=>{f.banner={...(f.banner||{}),duration:+e.target.value};})}/></label>
@@ -1254,14 +1253,20 @@ Return this shape (add your described narration events):
                 </Section>
                 <Section title="Half-time / full-time summary">
                   <label className="hint toggle-row"><input type="checkbox" checked={D.meta.overlays.summary.enabled!==false} onChange={(e)=>upd(d=>{d.meta.overlays.summary.enabled=e.target.checked})}/>Enabled</label>
-                  <label className="sl">Display seconds<input type="range" min="2" max="15" value={D.meta.overlays.summary.seconds} onChange={(e)=>upd(d=>{d.meta.overlays.summary.seconds=+e.target.value})}/></label>
+                  <label className="sl">Half-time stats<input type="range" min="1" max="60" step="0.5" value={D.meta.overlays.summary.firstHalfSeconds ?? D.meta.overlays.summary.seconds} onChange={(e)=>upd(d=>{d.meta.overlays.summary.firstHalfSeconds=+e.target.value})}/><span>{D.meta.overlays.summary.firstHalfSeconds ?? D.meta.overlays.summary.seconds} s</span></label>
+                  <label className="sl">Full-time stats<input type="range" min="1" max="60" step="0.5" value={D.meta.overlays.summary.fullTimeSeconds ?? D.meta.overlays.summary.seconds} onChange={(e)=>upd(d=>{d.meta.overlays.summary.fullTimeSeconds=+e.target.value})}/><span>{D.meta.overlays.summary.fullTimeSeconds ?? D.meta.overlays.summary.seconds} s</span></label>
                   <label className="sl">Blur<input type="range" min="0" max="40" value={D.meta.overlays.summary.blur} onChange={(e)=>upd(d=>{d.meta.overlays.summary.blur=+e.target.value})}/></label>
                   <label className="sl">Panel size<input type="range" min=".45" max="1" step=".01" value={D.meta.overlays.summary.panelSize} onChange={(e)=>upd(d=>{d.meta.overlays.summary.panelSize=+e.target.value})}/></label>
                   <label className="sl">Logo size<input type="range" min="80" max="360" value={D.meta.overlays.summary.logoSize} onChange={(e)=>upd(d=>{d.meta.overlays.summary.logoSize=+e.target.value})}/></label>
                   <div className="r">
-                    <button onClick={()=>onSelectKeyframe?.(D.kfs.findIndex(k=>k.ph==='HT')>=0?D.kfs.findIndex(k=>k.ph==='HT'):sel)}>Preview half-time</button>
-                    <button onClick={()=>onSelectKeyframe?.(D.kfs.findIndex(k=>k.ph==='FT')>=0?D.kfs.findIndex(k=>k.ph==='FT'):sel)}>Preview full-time</button>
+                    <button onClick={()=>{const f=D.kfs.find(k=>k.ph==='HT');if(f)onPreviewPopup?.(matchTimeToPresentationTime(D,f.t)+(D.meta.overlays.summary.firstHalfSeconds ?? D.meta.overlays.summary.seconds)/2)}}>Preview half-time</button>
+                    <button onClick={()=>{const f=D.kfs.find(k=>k.ph==='FT');if(f)onPreviewPopup?.(matchTimeToPresentationTime(D,f.t)+(D.meta.overlays.summary.fullTimeSeconds ?? D.meta.overlays.summary.seconds)/2)}}>Preview full-time</button>
                   </div>
+                </Section>
+                <Section title="Card pop-up">
+                  <label className="hint toggle-row"><input type="checkbox" checked={normalizeOverlaySettings(D.meta).cardPopup.enabled} onChange={(e)=>upd(d=>{d.meta.overlays.cardPopup={...normalizeOverlaySettings(d.meta).cardPopup,enabled:e.target.checked}})}/>Enabled</label>
+                  <label className="sl">Duration<input type="range" min="1" max="15" step="0.5" value={normalizeOverlaySettings(D.meta).cardPopup.duration} onChange={(e)=>upd(d=>{d.meta.overlays.cardPopup={...normalizeOverlaySettings(d.meta).cardPopup,duration:+e.target.value}})}/><span>{normalizeOverlaySettings(D.meta).cardPopup.duration} s</span></label>
+                  <label className="sl">Size<input type="range" min="0.6" max="1.5" step="0.05" value={normalizeOverlaySettings(D.meta).cardPopup.size} onChange={(e)=>upd(d=>{d.meta.overlays.cardPopup={...normalizeOverlaySettings(d.meta).cardPopup,size:+e.target.value}})}/><span>{normalizeOverlaySettings(D.meta).cardPopup.size}×</span></label>
                 </Section>
                 <Section title="Goal pop-up">
                   <label className="hint toggle-row"><input type="checkbox" checked={D.meta.overlays.goalPopup.enabled!==false} onChange={(e)=>upd(d=>{d.meta.overlays.goalPopup.enabled=e.target.checked})}/ >Enabled</label>

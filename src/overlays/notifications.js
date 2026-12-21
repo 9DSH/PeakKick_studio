@@ -41,20 +41,7 @@ export function buildNotifications(D) {
           team: event.team, incoming: event.incoming, outgoing: event.outgoing
         });
       }
-    }
-    if (kind === 'Card' || kind === 'card') {
-      items.push({
-        id: `${event.id || 'card'}-0`,
-        evId: event.id,
-        type: event.red ? 'red' : 'yellow',
-        minute, half,
-        duration: D.meta?.overlays?.notifications?.duration || 2.5,
-        visible: true,
-        team: event.team,
-        player: resolvePlayerId(D, event.player, event.team, event.i)
-      });
-    }
-  });
+    }  });
 
   (D?.kfs || []).forEach((frame) => {
     (frame.htSubs || []).forEach((sub, index) => {
@@ -99,20 +86,9 @@ export function minuteLabel(minute) {
   return extraTenths > 0 ? `${whole}+${extraTenths}` : `${whole}`;
 }
 
-export function cardIconSpec(item, settings) {
-  if (item?.type !== 'yellow' && item?.type !== 'red') return null;
-  return {
-    color: item.type === 'red'
-      ? settings.accent.red
-      : settings.accent.yellow,
-    width: 22,
-    height: 30
-  };
-}
-
 export function drawNotification(ctx, D, item, index, presentationTime, edit = false) {
   const settings = D.meta?.overlays?.notifications;
-  if (!settings?.enabled || item.visible === false) return;
+  if (!settings?.enabled || item.visible === false || item.type !== 'sub') return;
   const width = settings.width;
   const swapCount = item.type === 'sub'
     ? Math.min(4, item.swaps?.length || (item.incoming || item.outgoing ? 1 : 0))
@@ -130,9 +106,7 @@ export function drawNotification(ctx, D, item, index, presentationTime, edit = f
   const fadeOut = edit ? 1 : clamp((duration - elapsed) / 0.35, 0, 1);
   const alpha = edit ? 1 : Math.min(fadeIn, fadeOut);
   const slide = !edit && settings.animation?.includes('slide') ? (1 - fadeIn) * 60 : 0;
-  const accent = item.type === 'red' ? settings.accent.red
-    : item.type === 'yellow' ? settings.accent.yellow
-      : settings.accent.substitution;
+  const accent = settings.accent.substitution;
 
   ctx.save();
   ctx.globalAlpha = settings.animation === 'none' ? 1 : alpha;
@@ -221,29 +195,12 @@ export function drawNotification(ctx, D, item, index, presentationTime, edit = f
       ctx.restore();
       ctx.textAlign = 'center';
     });
-  } else {
-    const player = playerFor(item.player);
-    const teamColor = D.teams?.[item.team]?.color || accent;
-    if (fields.avatar) drawAvatar(ctx, player, teamColor, x + 58, y + height / 2, 34);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#fff';
-    ctx.fillText(`${player.name || 'Player'}${fields.number && player.n != null ? `  #${player.n}` : ''}`, x + 112, y + height / 2);
   }
   if (fields.minute) {
     ctx.textAlign = 'right';
     ctx.fillStyle = accent;
     ctx.fillText(`${minuteLabel(item.minute)}'`, x + width - 22,
-      (item.type === 'yellow' || item.type === 'red') ? y + 18 : y + 22);
-  }
-  if (item.type === 'yellow' || item.type === 'red') {
-    const cardWidth = Math.max(12, Math.min(22, width * 0.031));
-    const cardHeight = Math.max(18, Math.min(30, height * 0.30));
-    const cardX = x + width - 22 - cardWidth / 2;
-    const cardY = y + 34;
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.roundRect(cardX, cardY, cardWidth, cardHeight, Math.min(4, cardWidth * 0.18));
-    ctx.fill();
+      y + 22);
   }
   ctx.restore();
 }

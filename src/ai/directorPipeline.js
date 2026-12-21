@@ -22,6 +22,7 @@ import { BudgetTracker } from '../agents/budget.js';
 import { createAgentBus } from '../agents/bus.js';
 import { supervisorCritique } from '../agents/supervisor.js';
 import { recordLearningRun } from '../agents/learning.js';
+import { applyPresetDurations } from '../presetTiming.js';
 
 export function captureManualGoalPopups(kfs) {
   return (kfs || []).filter((frame) => frame.popup || frame.banner).map((frame) => ({
@@ -311,6 +312,7 @@ function finalizeTimeline(project, moments, scripts, options = {}) {
     dt: project.meta?.rules?.tickSeconds ?? matchRules.tickSeconds,
     seed: project.meta?.rules?.seed ?? matchRules.seed
   });
+  applyPresetDurations(project);
   project.validationReport = validateProject(project);
   recordLearningRun(project, {
     summary: {
