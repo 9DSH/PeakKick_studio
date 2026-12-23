@@ -13,7 +13,6 @@ import {
   matchTimeToPresentationTime
 } from './overlays/presentationClock.js';
 import { drawSummary } from './overlays/summary.js';
-import { drawGoalPopup } from './overlays/goalPopup.js';
 import { drawStinger, STINGER_SWITCH } from './overlays/stinger.js';
 
 // Canvas + animation loop + click logic. `pb` is the playback ref owned by App.
@@ -117,9 +116,6 @@ export default function Board({
           );
         }
 
-        if (hold?.type === 'goal') {
-          drawGoalPopup(ctx, D, hold, mapped.holdProgress);
-        }
 
         if (stinger) {
           drawStinger(ctx, D, hold, mapped.holdProgress);

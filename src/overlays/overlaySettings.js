@@ -1,4 +1,5 @@
 import matchRules from '../rules/matchRules.js';
+import { normalizeFieldStats } from './fieldStats.js';
 
 const clamp = (value, min, max, fallback) =>
   Number.isFinite(+value) ? Math.max(min, Math.min(max, +value)) : fallback;
@@ -61,14 +62,6 @@ export function normalizeOverlaySettings(meta) {
       duration: clamp(source.cardPopup?.duration, 1, 15, defaults.cardPopup.duration),
       size: clamp(source.cardPopup?.size, 0.6, 1.5, defaults.cardPopup.size)
     },
-    goalPopup: {
-      enabled: goalPopup.enabled !== false,
-      delay: clamp(goalPopup.delay, 0, 6, defaults.goalPopup.delay),
-      duration: clamp(goalPopup.duration, defaults.popup?.minSeconds ?? 1, 6, defaults.goalPopup.duration),
-      cardSize: clamp(goalPopup.cardSize, 0.5, 1.5, defaults.goalPopup.cardSize),
-      x: clamp(goalPopup.x, 0, 1080, defaults.goalPopup.x),
-      y: clamp(goalPopup.y, 0, 1920, defaults.goalPopup.y),
-      logoSize: clamp(goalPopup.logoSize, 80, 360, defaults.goalPopup.logoSize)
-    }
+    goalPopup: normalizeFieldStats(goalPopup)
   };
 }

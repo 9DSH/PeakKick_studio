@@ -15,6 +15,7 @@ import { drawSpotlights } from './overlays/spotlights.js';
 import { statsAt } from './overlays/matchStats.js';
 import { collectCards, drawCardBadge, drawCardPopups } from './overlays/cards.js';
 import { tvState, drawTvScreen, pauseTv } from './overlays/tvScreen.js';
+import { drawFieldStats } from './overlays/fieldStats.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -1377,6 +1378,7 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
     ctx.restore();
   }
   drawStadiumFlashes(ctx, D, v, t, edit, visualDrawHelpers);
+  drawFieldStats(ctx, D, v, { proj, t, frame: edit ? cur : null });
   const cards = collectCards(D);
   if (import.meta.env?.DEV && edit && m.showVisualDebug) drawVisualDebugZones(ctx, v);
   ctx.save();
@@ -1537,11 +1539,6 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
       const celebrationWorld = ringId ? pos(D, ringId, t) : pos(D, 'ball', t);
       const sp = proj(v, celebrationWorld), celebrationScale = depthScale(v, celebrationWorld);
 
-      ctx.strokeStyle = `rgba(255,255,255,${.5 + .4 * Math.sin(t * 8)})`;
-      ctx.lineWidth = 6 * celebrationScale;
-      ctx.beginPath();
-      ctx.arc(sp[0], sp[1], 44 * celebrationScale, 0, 7);
-      ctx.stroke();
 
       for (let j = 0; j < 40; j++) {
         const a = rnd(j) * 6.283, vv = 150 + rnd(j + 50) * 320;
@@ -1553,23 +1550,6 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
           14 * celebrationScale, 14 * celebrationScale
         );
       }
-
-      ctx.globalAlpha = Math.min(1, (2.4 - k) / .5);
-      const s = Math.min(1, k / .3), e = 1 + .18 * Math.sin(s * 3.14);
-
-      ctx.save();
-      ctx.translate(W / 2, 1060);
-      ctx.scale(s * e, s * e);
-      ctx.font = `900 230px ${FONT}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = 22;
-      ctx.strokeStyle = '#0b1216';
-      ctx.lineJoin = 'round';
-      ctx.strokeText('GOAL!', 0, 0);
-      ctx.fillStyle = '#f5c542';
-      ctx.fillText('GOAL!', 0, 0);
-      ctx.restore();
 
       ctx.globalAlpha = 1;
     }

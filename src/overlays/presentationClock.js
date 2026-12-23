@@ -38,49 +38,6 @@ export function buildPresentationHolds(D) {
     });
   }
 
-  if (settings?.goalPopup?.enabled !== false) {
-    const goalKeys = new Set();
-    frames.forEach((frame) => {
-      const manualPopup = frame.popup?.enabled === true && frame.popup?.kind === 'goal';
-      if (frame.popup?.enabled === false) return;
-      const automaticGoal = (frame.goalFor || frame.comment?.type === 'goal' || frame.ev === 'goal') &&
-        frame.outcome !== 'missed' && frame.outcome !== 'saved' &&
-        frame.outcome !== 'post';
-      if (!manualPopup && !automaticGoal) return;
-      if (frame.reset || frame.empty) return;
-      const relatedApiGoal = frame.evId
-        ? frames.find((candidate) => candidate.evId === frame.evId)
-        : frame.goalFor
-          ? frames.find((candidate) => candidate.evId && candidate.goalFor === frame.goalFor &&
-              Math.abs((candidate.t || 0) - (frame.t || 0)) <= 5)
-          : null;
-      const key = manualPopup
-        ? `frame:${frame.id}`
-        : frame.evId
-          ? `ev:${frame.evId}`
-          : relatedApiGoal?.evId
-            ? `ev:${relatedApiGoal.evId}`
-            : frame.momentId
-              ? `moment:${frame.momentId}`
-              : frame.preset?.group
-                ? `group:${frame.preset.group}`
-                : frame.goalFor
-                  ? `goal:${frame.goalFor}:${frame.minute ?? frame.t}`
-                  : `frame:${frame.id}`;
-      if (goalKeys.has(key)) return;
-      goalKeys.add(key);
-      const duration = frame.popup?.duration != null
-        ? Math.max(matchRules.overlays.popup.minSeconds, Math.min(6, Number(frame.popup.duration)))
-        : Math.max(matchRules.overlays.popup.minSeconds,
-          Math.min(6, settings.goalPopup.duration || 2));
-      const delay = Math.max(0, settings.goalPopup.delay ?? 0);
-      let at = frame.t + delay;
-      const nextKickoff = frames.find((next) => next.t > frame.t && next.ph === 'H2');
-      if (nextKickoff) at = Math.min(at, Math.max(frame.t, nextKickoff.t - duration));
-      holds.push({ atMatchTime: at, duration, type: 'goal', data: { frameId: frame.id, xg: frame.xg } });
-    });
-  }
-
   return holds.sort((a, b) => a.atMatchTime - b.atMatchTime);
 }
 
