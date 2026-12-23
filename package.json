@@ -41,7 +41,8 @@
     "check:scoreboard": "node scripts/check-scoreboard.mjs",
     "case-study": "node scripts/case-study-real.mjs",
     "case-study:real": "node scripts/case-study-real.mjs",
-    "scenario:2-2": "node scripts/scenario-2-2.mjs"
+    "scenario:2-2": "node scripts/scenario-2-2.mjs",
+    "check:tv": "node scripts/check-tv-screen.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

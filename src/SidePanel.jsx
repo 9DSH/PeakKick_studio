@@ -9,6 +9,7 @@ import { frameSw, sideDefendingHalf } from './orientation.js';
 import PresetLength from './PresetLength.jsx';
 import SoundPanel from './SoundPanel.jsx';
 import VisualPanel from './VisualPanel.jsx';
+import TvPanel from './TvPanel.jsx';
 import { normalizeVisualSettings } from './visualEffects.js';
 import { BEHAVIOURS } from './behaviours.js';
 import { validateProject } from './ai/validate.js';
@@ -562,6 +563,7 @@ Return this shape (add your described narration events):
         </Section>
       </>}
       {tab === 'pr' && <>
+        <TvPanel D={D} upd={upd} setMsg={setMsg} onPreview={onPreviewPopup} />
         <Section title="Insert an opening passing sequence">
           <label>Possession team
             <select value={openingSide} onChange={(event) => {

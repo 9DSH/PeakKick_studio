@@ -46,6 +46,7 @@ import { getPresentationDuration, matchTimeToPresentationTime } from './overlays
 import { buildManualOpeningSequence } from './openingSequence.js';
 import {loadLogo} from './overlays/logo.js';
 import { applyPresetDurations, setPresetDuration } from './presetTiming.js';
+import { loadClips } from './overlays/tvScreen.js';
 
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
 
@@ -208,6 +209,7 @@ export default function App() {
       : null;
     pb.current = { on: false, t0: 0, hold: 0, cb: cb || null, sfx };
     try {
+      await loadClips(D);
       if (sfx) await sfx.start();
     } catch (error) {
       setMsg(`Sound could not start: ${error.message}`);
@@ -303,9 +305,11 @@ export default function App() {
     };
 
     setMsg(`Recording ${W}x${H} at 30 fps… please wait`);
-    r.start();
-    setMode('kf');
-    play(() => setTimeout(() => r.stop(), 400));
+    loadClips(D).then(() => {
+      r.start();
+      setMode('kf');
+      play(() => setTimeout(() => r.stop(), 400));
+    });
   };
 
   const pick = (i) => {
@@ -822,6 +826,8 @@ export default function App() {
     nd.narration = D.pendingNarration?.narration || D.narration || [];
     nd.narrationDocument = D.pendingNarration || D.narrationDocument || { version: 3, narration: [] };
     nd.pendingNarration = null;
+    nd.meta.tvClips = D.meta.tvClips || {};
+    nd.meta.tvHeight = D.meta.tvHeight;
     setD(nd);
     setSel(0);
     setSe(null);

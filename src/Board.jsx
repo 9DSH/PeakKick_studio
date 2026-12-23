@@ -98,6 +98,8 @@ export default function Board({
             : matchTime;
 
         draw(ctx, D, sceneTime, edit, sel, se, previousRun, {
+          presentationTime: edit ? matchTimeToPresentationTime(D, t) : t,
+          playing: p.on,
           hideScoreboard:
             hold?.type === 'summary' || summaryUnder
         });

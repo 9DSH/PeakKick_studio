@@ -14,6 +14,7 @@ import { drawNotifications } from './overlays/notifications.js';
 import { drawSpotlights } from './overlays/spotlights.js';
 import { statsAt } from './overlays/matchStats.js';
 import { collectCards, drawCardBadge, drawCardPopups } from './overlays/cards.js';
+import { tvState, drawTvScreen, pauseTv } from './overlays/tvScreen.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -789,14 +790,18 @@ function commentatorAt(D, t, edit, sel) {
   return current.comment || { type: 'info', text: '' };
 }
 
-function ui(ctx, D, t, edit, sel) {
+function ui(ctx, D, t, edit, sel, options = {}) {
   ctx.save();
   const st = stAt(D, t), TA = D.teams.A, TB = D.teams.B;
   const sc = scoreAt(D, t);
   const statsMinute = minuteAt(D, t);
   const statsPeriod = st.half === 2 ? (statsMinute >= 90 ? 'full' : 'h2') : 'h1';
   const s = statsAt(D, statsMinute, statsPeriod), tot = D.kfs.at(-1).t + 1.2;
-  panel(ctx, 40, 6, 1000, 285);
+  const tv = tvState(D, options, edit);
+  panel(ctx, 40, 6, 1000, tv ? tv.height : 285);
+  if (!tv || tv.open < 0.3) {
+  ctx.save();
+  if (tv) ctx.globalAlpha = 1 - tv.open / 0.3;
 
   const minuteValue = minuteAt(D, t);
   const minute = st.half === 1 && minuteValue > 45
@@ -871,7 +876,16 @@ function ui(ctx, D, t, edit, sel) {
     tx(ctx, label, 540, y + 16, fit(ctx, label, 310, 23, 700, 15), '#fff', 'center', 700);
   });
 
+  ctx.restore();
+  }
+  if (tv) drawTvScreen(ctx, tv);
+
+  const bannerY = D.meta.overlays?.notifications?.y ?? 298;
+  const push = tv ? Math.max(0, Math.min(tv.height - 285, tv.height + 14 - bannerY)) : 0;
+  ctx.save();
+  ctx.translate(0, push);
   drawNotifications(ctx, D, t, edit, D.kfs[sel]);
+  ctx.restore();
   ctx.restore();
 }
 
@@ -1488,7 +1502,8 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
     return { x, y, r: 27 * (player.size || 1) * depthScale(v, at), player };
   });
 
-  if (!options.hideScoreboard) ui(ctx, D, t, edit, sel);
+  if (options.hideScoreboard) pauseTv();
+  else ui(ctx, D, t, edit, sel, options);
 
   if (edit) {
     tx(
