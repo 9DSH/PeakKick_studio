@@ -21,6 +21,39 @@ const readDuration = (file) => new Promise((resolve, reject) => {
   video.src = url;
 });
 
+function TrimSliders({ clip, onChange }) {
+  // Some WebM files report no usable length, so fall back to 60 s.
+  const total = Number.isFinite(clip.duration) && clip.duration > 0 ? clip.duration : 60;
+  const max = Math.floor(total * 10) / 10;
+  const start = Math.min(clip.trimStart ?? 0, Math.max(0, max - 0.1));
+  const end = Math.min(clip.trimEnd || max, max);
+  const snap = (v, lo, hi) => Math.round(Math.max(lo, Math.min(hi, v)) * 10) / 10;
+  const setStart = (v) => onChange({ trimStart: snap(v, 0, end - 0.1) });
+  const setEnd = (v) => {
+    const next = snap(v, start + 0.1, max);
+    onChange({ trimEnd: next >= max ? null : next });
+  };
+
+  return <div>
+    {[['Start in video', start, setStart], ['End in video', end, setEnd]].map(([label, value, set]) =>
+      <div key={label}>
+        <label className="sl">{label}
+          <input type="range" min="0" max={max} step="0.1" value={value}
+            onChange={(e) => set(+e.target.value)} />
+          <span>{value.toFixed(1)} s</span>
+        </label>
+        <div className="r">
+          <button onClick={() => set(value - 0.1)}>−0.1 s</button>
+          <button onClick={() => set(value + 0.1)}>+0.1 s</button>
+        </div>
+      </div>)}
+    <div className="r">
+      <small className="hint">Selected length: {(end - start).toFixed(1)} s</small>
+      <button onClick={() => onChange({ trimStart: 0, trimEnd: null })}>Reset trim</button>
+    </div>
+  </div>;
+}
+
 export default function TvPanel({ D, upd, setMsg, onPreview }) {
   const windows = getTvWindows(D);
 
@@ -55,9 +88,9 @@ export default function TvPanel({ D, upd, setMsg, onPreview }) {
     <div className="section-title">Stadium TV footage</div>
     <div className="section-body">
       <label className="sl">Scoreboard height in TV mode
-        <input type="range" min="285" max="900" step="5" value={D.meta.tvHeight ?? 570}
+        <input type="range" min="285" max="900" step="5" value={D.meta.tvHeight ?? 525}
           onChange={(e) => upd((d) => { d.meta.tvHeight = +e.target.value; })} />
-        <span>{D.meta.tvHeight ?? 570} px</span>
+        <span>{D.meta.tvHeight ?? 525} px</span>
       </label>
       {!windows.length && <p className="hint">Generate the replay first, then upload the goal videos here.</p>}
       {windows.map((win) => {
@@ -84,11 +117,8 @@ export default function TvPanel({ D, upd, setMsg, onPreview }) {
               <input type="range" min={min} max={max} step={step} value={clip[key] ?? def}
                 onChange={(e) => patch(id, { [key]: +e.target.value })} />
             </label>)}
+            <TrimSliders clip={clip} onChange={(change) => patch(id, change)} />
             <div className="f">
-              <label>Start in video (s)<input type="number" min="0" step="0.1" value={clip.trimStart ?? 0}
-                onChange={(e) => patch(id, { trimStart: Math.max(0, +e.target.value) })} /></label>
-              <label>End in video (s)<input type="number" min="0" step="0.1" value={clip.trimEnd ?? ''}
-                onChange={(e) => patch(id, { trimEnd: e.target.value === '' ? null : +e.target.value })} /></label>
               <label>Length<select value={clip.timing || 'cut'} onChange={(e) => patch(id, { timing: e.target.value })}>
                 <option value="cut">Normal speed</option>
                 <option value="fit">Fit to screen time</option>
@@ -98,7 +128,7 @@ export default function TvPanel({ D, upd, setMsg, onPreview }) {
                 <option value="cover">Fill the screen</option>
                 <option value="contain">Show whole picture</option>
               </select></label>
-              {win.isGoal && <label>TV starts<select value={clip.startAt || 'goal'}
+              {win.isGoal && <label>TV starts<select value={clip.startAt || 'presetStart'}
                 onChange={(e) => patch(id, { startAt: e.target.value })}>
                 <option value="goal">At the goal</option>
                 <option value="presetStart">When the preset starts</option>

@@ -4,7 +4,7 @@ import { normalizeProjectMeta } from './projectMeta.js';
 import Board from './Board.jsx';
 import Timeline from './Timeline.jsx';
 import SidePanel from './SidePanel.jsx';
-import { demo, mk, bAt, cl, copyKeyframeState, presence, updateManualMovementPaths, W, H } from './engine.js';
+import { demo, mk, bAt, cl, copyKeyframeState, presence, updateManualMovementPaths, W, H, isVisibleAt } from './engine.js';
 import {
   createEmptyKeyframe,
   enforceProjectFormations,
@@ -47,8 +47,57 @@ import { buildManualOpeningSequence } from './openingSequence.js';
 import {loadLogo} from './overlays/logo.js';
 import { applyPresetDurations, setPresetDuration } from './presetTiming.js';
 import { loadClips } from './overlays/tvScreen.js';
+import { removePreset } from './presetDelete.js';
+import { clipId } from './overlays/tvWindows.js';
+import { deleteVideo } from './videoStore.js';
 
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
+
+const viewRange = (field) =>
+  field === 'home' ? [0, 52.5] : field === 'away' ? [52.5, 105] : [0, 105];
+
+const inCamera = (frame, q) => {
+  const [low, high] = viewRange(frame.field);
+  return !!q && q[0] >= 0 && q[0] <= 68 && Math.abs(q[0] - 65.5) > 0.01 && q[1] >= low && q[1] <= high;
+};
+
+// A free spot in the middle of what the camera shows, away from players and the ball.
+function centreSpot(d, frame, id) {
+  const [low, high] = viewRange(frame.field);
+  const middle = (low + high) / 2;
+  const taken = [bAt(d, frame)];
+  ['A', 'B'].forEach((team) => d.teams[team].players.forEach((_, i) => {
+    if (team + i !== id && isVisibleAt(d, team + i, frame.t, frame)) taken.push(frame[team][i]);
+  }));
+  for (const dy of [0, -5, 5, -10, 10]) {
+    for (const dx of [0, -5, 5, -10, 10, -15, 15]) {
+      const spot = [34 + dx, middle + dy];
+      if (taken.every((q) => !q || Math.hypot(q[0] - spot[0], q[1] - spot[1]) >= 4)) return spot;
+    }
+  }
+  return [34, middle];
+}
+
+// "spawned" marks a position that still follows the player's earlier placement.
+function placeAdded(frame, id, spot) {
+  frame[id[0]][Number(id.slice(1))] = [...spot];
+  frame.spawned = { ...frame.spawned, [id]: true };
+  frame.manual = {
+    ...(frame.manual || {}),
+    modified: true,
+    source: 'manual',
+    players: [...new Set([...(frame.manual?.players || []), id])]
+  };
+}
+
+function followAdded(d, from, id, q) {
+  const start = d.kfs[from];
+  if (start.spawned) delete start.spawned[id];
+  for (let i = from + 1; i < d.kfs.length && d.kfs[i].spawned?.[id]; i++) {
+    d.kfs[i][id[0]][Number(id.slice(1))] =
+      frameSw(d.kfs[i]) === frameSw(start) ? [...q] : mirrorPoint(q);
+  }
+}
 
 export default function App() {
   const [storageReady, setStorageReady] = useState(false);
@@ -523,6 +572,7 @@ export default function App() {
         k.hold = null;
       } else {
         updateManualMovementPaths(d, sel, id, q);
+        followAdded(d, sel, id, q);
       }
       k.manual = { ...(k.manual || {}), modified: true, source: 'manual' };
     });
@@ -597,79 +647,36 @@ export default function App() {
 
     if (Number.isInteger(exactIndex) && P[exactIndex]) {
       const id = k + exactIndex, f0 = D.kfs[sel], label = P[exactIndex].name || '#' + P[exactIndex].n;
+      if (isVisibleAt(D, id, f0.t, f0) && !inCamera(f0, f0[k][exactIndex])) {
+        upd((d) => placeAdded(d.kfs[sel], id, centreSpot(d, d.kfs[sel], id)));
+        setSe(id);
+        setMode('kf');
+        return setMsg(label + ' was outside this view and is now at the centre.');
+      }
       if (presence(D, P[exactIndex], f0.t, true) > 0 && !f0.hidden?.includes(id)) {
         setSe(id);
         return setMsg(`${label} is already on the pitch in this keyframe. Click the pitch to move him.`);
       }
-      const formation = D.teams[k].formation || '4-3-3';
-      const activePlayers = P.filter((player, index) =>
-        index !== exactIndex &&
-        presence(D, player, f0.t, true) > 0 &&
-        !f0.hidden?.includes(`${k}${index}`)
-      );
-      const slot = placement === 'formation'
-        ? firstVacantFormationSlot(activePlayers, formation, P[exactIndex].role || P[exactIndex].autoRole || 'MID')
-        : null;
-      if (placement === 'formation' && !slot) {
-        return setMsg(`There is no vacant ${P[exactIndex].role || 'player'} slot in ${formation}. Choose pitch placement or make room first.`);
-      }
-
       upd((d) => {
-        const p = d.teams[k].players[exactIndex], f = d.kfs[sel], b = bAt(d, f);
-        const half = f.field !== 'full';
-        const up = f.field === 'away';
-        let y = b[1] + (b[1] > 52.5 ? -6 : 6);
-        if (half) y = up ? Math.max(y, 56) : Math.min(y, 49);   // inside the visible half
-        const spot = [+cl(b[0] + 7, 6, 62).toFixed(1), +cl(y, 4, 101).toFixed(1)];
-        p.join = f.id; delete p.leave;
+        const p = d.teams[k].players[exactIndex], f = d.kfs[sel];
+        p.join = f.id;
+        delete p.leave;
         delete p.bench;
-        if (slot) {
-          p.role = slot.role;
-          p.autoRole = p.autoRole || slot.role;
-          p.row = slot.row;
-          p.col = slot.col;
-          p.grid = `${slot.row}:${slot.col}`;
-        }
+        const spot = centreSpot(d, f, id);
         d.kfs.forEach((frame, frameIndex) => {
           if (frameIndex < sel) return;
-          frame.hidden = (frame.hidden || []).filter((hiddenId) => hiddenId !== id);
+          frame.hidden = (frame.hidden || []).filter((other) => other !== id);
           if (!frame.hidden.length) delete frame.hidden;
-          if (placement === 'click') {
-            frame[k][exactIndex] = frameSw(frame) === frameSw(f)
-              ? [...spot]
-              : mirrorPoint(spot);
-            frame.manual = {
-              ...(frame.manual || {}),
-              modified: true,
-              source: 'manual',
-              players: [...new Set([...(frame.manual?.players || []), id])]
-            };
-          } else {
-            frame[k][exactIndex] = positionForFormationSlot(slot, k, frameSw(frame));
-          }
+          placeAdded(frame, id, frameSw(frame) === frameSw(f) ? spot : mirrorPoint(spot));
         });
-        if (placement === 'formation') {
-          ['first', 'second'].forEach((halfName) => {
-            setTeamFormation(d, k, halfName, formation, false, {
-              fromFrameIndex: sel,
-              markManual: false,
-              preserveEventPlayers: true,
-              preserveManualPlayers: true
-            });
-          });
-          f.manual = { ...(f.manual || {}), modified: true, source: 'manual' };
-        }
       });
-      setSe(id); setMode('kf');
-      if (placement === 'click') {
-        setPendingPlacement(id);
-        setMsg(`${label} joins. Click an empty space inside the pitch to place him.`);
-      } else {
-        setPendingPlacement(null);
-        setMsg(`${label} joins in an available ${slot.role} formation slot.`);
-      }
+      setSe(id);
+      setMode('kf');
+      setPendingPlacement(placement === 'click' ? id : null);
+      setMsg(label + ' added at the centre. Click the pitch to position him.');
       return;
     }
+
 
     if (P.length >= 26) {
       return setMsg('Max 26 players per team.');
@@ -724,6 +731,28 @@ export default function App() {
   const setPresetPlayerVisibility = (id, visible) => {
     const team = id?.[0], index = Number(id?.slice(1)), player = D.teams[team]?.players[index];
     if (!player || !D.kfs[sel]?.preset) return;
+    if (visible) {
+      const current = D.kfs[sel];
+      setSe(id);
+      setMode('kf');
+      if (isVisibleAt(D, id, current.t, current) && inCamera(current, current[team][index])) {
+        return setMsg('That player is already in view. Click the pitch to move him.');
+      }
+      upd((d) => {
+        const anchor = d.kfs[sel];
+        const spot = centreSpot(d, anchor, id);
+        d.kfs.forEach((frame, i) => {
+          if (i < sel || frame.preset?.group !== anchor.preset.group) return;
+          if (i > sel && isVisibleAt(d, id, frame.t, frame) && inCamera(frame, frame[team][index])) return;
+          frame.hidden = (frame.hidden || []).filter((other) => other !== id);
+          if (presence(d, d.teams[team].players[index], frame.t, true) <= 0) {
+            frame.visiblePlayers = [...new Set([...(frame.visiblePlayers || []), id])];
+          }
+          placeAdded(frame, id, frameSw(frame) === frameSw(anchor) ? spot : mirrorPoint(spot));
+        });
+      });
+      return setMsg((player.name || '#' + player.n) + ' added at the centre. Click the pitch to position him.');
+    }
     upd((d) => {
       const frame = d.kfs[sel];
       const hidden = new Set(frame.hidden || []);
@@ -1091,6 +1120,29 @@ export default function App() {
     setMsg('Preset detached; keyframes are now independent.');
   };
 
+  const deletePreset = (group) => {
+    const next = structuredClone(D);
+    const first = next.kfs.findIndex((frame) => frame.preset?.group === group);
+    const hasGoal = next.kfs.some((frame) => frame.preset?.group === group && frame.goalFor);
+    if (!window.confirm('Delete this preset, all its keyframes and its TV video?' +
+      (hasGoal ? ' It contains a goal, which will no longer count on the scoreboard.' : ''))) return;
+    const removed = removePreset(next, group);
+    if (removed <= 0) return setMsg('Cannot delete: at least two keyframes must remain.');
+    next.meta.deletedPresets = [...new Set([...(next.meta.deletedPresets || []), group])];
+    const key = clipId(next, group);
+    const clip = next.meta.tvClips?.[key];
+    if (clip) {
+      deleteVideo(clip.videoId).catch(() => {});
+      delete next.meta.tvClips[key];
+    }
+    stop();
+    setD(next);
+    setSel(Math.max(0, Math.min(first - 1, next.kfs.length - 1)));
+    setSe(null);
+    setMode('kf');
+    setMsg('Preset deleted (' + removed + ' keyframes).');
+  };
+
   const setField = (f) => {
     upd((d) => {
       const old = d.kfs[sel].field;
@@ -1352,6 +1404,7 @@ export default function App() {
         onPresetDuration={resizePreset}
         onRegenerateMoment={regenerateMoment}
         onDetachPreset={detachPreset}
+        onDeletePreset={deletePreset}
         onKeyframePlayerVisibility={setPresetPlayerVisibility}
         onAttach={attach}
         onPresetPickMode={setPresetPickSlot}

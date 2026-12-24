@@ -173,7 +173,7 @@ function RulesPanel({ D, upd, selectedId, frameIndex, onSelectKeyframe, onOpenKe
   </>;
 }
 
-export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange, onPlaceSpotlight, onPreviewPopup, onPreviewBanner, onPresetDuration }) {
+export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onDeletePreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange, onPlaceSpotlight, onPreviewPopup, onPreviewBanner, onPresetDuration }) {
   const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [importSub, setImportSub] = useState('match'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
   const [openingSide, setOpeningSide] = useState('A');
@@ -565,6 +565,17 @@ Return this shape (add your described narration events):
       </>}
       {tab === 'pr' && <>
         <TvPanel D={D} upd={upd} setMsg={setMsg} onPreview={onPreviewPopup} />
+        <Section title="Presets in this replay">
+          {!D.kfs.some((f) => f.preset) && <p className="hint">No presets yet.</p>}
+          {D.kfs.map((f, i) => (!f.preset?.group ||
+            D.kfs.findIndex((x) => x.preset?.group === f.preset.group) !== i) ? null :
+            <div className="r" key={f.preset.group}>
+              <button onClick={() => onSelectKeyframe?.(i)}>
+                {Math.floor(f.minute || 0)}' {PRESETS[f.preset.id]?.label || f.preset.id} · {f.t.toFixed(1)} s
+              </button>
+              <button className="dng" onClick={() => onDeletePreset?.(f.preset.group)}>Delete</button>
+            </div>)}
+        </Section>
         <Section title="Insert an opening passing sequence">
           <label>Possession team
             <select value={openingSide} onChange={(event) => {
@@ -666,13 +677,14 @@ Return this shape (add your described narration events):
                 </div>;
               })}
             </div>)}
-            <p className="hint">Changes apply only to this keyframe, not the rest of the preset group.</p>
+            <p className="hint">Add places the player at the centre from this keyframe to the end of the preset. Remove applies to this keyframe only.</p>
           </Section>
           <div className="f">{Object.entries(PRESETS[kf.preset.id]?.params || {}).map(renderGroupParam)}</div>
           {groupInputError && <small className="narration-warning">{groupInputError}</small>}
           <div className="r">
             <button className="pri" disabled={!!groupInputError} onClick={() => onRegeneratePreset?.(kf.preset.group, groupParams)}>Regenerate group</button>
             <button onClick={() => onDetachPreset?.(kf.preset.group)}>Detach preset</button>
+            <button className="dng" onClick={() => onDeletePreset?.(kf.preset.group)}>Delete preset</button>
           </div>
         </Section>}
       </>}
@@ -903,7 +915,7 @@ Return this shape (add your described narration events):
                 kf.preset
                   ? <button className="pri" onClick={() => onKeyframePlayerVisibility?.(id, true)}>Add</button>
                   : <>
-                    <button className="pri" onClick={() => onJoin(team, i, 'formation')}>Add in formation</button>
+                    <button className="pri" onClick={() => onJoin(team, i, 'formation')}>Add at centre</button>
                     <button onClick={() => onJoin(team, i, 'click')}>Place on pitch</button>
                   </>
               )}
@@ -915,7 +927,7 @@ Return this shape (add your described narration events):
 
     <p className="hint">
       {kf.preset
-        ? 'Preset group changes affect only this keyframe.'
+        ? 'Add applies to the rest of this preset. Remove applies to this keyframe only.'
         : "Add or remove changes the player's match presence from this keyframe onward. Earlier keyframes are not changed."}
     </p>
   </Section>

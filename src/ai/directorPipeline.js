@@ -23,6 +23,7 @@ import { createAgentBus } from '../agents/bus.js';
 import { supervisorCritique } from '../agents/supervisor.js';
 import { recordLearningRun } from '../agents/learning.js';
 import { applyPresetDurations } from '../presetTiming.js';
+import { removePreset } from '../presetDelete.js';
 
 export function captureManualGoalPopups(kfs) {
   return (kfs || []).filter((frame) => frame.popup || frame.banner).map((frame) => ({
@@ -468,6 +469,7 @@ export async function generateMatch(D, settings = {}, onProgress = () => {}) {
   onProgress({ stage: 'finalizing', current: Math.ceil(moments.length / BATCH_SIZE) + 1,
     total: Math.ceil(moments.length / BATCH_SIZE) + 1, phase: 'finalizing' });
   const project = structuredClone(D);
+  if (project.meta) delete project.meta.deletedPresets;
   project.agents = { budget: budget.snapshot(), bus: agentBus.list() };
   restoreRosterState(project, rosterBaseline);
   finalizeTimeline(project, moments, scripts, settings);
@@ -530,6 +532,7 @@ export function rebuildDirectorTimelineFromCache(D) {
   });
   restoreRosterState(project, cached.rosterBaseline);
   finalizeTimeline(project, moments, scripts, { replayLimit: project.meta?.replayLimit });
+  (project.meta?.deletedPresets || []).forEach((group) => removePreset(project, group));
   project.kfs.forEach((frame) => {
     const saved = manualGoalPopups.find((item) =>
       (item.evId && item.evId === frame.evId) ||

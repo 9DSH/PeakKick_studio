@@ -1,4 +1,5 @@
 import { drawAvatar } from './avatar.js';
+import { overlayDuration } from './presetGate.js';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -270,6 +271,9 @@ export function drawNotifications(ctx, D, matchTime, edit = false, selectedFrame
       text: override.text ?? item.text,
       visible: override.visible ?? item.visible
     };
+    linked.duration = overlayDuration(D, frame.t, matchTime,
+      Number(linked.duration || D.meta?.overlays?.notifications?.duration || 2.5));
+    if (!linked.duration) return;
     drawNotification(ctx, D, linked, 0,
       edit && selectedFrame && frame.id === selectedFrame.id ? 0 : matchTime - frame.t,
       edit && selectedFrame && frame.id === selectedFrame.id);

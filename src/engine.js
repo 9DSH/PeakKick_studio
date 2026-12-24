@@ -16,6 +16,7 @@ import { statsAt } from './overlays/matchStats.js';
 import { collectCards, drawCardBadge, drawCardPopups } from './overlays/cards.js';
 import { tvState, drawTvScreen, pauseTv } from './overlays/tvScreen.js';
 import { drawFieldStats } from './overlays/fieldStats.js';
+import { presetAt } from './overlays/presetGate.js';
 
 export const W = 1080, H = 1920, HOLD_ANGLE = 45, HOLD_GAP = 3;
 export const SIDE = 50;            // gap left and right of the field (px)
@@ -406,7 +407,7 @@ export function normalize(n) {
 
     // Do not carry event-specific data into later keyframes.
     ['subs', 'ev', 'evId', 'goalFor', 'og', 'pen', 'ph', 'htSubs', 'instant',
-      'preset', 'movements', 'ballMovement', 'manual', 'generated', 'isolation', 'hidden', 'visiblePlayers', 'spotlights'].forEach((x) => {
+      'preset', 'movements', 'ballMovement', 'manual', 'generated', 'isolation', 'hidden', 'visiblePlayers', 'spotlights', 'spawned'].forEach((x) => {
       if (f[x] === undefined) delete g[x];
     });
     if (f.showNames === undefined) delete g.showNames;
@@ -1224,6 +1225,7 @@ const rnd = (i) => {
 };
 
 function subFx(ctx, D, v, t, edit, sel) {
+  if (presetAt(D, edit ? D.kfs[sel].t : t)) return;
   // Half-time substitutions have no bench or movement animation.
   const hk = edit
     ? (D.kfs[sel]?.htSubs?.length ? D.kfs[sel] : null)

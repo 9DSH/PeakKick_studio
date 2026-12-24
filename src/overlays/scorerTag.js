@@ -6,8 +6,8 @@ export const SCORER_DEFAULTS = {
   enabled: true, playerId: '', style: 'card', animation: 'left',
   delay: 0, duration: 4, speed: 0.45,
   posX: 0.03, posY: 0.05, scale: 1, width: 520, opacity: 0.88,
-  accent: '', showPhoto: true,
-  title: 'GOAL!', name: '{name}', detail: "#{number}  {team}  {minute}'"
+  accent: '', showPhoto: false,
+  title: '', name: '{name}', detail: "{team}  {minute}'"
 };
 
 const FONT = 'Verdana, Tahoma, Arial, sans-serif';

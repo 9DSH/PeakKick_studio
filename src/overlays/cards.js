@@ -1,5 +1,6 @@
 import { drawAvatar } from './avatar.js';
 import { normalizeOverlaySettings } from './overlaySettings.js';
+import { overlayDuration } from './presetGate.js';
 
 const FONT = 'Verdana, Tahoma, Arial, sans-serif';
 const TOP_LIMIT = 310; // keeps the pop-up clear of the scoreboard
@@ -56,7 +57,8 @@ export function drawCardPopups(ctx, D, list, t, edit, anchorFor) {
   if (!settings.enabled) return;
   list.forEach((card) => {
     const age = t - card.t;
-    if (age < -1e-6 || age >= settings.duration) return;
+    const duration = overlayDuration(D, card.t, t, settings.duration);
+    if (age < -1e-6 || age >= duration) return;
     const anchor = anchorFor(card);
     if (!anchor) return;
     const theme = THEMES[card.type];
@@ -69,7 +71,7 @@ export function drawCardPopups(ctx, D, list, t, edit, anchorFor) {
     const tipX = clamp(anchor.x, x + 30 * s, x + w - 30 * s);
 
     ctx.save();
-    ctx.globalAlpha = edit ? 1 : clamp(Math.min(age / 0.2, (settings.duration - age) / 0.4), 0, 1);
+    ctx.globalAlpha = edit ? 1 : clamp(Math.min(age / 0.2, (duration - age) / 0.4), 0, 1);
     if (!edit) {
       const pop = 0.85 + 0.15 * clamp(age / 0.25, 0, 1);
       ctx.translate(tipX, tipY);

@@ -415,7 +415,7 @@ export default function Timeline({
           {cur.preset
             ? <button className="pri" onClick={() => onKeyframePlayerVisibility?.(`${joinTeam}${joinPlayer}`, true)}>+ Add to keyframe</button>
             : <>
-              <button className="pri" onClick={() => onJoin(joinTeam, joinPlayer, 'formation')}>+ Add in formation</button>
+              <button className="pri" onClick={() => onJoin(joinTeam, joinPlayer, 'formation')}>+ Add at centre</button>
               <button onClick={() => onJoin(joinTeam, joinPlayer, 'click')}>Place on pitch</button>
             </>}
            <button className="dng" onClick={() => cur.preset

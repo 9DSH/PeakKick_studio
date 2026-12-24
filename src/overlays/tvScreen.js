@@ -98,7 +98,7 @@ export function tvState(D, options, edit) {
     const rise = (Math.min(now, end) - start) / TRANSITION;
     const fall = 1 - Math.max(0, now - end) / TRANSITION;
     const open = edit ? 1 : clamp(Math.min(rise, fall), 0, 1);
-    const target = clamp(D.meta.tvHeight ?? 570, RECT.h, 900);
+    const target = clamp(D.meta.tvHeight ?? 525, RECT.h, 900);
     const height = RECT.h + (target - RECT.h) * ease(clamp((open - 0.3) / 0.7, 0, 1));
     return { clip, video: entry.video, open, height, tag: scorerTagState(D, win, clip, now, edit) };
   }

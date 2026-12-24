@@ -30,7 +30,7 @@ export function getTvWindows(D) {
       next++;
     }
     const clip = D.meta?.tvClips?.[clipId(D, key)];
-    const fromStart = g.goal == null || clip?.startAt === 'presetStart';
+    const fromStart = g.goal == null || clip?.startAt !== 'goal';
     return {
       key,
       startT: frames[fromStart ? g.first : g.goal].t,
