@@ -52,6 +52,7 @@ export function normalizeOverlaySettings(meta) {
 
     stinger: {
       enabled: stinger.enabled !== false,
+      afterPresets: stinger.afterPresets !== false,
       duration: clamp(stinger.duration, 0.6, 4, defaults.stinger.duration),
       logoSize: clamp(stinger.logoSize, 120, 900, defaults.stinger.logoSize),
       colorA: hex(stinger.colorA, defaults.stinger.colorA),

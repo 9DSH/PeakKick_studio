@@ -61,7 +61,6 @@ function drawLogo(ctx, image, size, p, accent) {
 
 export function drawStinger(ctx, D, hold, progress) {
   const cfg = { ...matchRules.overlays.stinger, ...(D.meta?.overlays?.stinger || {}) };
-  if (cfg.enabled === false) return;
   const p = clamp(progress);
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();

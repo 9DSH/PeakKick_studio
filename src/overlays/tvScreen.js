@@ -1,6 +1,7 @@
 import { getVideo } from '../videoStore.js';
 import { clipId, getTvWindows } from './tvWindows.js';
-import { matchTimeToPresentationTime } from './presentationClock.js';
+import { matchTimeToPresentationTime, presetCuts } from './presentationClock.js';
+import { scorerTagState, drawScorerTag, scorerHoldEnd } from './scorerTag.js';
 
 const RECT = { x: 40, y: 6, w: 1000, h: 285, r: 34 };
 const TRANSITION = 0.8; // seconds to resize
@@ -85,18 +86,21 @@ export function tvState(D, options, edit) {
     const clip = D.meta.tvClips[clipId(D, win.key)];
     if (!clip || clip.enabled === false) continue;
     const start = matchTimeToPresentationTime(D, win.startT);
-    const end = matchTimeToPresentationTime(D, win.endT);
-    if (now < start - 1e-3 || now >= end + (edit ? 0 : TRANSITION)) continue;
+    const cut = edit ? null : presetCuts(D).find((c) => c.key === win.key);
+    // With a stinger, the TV closes while the screen is fully covered.
+    const screenEnd = matchTimeToPresentationTime(D, win.endT) + (cut ? cut.wait + cut.stinger / 2 : 0);
+    const end = cut ? screenEnd : scorerHoldEnd(D, win, clip, screenEnd);
+    if (now < start - 1e-3 || now >= end + (edit || cut ? 0 : TRANSITION)) continue;
     const entry = load(clip.videoId);
     if (entry.failed || entry.video.readyState < 1) break;
     pauseTv(entry.video);
-    sync(entry.video, clip, clamp(now - start, 0, end - start), end - start, !!options.playing && now < end);
+    sync(entry.video, clip, clamp(now - start, 0, end - start), screenEnd - start, !!options.playing && now < end);
     const rise = (Math.min(now, end) - start) / TRANSITION;
     const fall = 1 - Math.max(0, now - end) / TRANSITION;
     const open = edit ? 1 : clamp(Math.min(rise, fall), 0, 1);
     const target = clamp(D.meta.tvHeight ?? 570, RECT.h, 900);
     const height = RECT.h + (target - RECT.h) * ease(clamp((open - 0.3) / 0.7, 0, 1));
-    return { clip, video: entry.video, open, height };
+    return { clip, video: entry.video, open, height, tag: scorerTagState(D, win, clip, now, edit) };
   }
   pauseTv();
   return null;
@@ -141,4 +145,5 @@ export function drawTvScreen(ctx, tv) {
   ctx.roundRect(x, y, w, h, Math.min(RECT.r - 10, h / 2));
   ctx.stroke();
   ctx.restore();
+  drawScorerTag(ctx, tv.tag, { x, y, w, h }, grow);
 }

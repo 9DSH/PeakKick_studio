@@ -1,5 +1,40 @@
 import matchRules from '../rules/matchRules.js';
 import { periodStats } from './summary.js';
+import { clipId, getTvWindows } from './tvWindows.js';
+
+const cutCache = new WeakMap();
+
+// One cut per preset or goal sequence, placed before the next event starts.
+export function presetCuts(D) {
+  const cfg = D?.meta?.overlays?.stinger ?? matchRules.overlays.stinger;
+  if (!D?.kfs || cfg.afterPresets === false) return [];
+  if (cutCache.has(D)) return cutCache.get(D);
+  const stinger = Math.max(0.6, Number(cfg.duration) || matchRules.overlays.stinger.duration);
+  const cuts = [];
+  for (const win of getTvWindows(D)) {
+    const index = D.kfs.findIndex((frame) => frame.t === win.endT);
+    const boundary = D.kfs[index];
+    // Half-time and full-time already have their own transition and summary.
+    if (index < 1 || boundary.ph === 'HT' || boundary.ph === 'FT') continue;
+    if (cuts.some((cut) => cut.at === boundary.t)) continue;
+    const clip = D.meta?.tvClips?.[clipId(D, win.key)];
+    const tag = clip?.scorerTag || {};
+    const hasTag = clip && clip.enabled !== false && tag.enabled !== false && (win.isGoal || tag.playerId);
+    // Extra pause so the scorer tag gets its full duration before the stinger.
+    const wait = hasTag
+      ? Math.max(0, Number(tag.delay ?? 0) + Number(tag.duration ?? 4) - (win.endT - win.startT)) : 0;
+    cuts.push({ key: win.key, at: boundary.t, freezeAt: D.kfs[index - 1].t, wait, stinger });
+  }
+  cutCache.set(D, cuts);
+  return cuts;
+}
+
+// Keeps the last picture of the preset on the pitch until the stinger covers it.
+export function frozenSceneTime(D, matchTime, hold) {
+  if (hold) return hold.data?.freezeAt ?? matchTime;
+  const cut = presetCuts(D).find((c) => matchTime > c.freezeAt && matchTime < c.at);
+  return cut ? cut.freezeAt : matchTime;
+}
 
 export function buildPresentationHolds(D) {
   const holds = [];
@@ -35,6 +70,16 @@ export function buildPresentationHolds(D) {
         nextMatchTime: next?.t ?? htFrame.t,
         underlay: settings?.summary?.enabled !== false && settings.summary.firstHalfEnabled !== false ? 'summary' : null
       }
+    });
+  }
+
+  for (const cut of presetCuts(D)) {
+    if (cut.wait > 0) {
+      holds.push({ atMatchTime: cut.at, duration: cut.wait, type: 'presetWait', data: { freezeAt: cut.freezeAt } });
+    }
+    holds.push({
+      atMatchTime: cut.at, duration: cut.stinger, type: 'stinger',
+      data: { preset: true, freezeAt: cut.freezeAt, nextMatchTime: cut.at, underlay: null }
     });
   }
 

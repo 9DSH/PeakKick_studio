@@ -36,6 +36,9 @@ export function getTvWindows(D) {
       startT: frames[fromStart ? g.first : g.goal].t,
       endT: frames[next]?.t ?? frames.at(-1).t + (matchRules.tailSeconds ?? 1.2),
       isGoal: g.goal != null,
+      goalT: g.goal == null ? null : frames[g.goal].t,
+      half: head.half,
+      score: head.score,
       minute: head.minute,
       team: head.goalFor || head.preset?.side || head.actor?.[0] || 'A',
       scorer: head.scorer || head.actor || null

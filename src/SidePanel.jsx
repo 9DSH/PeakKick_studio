@@ -1225,8 +1225,9 @@ Return this shape (add your described narration events):
                   <FieldStatsSettings D={D} upd={upd} sel={sel} onPreview={onPreviewPopup}/>
                 </Section>
 
-                <Section title="Half-time logo transition">
-                  <label className="hint toggle-row"><input type="checkbox" checked={stingerSettings.enabled} onChange={(e)=>patchStinger({enabled:e.target.checked})}/>Enabled</label>
+                <Section title="Logo stinger">
+                  <label className="hint toggle-row"><input type="checkbox" checked={stingerSettings.enabled} onChange={(e)=>patchStinger({enabled:e.target.checked})}/>Play at half-time</label>
+                  <label className="hint toggle-row"><input type="checkbox" checked={stingerSettings.afterPresets} onChange={(e)=>patchStinger({afterPresets:e.target.checked})}/>Play after each preset</label>
                   <label className="sl">Duration<input type="range" min="0.6" max="4" step=".1" value={stingerSettings.duration} onChange={(e)=>patchStinger({duration:+e.target.value})}/></label>
                   <label className="sl">Logo size<input type="range" min="120" max="900" value={stingerSettings.logoSize} onChange={(e)=>patchStinger({logoSize:+e.target.value})}/></label>
                   <div className="f">

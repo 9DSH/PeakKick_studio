@@ -10,7 +10,8 @@ import { bakeAllTracks } from './motion.js';
 import {
   getPresentationDuration,
   mapPresentationTime,
-  matchTimeToPresentationTime
+  matchTimeToPresentationTime,
+  frozenSceneTime
 } from './overlays/presentationClock.js';
 import { drawSummary } from './overlays/summary.js';
 import { drawStinger, STINGER_SWITCH } from './overlays/stinger.js';
@@ -94,7 +95,7 @@ export default function Board({
         const sceneTime =
           stinger && !beforeCut
             ? hold.data.nextMatchTime
-            : matchTime;
+            : edit ? matchTime : frozenSceneTime(D, matchTime, hold);
 
         draw(ctx, D, sceneTime, edit, sel, se, previousRun, {
           presentationTime: edit ? matchTimeToPresentationTime(D, t) : t,

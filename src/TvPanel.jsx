@@ -2,6 +2,7 @@ import { putVideo, deleteVideo } from './videoStore.js';
 import { clipId, getTvWindows } from './overlays/tvWindows.js';
 import { forgetClip } from './overlays/tvScreen.js';
 import { matchTimeToPresentationTime } from './overlays/presentationClock.js';
+import ScorerTagSettings from './ScorerTagSettings.jsx';
 
 const SLIDERS = [
   ['size', 'Screen size', 0.5, 1, 0.01, 1],
@@ -103,6 +104,8 @@ export default function TvPanel({ D, upd, setMsg, onPreview }) {
                 <option value="presetStart">When the preset starts</option>
               </select></label>}
             </div>
+            <ScorerTagSettings D={D} upd={upd} win={win} clip={clip} onPreview={onPreview}
+              onChange={(change) => patch(id, change)} />
           </>}
         </div>;
       })}
