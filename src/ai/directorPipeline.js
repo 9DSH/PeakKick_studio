@@ -24,6 +24,7 @@ import { supervisorCritique } from '../agents/supervisor.js';
 import { recordLearningRun } from '../agents/learning.js';
 import { applyPresetDurations } from '../presetTiming.js';
 import { removePreset } from '../presetDelete.js';
+import { applyAllCelebrations } from '../presetCelebration.js';
 
 export function captureManualGoalPopups(kfs) {
   return (kfs || []).filter((frame) => frame.popup || frame.banner).map((frame) => ({
@@ -313,6 +314,8 @@ function finalizeTimeline(project, moments, scripts, options = {}) {
     dt: project.meta?.rules?.tickSeconds ?? matchRules.tickSeconds,
     seed: project.meta?.rules?.seed ?? matchRules.seed
   });
+  applyAllCelebrations(project);
+  project.meta.celebrationVersion = 2;
   applyPresetDurations(project);
   project.validationReport = validateProject(project);
   recordLearningRun(project, {

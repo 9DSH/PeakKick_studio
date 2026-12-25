@@ -11,6 +11,7 @@ import SoundPanel from './SoundPanel.jsx';
 import VisualPanel from './VisualPanel.jsx';
 import FieldStatsSettings from './FieldStatsSettings.jsx';
 import TvPanel from './TvPanel.jsx';
+import CelebrationSettings from './CelebrationSettings.jsx';
 import { normalizeVisualSettings } from './visualEffects.js';
 import { BEHAVIOURS } from './behaviours.js';
 import { validateProject } from './ai/validate.js';
@@ -565,6 +566,7 @@ Return this shape (add your described narration events):
       </>}
       {tab === 'pr' && <>
         <TvPanel D={D} upd={upd} setMsg={setMsg} onPreview={onPreviewPopup} />
+        <CelebrationSettings D={D} upd={upd} />
         <Section title="Presets in this replay">
           {!D.kfs.some((f) => f.preset) && <p className="hint">No presets yet.</p>}
           {D.kfs.map((f, i) => (!f.preset?.group ||

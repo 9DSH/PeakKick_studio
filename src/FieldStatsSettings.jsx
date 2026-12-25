@@ -4,6 +4,8 @@ import { matchTimeToPresentationTime } from './overlays/presentationClock.js';
 
 const SLIDERS = [
   ['writeSeconds', 'Writing time (s)', 0.5, 8, 0.5],
+  ['startDelay', 'Delay after preset starts (s)', 0, 15, 0.1],
+  ['displaySeconds', 'Time on pitch (s, 0 = until preset ends)', 0, 30, 0.5],
   ['posX', 'Left / right (m)', 10, 58, 1], ['depth', 'Distance from goal line (m)', 8, 50, 1],
   ['width', 'Text width (m)', 20, 62, 1]
 ];
@@ -23,7 +25,7 @@ export default function FieldStatsSettings({ D, upd, sel, onPreview }) {
   const preview = () => {
     const span = goalWindowAt(D, kf.t);
     if (!span) return;
-    const at = span.startT + Math.min(settings.writeSeconds, (span.endT - span.startT) * 0.8);
+    const at = span.startT + settings.startDelay + Math.min(settings.writeSeconds, (span.endT - span.startT) * 0.8);
     onPreview?.(matchTimeToPresentationTime(D, at));
   };
 

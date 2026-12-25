@@ -21,6 +21,8 @@ export function normalizeFieldStats(s = {}) {
     delay: clamp(s.delay, 0, 6, 0.6),
     writeSeconds: clamp(s.writeSeconds, 0.5, 8, 2),
     holdSeconds: clamp(s.holdSeconds, 2, 10, 4),
+    startDelay: clamp(s.startDelay, 0, 15, 0),         // seconds after the preset starts
+    displaySeconds: clamp(s.displaySeconds, 0, 30, 0), // 0 = until the preset ends
     posX: clamp(s.posX, 10, 58, 34),      // metres across the pitch
     depth: clamp(s.depth, 8, 50, 29),     // metres out from the goal line
     width: clamp(s.width, 20, 62, 46),    // metres wide
@@ -156,6 +158,7 @@ export function goalWindowAt(D, t, includeHidden = false) {
       : !!moment && f.momentId === moment && f.generated?.source !== 'quiet-moment');
     let first = i, next = i + 1;
     while (first > 0 && same(kfs[first - 1])) first--;
+    if (group) first = kfs.findIndex((f) => f.preset?.group === group);
     while (next < kfs.length && (same(kfs[next]) ||
       (kfs[next].celebration && kfs[next].momentId === moment))) next++;
     let startT = kfs[first].t;
@@ -178,8 +181,11 @@ export function drawFieldStats(ctx, D, v, { proj, t, frame: editFrame }) {
   const { frame, startT, endT } = span;
   let progress = 1, alpha = 0.94;
   if (!editFrame) {
-    progress = Math.min(1, (time - startT) / Math.min(settings.writeSeconds, (endT - startT) * 0.8));
-    alpha *= Math.min(1, (endT - time) / 0.3);
+    const from = startT + Math.min(settings.startDelay, Math.max(0, endT - startT - 0.5));
+    const until = settings.displaySeconds > 0 ? Math.min(endT, from + settings.displaySeconds) : endT;
+    if (time < from || time >= until) return;
+    progress = Math.min(1, (time - from) / Math.min(settings.writeSeconds, (until - from) * 0.8));
+    alpha *= Math.min(1, (until - time) / 0.3);
   }
   const team = frame.goalFor || frame.actor?.[0] || 'A';
   const image = paint(settings.stats.map((s) => ({ label: s.label, value: statValue(D, frame, s) })),

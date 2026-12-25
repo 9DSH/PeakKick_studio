@@ -50,6 +50,7 @@ import { loadClips } from './overlays/tvScreen.js';
 import { removePreset } from './presetDelete.js';
 import { clipId } from './overlays/tvWindows.js';
 import { deleteVideo } from './videoStore.js';
+import { applyCelebration, applyAllCelebrations, removeCelebration } from './presetCelebration.js';
 
 const newId = (d) => Math.max(0, ...d.kfs.map((k) => k.id ?? 0)) + 1;
 
@@ -188,6 +189,10 @@ export default function App() {
         }
         if (project.narrationDocument?.version === 2) project.narrationDocument.version = 3;
         repairSubs(project);
+        if (project.meta.celebrationVersion !== 2) {
+          applyAllCelebrations(project);
+          project.meta.celebrationVersion = 2;
+        }
         setD(project);
       }
       if (migrated) setMsg('Project migrated from localStorage to IndexedDB.');
@@ -917,7 +922,7 @@ export default function App() {
 
   const switchPresetType = async (group, presetId) => {
     try {
-      const next = await swapPreset(D, group, presetId, {
+      const next = await swapPreset(removeCelebration(structuredClone(D), group), group, presetId, {
         generate: async ({ core, presetId: requestedPreset, frames }) => {
           const response = await callOpenAI({
             model: D.meta?.ai?.model || 'gpt-4.1-mini',
@@ -940,12 +945,12 @@ export default function App() {
           return response.data;
         }
       });
-      setD(next);
+      setD(applyCelebration(next, group));
       setMsg(`Preset group switched to ${presetId}; its timing and API facts were preserved.`);
     } catch (error) {
       try {
-        const fallback = await swapPreset(D, group, presetId);
-        setD(fallback);
+        const fallback = await swapPreset(removeCelebration(structuredClone(D), group), group, presetId);
+        setD(applyCelebration(fallback, group));
         setMsg(`AI preset swap failed (${error.message}); switched with the offline preset builder. Preserved core and API facts remain unchanged.`);
       } catch (fallbackError) {
         setMsg(`Could not switch preset: ${fallbackError.message}`);
@@ -996,6 +1001,7 @@ export default function App() {
         }
       );
     }));
+    applyCelebration(next, group);
     ensureFormationResetKeyframes(next);
     const resetIndex = next.kfs.reduce(
       (last, frame, index) => frame.preset?.group === group ? index + 1 : last,
@@ -1039,14 +1045,15 @@ export default function App() {
   };
 
   const regeneratePreset = (group, editedParams) => {
-    const oldFrames = D.kfs.filter((frame) => frame.preset?.group === group);
+    const source = removeCelebration(structuredClone(D), group);
+    const oldFrames = source.kfs.filter((frame) => frame.preset?.group === group);
     if (!oldFrames.length) return setMsg('The selected preset group no longer exists.');
     if (oldFrames.some((frame) => frame.manual?.modified) &&
       !window.confirm('This preset group contains manual edits. Regenerate and replace those edits?')) return;
-    const firstIndex = D.kfs.findIndex((frame) => frame.preset?.group === group);
-    const anchor = D.kfs[Math.max(0, firstIndex - 1)];
+    const firstIndex = source.kfs.findIndex((frame) => frame.preset?.group === group);
+    const anchor = source.kfs[Math.max(0, firstIndex - 1)];
     const first = oldFrames[0];
-    const target = D.kfs[sel]?.preset?.group === group ? D.kfs[sel] : first;
+    const target = source.kfs[sel]?.preset?.group === group ? source.kfs[sel] : first;
     const side = first.goalFor || first.actor?.[0] || first.hold?.[0] || 'A';
     const apiGoal = oldFrames.find((frame) => frame.goalFor);
     const params = { ...(editedParams || first.preset.params || {}) };
@@ -1057,7 +1064,7 @@ export default function App() {
       : { A: anchor.A.map(mirrorPoint), B: anchor.B.map(mirrorPoint) };
     const built = buildPreset(first.preset.id, {
       side, sw: targetSw, field: fieldForAttacker(side, targetSw), minute: target.minute,
-      startT: anchor.t, nextId: newId(D), group, teams: D.teams,
+      startT: anchor.t, nextId: newId(source), group, teams: source.teams,
       positions: sourcePositions,
       score: anchor.score,
       stats: anchor.stats,
@@ -1067,7 +1074,7 @@ export default function App() {
     const oldDuration = oldFrames.at(-1).t - anchor.t;
     const added = built.map((frame, index) => ({
       ...frame,
-      id: oldFrames[index]?.id ?? newId(D) + index,
+      id: oldFrames[index]?.id ?? newId(source) + index,
       manual: { modified: false, source: 'preset' },
       generated: { source: 'preset' }
     }));
@@ -1085,7 +1092,7 @@ export default function App() {
       last.sw = targetSw;
       last.ball = goalBallPoint(apiGoal.goalFor, targetSw, apiGoal.ball?.[0] ?? 34);
     }
-    const next = structuredClone(D);
+    const next = structuredClone(source);
     const indexes = next.kfs.map((frame, index) => frame.preset?.group === group ? index : -1).filter((index) => index >= 0);
     const start = indexes[0], count = indexes.length;
     next.kfs.splice(start, count, ...added);
@@ -1107,6 +1114,7 @@ export default function App() {
         }
       );
     }));
+    applyCelebration(next, group);
     ensureFormationResetKeyframes(next);
     applyPresetDurations(next);
     setD(next);
