@@ -31,6 +31,9 @@ export const TEAM_LAYOUT_DEFAULTS = {
 const benchPosition = (team, n = 0) =>
   [RIGHT_BENCH_POINT[0], RIGHT_BENCH_POINT[1] + (team === 'A' ? 1 : -1) * (4 + 3 * n)];
 export const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+// Player circle size in the Home and Away views (1 = original).
+const PLAYER_CIRCLE_SCALE = 0.75;
+const circleScale = (v) => (v.field === 'full' ? 1 : PLAYER_CIRCLE_SCALE);
 export function copyKeyframeState(source, destination) {
   const mirror = frameSw(source) !== frameSw(destination);
   const copyPositions = (team) => structuredClone(source[team]).map((q) =>
@@ -279,7 +282,7 @@ const visualDrawHelpers = Object.freeze({ W, H, insideField });
 
 export const renderPlayerPosition = (v, q, player) => {
   const scale = localPixelScale(v, q);
-  const radius = 27 * (player.size || 1) * depthScale(v, q);
+  const radius = 27 * (player.size || 1) * circleScale(v) * depthScale(v, q);
   const inset = (radius + 2) / Math.max(scale, 1e-6);
   return [
     cl(q[0], inset, 68 - inset),
@@ -557,7 +560,7 @@ export const holdOff = (D, id, field, sw, position = null) => {
   const v = view(field, D.meta?.fit, sw);
   const p = D.teams[id[0]].players[+id.slice(1)] || {};
   const q = position || [34, field === 'away' ? 78.75 : 26.25];
-  const d = (27 * (p.size || 1) + 15 + HOLD_GAP) * depthScale(v, q);
+  const d = (27 * (p.size || 1) * circleScale(v) + 15 + HOLD_GAP) * depthScale(v, q);
   const a = (HOLD_ANGLE * Math.PI) / 180;
   const screen = proj(v, q);
   const world = unproj(v, screen[0] + Math.cos(a) * d, screen[1] + Math.sin(a) * d);
@@ -623,7 +626,7 @@ export function pos(D, id, t) {
         const screen = proj(v, holderPosition);
         const scale = depthScale(v, holderPosition);
         const player = D.teams[baked.holder[0]].players[+baked.holder.slice(1)] || {};
-        const orbit = (27 * (player.size || 1) + 15 + HOLD_GAP) * scale;
+        const orbit = (27 * (player.size || 1) * circleScale(v) + 15 + HOLD_GAP) * scale;
         const angle = -Math.PI / 2 + ((t - special.t) / special.duration) * Math.PI * 2 * special.revolutions;
         const world = unproj(v, screen[0] + Math.cos(angle) * orbit, screen[1] + Math.sin(angle) * orbit);
         return world.every(Number.isFinite) ? world : [holderPosition[0] + offset[0], holderPosition[1] + offset[1]];
@@ -1143,7 +1146,7 @@ function pitchDebug(ctx, v) {
 }
 function dot(ctx, v, q, p, color, hi, showName, alpha = 1, special = null, t = 0) {
   const [x, y] = proj(v, q);
-  const scale = depthScale(v, q), r = 27 * (p.size || 1) * scale, im = img(p.photo);
+  const scale = depthScale(v, q), r = 27 * (p.size || 1) * circleScale(v) * scale, im = img(p.photo);
   ctx.globalAlpha = alpha;
 
   ctx.fillStyle = 'rgba(0,0,0,.35)';
@@ -1166,7 +1169,7 @@ function dot(ctx, v, q, p, color, hi, showName, alpha = 1, special = null, t = 0
   if (im) face(ctx, im, 0, 0, r, p.zoom || 1, p.x || 0, p.y || 0);
 
   ctx.strokeStyle = hi ? '#fff' : im ? color : 'rgba(0,0,0,.55)';
-  ctx.lineWidth = (hi ? 8 : im ? 6 : 3) * scale;
+  ctx.lineWidth = (hi ? 8 : im ? 6 : 3) * scale * circleScale(v);
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, 7);
   ctx.stroke();
@@ -1175,7 +1178,7 @@ function dot(ctx, v, q, p, color, hi, showName, alpha = 1, special = null, t = 0
     const number = String(p.n ?? '');
     ctx.save();
     ctx.fillStyle = ink(color);
-    ctx.font = `700 ${Math.round(28 * scale)}px Arial,sans-serif`;
+    ctx.font = `700 ${Math.round(28 * scale * circleScale(v))}px Arial,sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
@@ -1258,7 +1261,7 @@ function subFx(ctx, D, v, t, edit, sel) {
         ? [m.start[0] + (m.end[0] - m.start[0]) * eased, m.start[1] + (m.end[1] - m.start[1]) * eased]
         : (key === 'o' ? bw : pos(D, s.i, tt));
       const point = renderPlayerPosition(v, world, p), q = proj(v, point);
-      const scale = depthScale(v, point), r = 27 * (p.size || 1) * scale;
+      const scale = depthScale(v, point), r = 27 * (p.size || 1) * circleScale(v) * scale;
 
       ctx.strokeStyle = c; ctx.lineWidth = 7 * scale;
       ctx.beginPath(); ctx.arc(q[0], q[1], r + (10 + pulse) * scale, 0, 7); ctx.stroke();
@@ -1454,7 +1457,7 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
       dot(ctx, v, position, p, T.color, edit && se === id, showNames, al,
         special, t);
       const badgeAt = proj(v, position);
-      drawCardBadge(ctx, cards, id, t, badgeAt[0], badgeAt[1], 27 * (p.size || 1) * depthScale(v, position), al);
+      drawCardBadge(ctx, cards, id, t, badgeAt[0], badgeAt[1], 27 * (p.size || 1) * circleScale(v) * depthScale(v, position), al);
       if (edit && m.showLineupDebug) {
         const q = proj(v, position);
         const scale = depthScale(v, position);
@@ -1503,7 +1506,7 @@ export function draw(ctx, D, t, edit, sel, se, previousRun = null, options = {})
     if (!world || !inView(v, world, 2.5)) return null;
     const at = renderPlayerPosition(v, world, player);
     const [x, y] = proj(v, at);
-    return { x, y, r: 27 * (player.size || 1) * depthScale(v, at), player };
+    return { x, y, r: 27 * (player.size || 1) * circleScale(v) * depthScale(v, at), player };
   });
 
   if (options.hideScoreboard) pauseTv();

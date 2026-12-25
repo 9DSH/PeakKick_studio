@@ -7,6 +7,7 @@ import { parseNarration, validateNarration } from './narration.js';
 import { PRESET_LIST, PRESETS, presetPromptSchema } from './presets.js';
 import { frameSw, sideDefendingHalf } from './orientation.js';
 import PresetLength from './PresetLength.jsx';
+import PresetCast from './PresetCast.jsx';
 import SoundPanel from './SoundPanel.jsx';
 import VisualPanel from './VisualPanel.jsx';
 import FieldStatsSettings from './FieldStatsSettings.jsx';
@@ -174,7 +175,7 @@ function RulesPanel({ D, upd, selectedId, frameIndex, onSelectKeyframe, onOpenKe
   </>;
 }
 
-export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onDeletePreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange, onPlaceSpotlight, onPreviewPopup, onPreviewBanner, onPresetDuration }) {
+export default function SidePanel({ D, upd, sel, se, setSe, setMsg, delPlayer, onField, onSwapSides, swapOnlyThis, onSwapOnlyThisChange, onImport, onNarration, onMergeNarration, onGenerateAI, onCancelAI, onCopyAIContext, aiGenerating, aiProgress, onSwapPreset, onInsertPreset, onInsertOpening, onRegeneratePreset, onRegenerateMoment, onDetachPreset, onDeletePreset, onKeyframePlayerVisibility, onAttach, onPresetPickMode, presetPickMode, presetPicked, onSelectKeyframe, onJoin, onLeave, onRoleChange, onPlaceSpotlight, onPreviewPopup, onPreviewBanner, onPresetDuration, onApplyCast }) {
   const [tab, setTab] = useState('kf'), [json, setJson] = useState(null), [formationHalf, setFormationHalf] = useState('first'), [bulk, setBulk] = useState([]), [kfSub, setKfSub] = useState('moment'), [formationSub, setFormationSub] = useState('team'), [playerSub, setPlayerSub] = useState('check'), [eventSub, setEventSub] = useState('types'), [matchSub, setMatchSub] = useState('teams'), [importSub, setImportSub] = useState('match'), [subTeam, setSubTeam] = useState('A'), [subOut, setSubOut] = useState(0), [subIn, setSubIn] = useState(0), kf = D.kfs[sel];
   const [presetId, setPresetId] = useState('counter'), [presetSide, setPresetSide] = useState('A');
   const [openingSide, setOpeningSide] = useState('A');
@@ -657,6 +658,7 @@ Return this shape (add your described narration events):
           }}>Edit this keyframe manually</button>
           <p className="hint">Drag a player on the pitch or edit their X/Y coordinates. Manual player positions are preserved when movement is re-simulated.</p>
           <PresetLength D={D} group={kf.preset.group} onResize={onPresetDuration} />
+          <PresetCast D={D} sel={sel} onApply={onApplyCast} onSelectKeyframe={onSelectKeyframe} />
           <label>Change preset type
             <select value={swapPresetId} onChange={(e) => setSwapPresetId(e.target.value)}>
               {PRESET_LIST.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
@@ -712,6 +714,7 @@ Return this shape (add your described narration events):
               : null}
         </div>
         {kf.preset && <PresetLength D={D} group={kf.preset.group} onResize={onPresetDuration} />}
+        {kf.preset?.group && <PresetCast D={D} sel={sel} onApply={onApplyCast} onSelectKeyframe={onSelectKeyframe} />}
         <SubTabs items={[['moment','Moment'],['movements','Movements'],['players','Players'],['stats','Stats']]} value={kfSub} onChange={setKfSub}/>
         {kfSub==='moment'&&<><Section title="Timing & view"><div className="f"><label>Match minute<input type="number" step="0.1" value={kf.minute??0} onChange={(e)=>K(f=>{f.minute=+e.target.value;f.manual.modified=true})}/></label><label>View<select title="Home bg shows the physical bottom half; Away bg shows the physical top half." value={kf.field} onChange={(e)=>onField(e.target.value)}><option value="full">Full pitch</option><option value="away">Away bg (top)</option><option value="home">Home bg (bottom)</option></select></label></div>
           <p className="hint">Home defends: {sideDefendingHalf('A', frameSw(kf))} {sideDefendingHalf('A', frameSw(kf)) === 'bottom' ? '▼' : '▲'} / Away defends: {sideDefendingHalf('B', frameSw(kf))} {sideDefendingHalf('B', frameSw(kf)) === 'bottom' ? '▼' : '▲'}</p>

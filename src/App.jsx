@@ -48,6 +48,7 @@ import {loadLogo} from './overlays/logo.js';
 import { applyPresetDurations, setPresetDuration } from './presetTiming.js';
 import { loadClips } from './overlays/tvScreen.js';
 import { removePreset } from './presetDelete.js';
+import { applyPresetPlayers } from './presetPlayers.js';
 import { clipId } from './overlays/tvWindows.js';
 import { deleteVideo } from './videoStore.js';
 import { applyCelebration, applyAllCelebrations, removeCelebration } from './presetCelebration.js';
@@ -1053,6 +1054,7 @@ export default function App() {
     const firstIndex = source.kfs.findIndex((frame) => frame.preset?.group === group);
     const anchor = source.kfs[Math.max(0, firstIndex - 1)];
     const first = oldFrames[0];
+    
     const target = source.kfs[sel]?.preset?.group === group ? source.kfs[sel] : first;
     const side = first.goalFor || first.actor?.[0] || first.hold?.[0] || 'A';
     const apiGoal = oldFrames.find((frame) => frame.goalFor);
@@ -1119,6 +1121,14 @@ export default function App() {
     applyPresetDurations(next);
     setD(next);
     setMsg(`Regenerated preset group.${built.warnings.length ? ` ${built.warnings.join(' ')}` : ''}`);
+  };
+
+  const applyPresetCast = (group, ids) => {
+    const next = structuredClone(D);
+    const error = applyPresetPlayers(next, group, ids);
+    if (error) return setMsg(error);
+    setD(next);
+    setMsg(`Preset updated with ${ids.length} players.`);
   };
 
   const detachPreset = (group) => {
@@ -1411,6 +1421,7 @@ export default function App() {
         onRegeneratePreset={regeneratePreset}
         onPresetDuration={resizePreset}
         onRegenerateMoment={regenerateMoment}
+        onApplyCast={applyPresetCast}
         onDetachPreset={detachPreset}
         onDeletePreset={deletePreset}
         onKeyframePlayerVisibility={setPresetPlayerVisibility}
